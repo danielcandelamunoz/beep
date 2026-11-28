@@ -1029,10 +1029,14 @@ fn every_name_replace_projects_is_listed_as_projected() {
         }
     }
 
+    let listed: Vec<&str> = list
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .collect();
+
     for word in body.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
         if word.ends_with("_TOPIC") {
             seen += 1;
-            assert!(list.contains(word), "{word} is not listed");
+            assert!(listed.contains(&word), "{word} is not listed");
         }
     }
 
