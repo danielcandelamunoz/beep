@@ -7,6 +7,24 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.47] - 2026-11-28
+
+### Added
+
+- Desktop: Antigravity subagents appear in chat and in the Subagents panel with their status and transcript.
+
+### Changed
+
+- Desktop issues and pull requests follow changes to the project's Git remote automatically.
+
+### Security
+
+- Turning off "Let Beep use this computer" now also ends the live views other devices have open of this machine, on macOS, Windows and Linux. Before, a view that was already open kept updating and could still send commands.
+
+### Performance
+
+- Switching between active agent conversations on desktop is much faster: the session frame, docks, and composer update in place, up to 8 active sessions warm up ahead of time, and cached logs stay in memory across more conversations (#1303).
+
 ## [0.10.46] - 2026-11-28
 
 ### Added

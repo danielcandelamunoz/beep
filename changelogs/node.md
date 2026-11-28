@@ -2,6 +2,12 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.34] - 2026-11-28
+
+### Added
+
+- Node: Reports native Antigravity subagents and their transcripts to Beep.
+
 ## [0.8.33] - 2026-11-28
 
 ### Added
