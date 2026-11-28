@@ -121,7 +121,6 @@ pub(in crate::agents) struct Offered {
     pub(in crate::agents) thinking: Option<SessionConfigId>,
     /// The session modes it offers and the one it is in, when it has any.
     pub(in crate::agents) modes: Option<Modes>,
-    pub(in crate::agents) mode_config: Option<SessionConfigId>,
 }
 
 /// The session modes an agent offers, in the order it lists them.

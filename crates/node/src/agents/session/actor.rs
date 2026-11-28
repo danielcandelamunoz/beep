@@ -350,7 +350,6 @@ pub(super) struct Offers {
     pub(super) fast_option: Option<SessionConfigId>,
     /// The session's option that sets how hard it thinks, once it said.
     pub(super) thinking: Option<SessionConfigId>,
-    pub(super) mode_config: Option<SessionConfigId>,
     /// How the session switches models, once it said; `None` when it
     /// cannot.
     pub(super) switch: Option<ModelSwitch>,
@@ -363,7 +362,6 @@ impl Offers {
             takes_steering: false,
             fast_option: None,
             thinking: None,
-            mode_config: None,
             switch: None,
         }
     }
@@ -378,7 +376,6 @@ impl Offers {
     fn made(&mut self, offered: &Offered) {
         self.fast_option = offered.fast.clone();
         self.thinking = offered.thinking.clone();
-        self.mode_config = offered.mode_config.clone();
         self.switch = offered.switch.clone();
     }
 
@@ -394,7 +391,6 @@ impl Offers {
         self.fast_option = offered.fast.clone();
         self.thinking = offered.thinking.clone().or(self.thinking.take());
         self.switch = offered.switch.clone().or(self.switch.take());
-        self.mode_config = offered.mode_config.clone().or(self.mode_config.take());
     }
 }
 

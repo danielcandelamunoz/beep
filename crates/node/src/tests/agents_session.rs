@@ -3766,3 +3766,82 @@ rl.on("line", (line) => {{
     assert_eq!(session.info().last_message, "Back on track.");
     session.close().await;
 }
+
+const THREE_TWO: beep_proto::node::agent::LineChanges = beep_proto::node::agent::LineChanges {
+    additions: 3,
+    deletions: 2,
+};
+
+/// A repository with one line changed, one removed and a new file of two.
+fn changed_repo(dir: &Path) -> PathBuf {
+    let repo = dir.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&repo)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("list.txt"), "a\nb\nc\n").unwrap();
+    git(&["add", "list.txt"]);
+    git(&["commit", "-q", "-m", "start"]);
+    std::fs::write(repo.join("list.txt"), "a\nB\n").unwrap();
+    std::fs::write(repo.join("new.txt"), "x\ny\n").unwrap();
+    repo
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_finished_turn_counts_the_lines_its_checkout_changed() {
+    let temp = tempfile::tempdir().unwrap();
+    let log = temp.path().join("requests.jsonl");
+    let repo = changed_repo(temp.path());
+    let kind = script(
+        "test-agent",
+        r#"
+handshake "$1"
+read -r line; log "$1"
+reply '{"stopReason":"end_turn"}'
+cat > /dev/null
+"#,
+        &log,
+    );
+    let session = Session::start(Start {
+        begin: Begin {
+            prompt: Some(String::from("late")),
+            ..begun(None)
+        },
+        ..start_on(&kind, &repo, None)
+    })
+    .unwrap();
+    settle(&session).await;
+    until(&session, |live| live.info.changes.is_some()).await;
+
+    assert_eq!(session.info().changes, Some(THREE_TWO));
+}
+
+/// A session resumed after the node restarts counts before its next turn.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_session_counts_its_checkout_when_it_starts() {
+    let temp = tempfile::tempdir().unwrap();
+    let log = temp.path().join("requests.jsonl");
+    let repo = changed_repo(temp.path());
+    let kind = script("test-agent", "handshake \"$1\"\ncat > /dev/null\n", &log);
+    let session = Session::start(Start {
+        begin: Begin {
+            prompt: None,
+            ..begun(None)
+        },
+        ..start_on(&kind, &repo, None)
+    })
+    .unwrap();
+    until(&session, |live| live.info.changes.is_some()).await;
+
+    assert_eq!(session.info().changes, Some(THREE_TWO));
+}

@@ -23,7 +23,6 @@ fn actor() -> Actor {
             takes_images: Some(false),
             thinking: Some(SessionConfigId::new("effort")),
             switch: Some(ModelSwitch::ConfigOption(SessionConfigId::new("model"))),
-            mode_config: Some(SessionConfigId::new("mode")),
             ..Offers::new()
         },
         ready_for_prompts: true,
@@ -285,7 +284,7 @@ async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
 }
 
 #[tokio::test]
-async fn a_steer_during_v1_compaction_waits_for_compaction_to_finish() {
+async fn a_steer_during_compaction_waits_for_compaction_to_finish() {
     with_actor(async |mut actor, cx| {
         actor.offers.takes_steering = true;
         actor.compactor = Compactor::new(Route::Advertised, Policy::AtTokens(100));
