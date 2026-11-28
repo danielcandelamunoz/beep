@@ -42,7 +42,7 @@ pub use read::ALPN as SESSIONS_ALPN;
 use crate::agents::{catalog::Catalog, family::Family, running::Starter, usage::Usage};
 use anyhow::{Context, Result};
 use beep_proto::SessionId;
-use iroh::{Endpoint, EndpointId};
+use iroh::Endpoint;
 use saved::Folder;
 use std::{
     path::{Path, PathBuf},
@@ -66,23 +66,6 @@ struct Env {
     roots: StoreRoots,
     /// This machine's home folder, which holds its chats.
     home: PathBuf,
-}
-
-impl Env {
-    /// What the mesh calls `device`, for a line in a session.
-    fn name_of(&self, device: &EndpointId) -> String {
-        device_name(&self.mesh, device)
-    }
-}
-
-pub(super) fn device_name(mesh: &beep_mesh::Mesh, device: &EndpointId) -> String {
-    mesh.devices()
-        .into_iter()
-        .find(|status| status.device.id == *device)
-        .map_or_else(
-            || device.fmt_short().to_string(),
-            |status| status.device.name,
-        )
 }
 
 /// Copies Claude session `id`'s transcript, kept for the folder `old`, to

@@ -1,7 +1,6 @@
 //! Serves `beep-sessions/1` to the mesh's devices.
 
 use super::{
-    device_name,
     folder::project_folder,
     progress::Moves,
     read::{Access, Asked, Leaving, serve},
@@ -143,7 +142,7 @@ impl ProtocolHandler for SessionsAlpn {
                                     || matches!(ask, Asked::State(at) if moves.owns_target(id, at, peer)))
                         };
                         let leaving = |id: &SessionId| leaving(&mesh, &record_of(&mesh, id)?);
-                        let me = device_name(&mesh, &mesh.me());
+                        let me = mesh.name_of(mesh.me());
                         let outgoing = |id: &SessionId| {
                             let record = record_of(&mesh, id)?;
                             (mesh.is_member(peer) && permits(Some(&record), mesh.me(), peer, Asked::Read, id))

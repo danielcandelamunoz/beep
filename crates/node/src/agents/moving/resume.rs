@@ -91,8 +91,8 @@ pub(super) async fn resume(
     folders: &Folders,
 ) -> Result<()> {
     let cwd = folders.new.to_string_lossy().into_owned();
-    let from = env.name_of(&arrival.from);
-    let here = env.name_of(&env.mesh.me());
+    let from = env.mesh.name_of(arrival.from);
+    let here = env.mesh.name_of(env.mesh.me());
     let note = format!("Moved here from {from}");
     let now = if arrival.chat {
         "its folder, with what it held, is now"

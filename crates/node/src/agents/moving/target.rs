@@ -104,7 +104,7 @@ async fn move_here(env: &Env, record: &SessionMove, tracker: &Tracker) -> Result
         .named(record.agent.as_ref())
         .with_context(|| format!("this machine has no {}", record.agent))?;
     if kind.name.parse::<Agent>().ok() == Some(Agent::Flsh) {
-        flsh::check(&kind, &env.name_of(&env.mesh.me())).await?;
+        flsh::check(&kind, &env.mesh.name_of(env.mesh.me())).await?;
     }
 
     if env.moves.sessions.runs(&record.id) {
@@ -343,7 +343,7 @@ async fn checkouts(
     root: &Path,
 ) -> Result<Checkout> {
     show(tracker, |progress| progress.phase = MovePhase::Files);
-    let from = env.name_of(&record.from);
+    let from = env.mesh.name_of(record.from);
     let moved = Arc::new(Notify::new());
     let _watch = watch_head(root, moved.clone()).await?;
     let mut wait = FIRST_WAIT;
