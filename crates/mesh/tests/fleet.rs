@@ -2,14 +2,9 @@
 //! this process, reached the way the desktop reaches the node on its own
 //! Mac, and answers the requests the apps used to send through the server.
 
-#![cfg_attr(windows, allow(unused_imports))]
-
 use beep_mesh::{
     DeviceKind, JOIN_ALPN, Mesh, PEER_ALPN, PeerClient, PeerStream,
-    machine::{
-        self, NodeWork, ended, open_agent, order, sessions,
-        terminals::{self, Heard, Kept},
-    },
+    machine::{self, NodeWork, ended, open_agent, order, sessions, terminals},
     transport_config, with_deadline,
 };
 use beep_node::{
@@ -17,15 +12,12 @@ use beep_node::{
     link::{Offers, peers::Peers},
     machine::provision::Provision,
 };
-use beep_proto::{
-    TerminalEvent,
-    node::{
-        Open, Opened,
-        agent::{DiffAsk, Event, FileAction, RelPath, Request, Status},
-        link,
-        process::TaskId,
-        terminal::{Reply as PtyReply, Request as PtyRequest, Size},
-    },
+use beep_proto::node::{
+    Open, Opened,
+    agent::{DiffAsk, Event, FileAction, RelPath, Request, Status},
+    link,
+    process::TaskId,
+    terminal::{Reply as PtyReply, Request as PtyRequest, Size},
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets, protocol::Router};
 use serde_bytes::ByteBuf;
@@ -40,6 +32,11 @@ use std::{
 };
 use tempfile::TempDir;
 use tokio::time::timeout;
+#[cfg(unix)]
+use {
+    beep_mesh::machine::terminals::{Heard, Kept},
+    beep_proto::TerminalEvent,
+};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
