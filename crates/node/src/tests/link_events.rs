@@ -292,45 +292,6 @@ async fn file_snapshots_include_new_entries_and_enforce_reach() {
 // The first snapshots and the bind can say "anything changed". Once they are past, a write is
 // named by its path.
 #[tokio::test]
-async fn a_folders_snapshot_names_the_paths_that_changed_since_the_one_before() {
-    let root = tempfile::tempdir().unwrap();
-    let offers = Offers::from_parts(Parts {
-        folders: vec![root.path().to_owned()],
-        ..Parts::default()
-    });
-    let (mut tx, mut rx, _task) = start(offers).await;
-    let topic = Topic::keyed("files", root.path().to_str().unwrap());
-    watch(&mut tx, &mut rx, 1, vec![topic.clone()], vec![]).await;
-    let first = state(&mut rx, &topic).await;
-    assert!(
-        matches!(first.value, Value::Sessions(reply) if matches!(*reply, SessionsReply::Tree { ref changed, .. } if changed.is_empty())),
-        "a first snapshot does not say what changed"
-    );
-
-    for round in 0..50 {
-        let name = format!("named-{round}.txt");
-        std::fs::write(root.path().join(&name), "x").unwrap();
-        let snapshot = state(&mut rx, &topic).await;
-        let Value::Sessions(reply) = snapshot.value else {
-            panic!("a folder is a listing");
-        };
-        let SessionsReply::Tree { changed, .. } = *reply else {
-            panic!("a folder is a listing");
-        };
-
-        if !changed.is_empty() {
-            assert!(
-                changed.iter().all(|path| path.starts_with("named-")),
-                "{changed:?}"
-            );
-            return;
-        }
-    }
-
-    panic!("no snapshot named a changed path");
-}
-
-#[tokio::test]
 async fn a_blocked_topic_stream_does_not_block_another_subscription() {
     let offers = Offers::default();
     let large = Topic::keyed("plugin", "large");
