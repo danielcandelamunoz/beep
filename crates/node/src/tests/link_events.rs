@@ -289,8 +289,6 @@ async fn file_snapshots_include_new_entries_and_enforce_reach() {
     );
 }
 
-// The first snapshots and the bind can say "anything changed". Once they are past, a write is
-// named by its path.
 #[tokio::test]
 async fn a_blocked_topic_stream_does_not_block_another_subscription() {
     let offers = Offers::default();
