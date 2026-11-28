@@ -486,7 +486,14 @@ async fn run(
                 match changed {
                     Ok(key) => {
                         match &key {
-                            Key::Project(name) | Key::Sync(name) => fleet.projections().forget_syncthing(name),
+                            Key::Project(name) => {
+                                fleet.projections().forget_syncthing(name);
+                                if name.matches('/').count() == 1 {
+                                    app.state::<Arc<beep_fleet::Session>>().forget();
+                                    ring(&app, Change::Topic(Topic::new("forge")));
+                                }
+                            }
+                            Key::Sync(name) => fleet.projections().forget_syncthing(name),
                             Key::ProjectSync => fleet.projections().forget_all_syncthing(),
                             _ => {}
                         }

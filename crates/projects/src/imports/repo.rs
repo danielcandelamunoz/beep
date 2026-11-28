@@ -21,6 +21,71 @@ pub struct RepoRef {
 }
 
 impl RepoRef {
+    /// The repository a Git fetch remote names, with its credentials discarded.
+    pub fn from_remote(input: &str, forgejo: &[ForgejoUrl]) -> Result<Self, ImportError> {
+        let input = input.trim();
+        if input.starts_with("https://") || input.starts_with("http://") {
+            let mut url = Url::parse(input).map_err(|_| ImportError::Malformed)?;
+            url.set_username("").map_err(|_| ImportError::Malformed)?;
+            url.set_password(None).map_err(|_| ImportError::Malformed)?;
+            url.set_query(None);
+            url.set_fragment(None);
+            return Self::parse_project_url(url.as_str(), forgejo);
+        }
+        if !input.starts_with("git@") && !input.starts_with("ssh://") {
+            return Err(ImportError::Malformed);
+        }
+
+        Self::parse(input, forgejo).or_else(|error| match error {
+            ImportError::UnknownHost(_) => {
+                let (host, path) = remote_parts(input).ok_or(ImportError::Malformed)?;
+                Self::parse_project_url(
+                    &format!("https://{host}/{}", path.trim_start_matches('/')),
+                    forgejo,
+                )
+            }
+            other => Err(other),
+        })
+    }
+
+    /// A fetch remote's repository web URL and optional configured Forgejo path prefix.
+    fn parse_project_url(input: &str, forgejo: &[ForgejoUrl]) -> Result<Self, ImportError> {
+        let input = input.trim();
+        let url = Url::parse(input).map_err(|_| ImportError::Malformed)?;
+        if !(input.starts_with("https://") || input.starts_with("http://"))
+            || input.chars().any(char::is_control)
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(ImportError::Malformed);
+        }
+
+        let mut servers = forgejo.to_vec();
+        let mut root = url.clone();
+        root.set_path("");
+        let root: ForgejoUrl = root.as_str().parse().map_err(|_| ImportError::Malformed)?;
+        servers.retain(|server| {
+            url.as_str()
+                .strip_prefix(server.as_ref())
+                .is_some_and(|path| path.starts_with('/'))
+        });
+        servers.sort_by_key(|server| std::cmp::Reverse(server.as_ref().len()));
+        servers.push(root);
+
+        let repo = Self::parse(url.as_str(), &servers)?;
+        let web_url = Url::parse(&repo.web_url()).map_err(|_| ImportError::Malformed)?;
+        let path = url.path().trim_end_matches('/');
+        if path.strip_suffix(".git").unwrap_or(path) != web_url.path()
+            || (matches!(repo.host, Host::GitHub) && url.port().is_some())
+        {
+            return Err(ImportError::Malformed);
+        }
+
+        Ok(repo)
+    }
+
     /// The repository `input` names; a non-GitHub URL must be on one of `forgejo`.
     pub fn parse(input: &str, forgejo: &[ForgejoUrl]) -> Result<Self, ImportError> {
         let input = input.trim();

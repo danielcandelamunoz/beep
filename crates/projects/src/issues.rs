@@ -16,7 +16,7 @@ use crate::{
         HostCommand, OpenIssue, OpenPr, parse_can_push, parse_login, parse_open_issues,
         parse_open_prs, parse_pr_head,
     },
-    model::{IssueHost, RepoName},
+    model::{ForgejoHost, IssueHost, RepoName},
 };
 use anyhow::Result;
 use async_trait::async_trait;
@@ -45,7 +45,26 @@ pub struct ImportedPlace {
 
 /// The issues host a repository web page is on.
 pub fn host_of_url(url: &str) -> Option<IssueHost> {
-    IssueHost::of_hostname(Url::parse(url).ok()?.host_str()?)
+    let mut url = Url::parse(url).ok()?;
+    let host = IssueHost::of_hostname(url.host_str()?)?;
+    let IssueHost::Forgejo(forge) = host else {
+        return Some(host);
+    };
+    let prefix = url
+        .path()
+        .trim_end_matches('/')
+        .rsplitn(3, '/')
+        .nth(2)
+        .unwrap_or_default();
+    if prefix.is_empty() && url.port().is_none() {
+        return Some(IssueHost::Forgejo(forge));
+    }
+
+    let prefix = prefix.to_owned();
+    url.set_path(&prefix);
+    Some(IssueHost::Forgejo(ForgejoHost::from_base(
+        url.as_str().parse().ok()?,
+    )))
 }
 
 /// A project's issues host and the machines that can reach it.
@@ -277,7 +296,7 @@ pub async fn machine_view(
         .ok();
     let host = match &source.host {
         IssueHost::Github => "github.com".to_owned(),
-        IssueHost::Forgejo(host) => host.as_ref().to_owned(),
+        IssueHost::Forgejo(host) => host.host().to_owned(),
     };
     Some(MachineView {
         host,

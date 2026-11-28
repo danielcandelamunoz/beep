@@ -1,20 +1,148 @@
 //! Project imports backed by the mesh's project and checkout records.
 
-use crate::records::{
-    Place, ProjectRecord, Stored, WRITES, at, find_project, now_ms, place_key, project_key,
-    projects, read, sync_checkouts, write,
+use crate::{
+    desk::{CheckoutSources, Desk},
+    records::{
+        Place, ProjectRecord, Stored, WRITES, at, find_project, now_ms, place_key, project_key,
+        projects, read, sync_checkouts, write,
+    },
 };
 use async_trait::async_trait;
 use beep_mesh::Mesh;
 use beep_projects::{
+    branches::{READ_LIMIT, run_script},
     imports::{
+        hosts::forgejo_of,
+        preview::{parse_remotes, remotes_script},
         records::{ImportRow, NewImport},
+        repo::{RepoRef, renamed_remote},
         store::ImportStore,
     },
-    model::RepoName,
+    model::{RepoName, plain_path},
 };
+use futures::{StreamExt, stream};
 use iroh::EndpointId;
 use std::str::FromStr;
+
+impl Desk {
+    /// Follows an edited Git fetch remote on the next forge refresh.
+    pub(crate) async fn refresh_repository_source(&self, project: &str) {
+        let Some(stored) = find_project(&self.mesh, project) else {
+            return;
+        };
+        let servers = forgejo_of(&self.opened());
+        let available: Vec<_> = stored
+            .places
+            .iter()
+            .filter(|(id, _)| self.mesh.is_member(**id))
+            .map(|(id, place)| (*id, place.clone()))
+            .collect();
+        let checkouts = available.len();
+        let found: CheckoutSources = stream::iter(available)
+            .map(|(id, place)| {
+                let servers = &servers;
+                let record = &stored.record;
+                async move {
+                    let seen = self.seen_one(id).await?;
+                    let shell = seen.machine.shell().ok()?;
+                    let folder = plain_path(&place.folder).into_owned();
+                    let output = run_script(
+                        shell,
+                        &remotes_script(std::slice::from_ref(&folder)),
+                        READ_LIMIT,
+                    )
+                    .await
+                    .ok()?;
+                    let remotes = parse_remotes(&output)
+                        .into_iter()
+                        .find(|row| row.folder == folder)?;
+                    let upstream = if place.fork.is_some() {
+                        "upstream"
+                    } else {
+                        "origin"
+                    };
+                    let (_, mut remote) = remotes
+                        .remotes
+                        .into_iter()
+                        .find(|(name, _)| name == upstream)?;
+                    for rename in &record.remote_renames {
+                        if let Some(renamed) = renamed_remote(&remote, rename) {
+                            remote = renamed;
+                        }
+                    }
+                    let repo = RepoRef::from_remote(&remote, servers).ok()?;
+                    Some(((id, folder), repo.web_url()))
+                }
+            })
+            .buffer_unordered(4)
+            .filter_map(std::future::ready)
+            .collect()
+            .await;
+        let _write = WRITES.lock().await;
+        let mut all = projects(&self.mesh);
+        let Some(index) = all.iter().position(|other| {
+            other.name == stored.name
+                && other.record.url == stored.record.url
+                && other.places == stored.places
+        }) else {
+            return;
+        };
+        let before = self.hosts.seen_sources(&stored.name, &found);
+        let Some(url) = next_source(&stored.record.url, &before, &found, checkouts) else {
+            return;
+        };
+        if all
+            .iter()
+            .any(|other| other.name != stored.name && other.record.url.eq_ignore_ascii_case(url))
+        {
+            return;
+        }
+        let current = &mut all[index];
+        current.record.url = url.to_owned();
+        if let Err(error) = write(
+            &self.mesh,
+            project_key(&current.name),
+            Some(&current.record),
+        )
+        .await
+        {
+            self.hosts.seen_sources(&stored.name, &before);
+            log::warn!("Could not update a project's repository source: {error}");
+        }
+    }
+}
+
+/// An observed edit can move the source while other checkouts still point at the old host.
+/// Without an observed edit, every checkout must agree before replacing a saved source.
+fn next_source<'a>(
+    saved: &str,
+    before: &CheckoutSources,
+    found: &'a CheckoutSources,
+    checkouts: usize,
+) -> Option<&'a str> {
+    let mut changed = found.iter().filter_map(|(checkout, url)| {
+        (!url.eq_ignore_ascii_case(saved)
+            && before
+                .get(checkout)
+                .is_some_and(|old| old.eq_ignore_ascii_case(saved)))
+        .then_some(url)
+    });
+    if let Some(first) = changed.next() {
+        return changed
+            .all(|url| url.eq_ignore_ascii_case(first))
+            .then_some(first);
+    }
+
+    let first = found.values().next()?;
+    if found.len() != checkouts
+        || first.eq_ignore_ascii_case(saved)
+        || !found.values().all(|url| url.eq_ignore_ascii_case(first))
+    {
+        return None;
+    }
+
+    Some(first)
+}
 
 pub(super) fn row(stored: &Stored, machine: EndpointId, place: &Place) -> ImportRow {
     ImportRow {
@@ -184,3 +312,7 @@ impl ImportStore for MeshStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/project_sources.rs"]
+mod tests;

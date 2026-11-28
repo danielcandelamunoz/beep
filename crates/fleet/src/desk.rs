@@ -26,7 +26,7 @@ use futures::future::join_all;
 use iroh::EndpointId;
 use reqwest::{Client, redirect::Policy};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
@@ -238,6 +238,9 @@ pub(crate) struct Seen {
 /// A checkout's remote URLs and when they were read.
 type KeptRemotes = (Instant, Vec<String>);
 
+/// The last known source on each machine and checkout path in one project.
+pub(crate) type CheckoutSources = BTreeMap<(EndpointId, String), String>;
+
 /// Calls to git hosts from this Mac, shared by every call of the session: one client, one limit
 /// on calls in flight, and the replies and rate limits kept for the runs.
 #[derive(Clone)]
@@ -247,6 +250,7 @@ pub(crate) struct DesktopHosts {
     pub(crate) kept: Arc<HostCalls>,
     /// Each project's checkout remotes and when they were read, for the hosts its runs are on.
     remotes: Arc<Mutex<HashMap<String, KeptRemotes>>>,
+    sources: Arc<Mutex<HashMap<String, CheckoutSources>>>,
     /// The issue hosts each machine could not reach lately.
     pub(crate) gates: Arc<HostGates>,
     /// Held by the run reading Home's pull requests and issues.
@@ -276,6 +280,7 @@ impl DesktopHosts {
             calls: Arc::new(Semaphore::new(MAX_CALLS)),
             kept: Arc::default(),
             remotes: Arc::default(),
+            sources: Arc::default(),
             gates: Arc::default(),
             board_run: Arc::default(),
             direct_syncs: Arc::new(crate::direct_syncs::DirectSyncs::new(changes)),
@@ -311,6 +316,14 @@ impl DesktopHosts {
     pub(crate) fn keep_remotes(&self, project: &str, urls: Vec<String>) {
         let mut kept = self.remotes.lock().unwrap_or_else(PoisonError::into_inner);
         kept.insert(project.to_owned(), (Instant::now(), urls));
+    }
+
+    pub(crate) fn seen_sources(&self, project: &str, found: &CheckoutSources) -> CheckoutSources {
+        let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = sources.entry(project.to_owned()).or_default();
+        let before = kept.clone();
+        kept.extend(found.clone());
+        before
     }
 }
 

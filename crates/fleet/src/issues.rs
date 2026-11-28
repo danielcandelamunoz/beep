@@ -261,6 +261,7 @@ impl DeskProject {
             .find(|stored| stored.name.eq_ignore_ascii_case(&name.to_string()))
             .ok_or(FleetError::NotFound)?;
         let host = host_of_url(&stored.record.url);
+        let name = RepoName::from_repository_url(&stored.record.url).unwrap_or(name);
         let mut own: Vec<EndpointId> = stored.places.keys().copied().collect();
         nearest_first(mesh, &mut own, |machine| *machine);
         let mut others: Vec<EndpointId> = Vec::new();

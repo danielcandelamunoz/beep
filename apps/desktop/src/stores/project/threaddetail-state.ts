@@ -84,8 +84,7 @@ export function makeThreadDetail(deps: { redraw: () => void }): ThreadDetails {
   const reads = new Map<string, Read>();
   const drafts = new Map<string, Draft>();
 
-  function read(projectId: string, number: number) {
-    const key = `${projectId}#${number}`;
+  function read(key: string, projectId: string, number: number) {
     const had = reads.get(key);
     if (had && (had.reading || Date.now() - had.at < STALE_MS)) return had;
     const r: Read = { ...had, at: Date.now(), reading: true };
@@ -100,7 +99,7 @@ export function makeThreadDetail(deps: { redraw: () => void }): ThreadDetails {
   /// One thread as its pane shows it: the read, the comment being written, and how to change it.
   /// Its key is the thread, so typing a comment redraws only the pane.
   function thread(projectId: string, stub: ThreadStub) {
-    const key = `${projectId}#${stub.number}`, readState = read(projectId, stub.number), data = readState.data;
+    const key = `${projectId}\n${stub.url}`, readState = read(key, projectId, stub.number), data = readState.data;
     const draft = drafts.get(key) ?? { text: "", posting: false };
     drafts.set(key, draft);
     const post = () => {

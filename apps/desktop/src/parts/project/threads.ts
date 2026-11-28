@@ -203,12 +203,12 @@ export function makeThreads(deps: ThreadDeps) {
       reloadAgain.set(id, (reloadAgain.get(id) ?? false) || refresh);
       return;
     }
-    const s = of(id);
     reading.add(id);
     let force = refresh;
 
     try {
       while (true) {
+        const s = of(id);
         tried.set(id, Date.now());
         // Kept lists stay up meanwhile, with a spinner in their header.
         if (s.issues !== undefined) queueMicrotask(redraw);
@@ -363,6 +363,13 @@ export function makeThreads(deps: ThreadDeps) {
     load,
     take,
     ensure,
+    forget: (id: string) => {
+      all.delete(id);
+      tried.delete(id);
+      pushes.set(id, (pushes.get(id) ?? 0) + 1);
+      kept.drop(id);
+      if (reading.has(id)) reloadAgain.set(id, true);
+    },
     issues: (id: string) => of(id).issues,
     issuesError: (id: string) => of(id).issuesError,
     prs: (id: string) => of(id).prs,

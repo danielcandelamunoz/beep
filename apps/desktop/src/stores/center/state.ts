@@ -125,7 +125,11 @@ export function keep(section: PageSection, id: string, data: unknown) {
 /// `section` of the cache for threads.ts and review.ts, saved on change.
 export function keptSection<T>(section: PageSection): SectionStore<T> {
   const store = pages.section<T>(section);
-  return { ...store, put: (id, data) => { store.put(id, data); keepPages(); } };
+  return {
+    ...store,
+    put: (id, data) => { store.put(id, data); keepPages(); },
+    drop: id => { store.drop(id); keepPages(); },
+  };
 }
 
 /// Takes this Mac's account once known: the saved cache comes in for it,

@@ -381,13 +381,19 @@ impl Session {
         }
 
         let started = self.epoch.load(Ordering::Relaxed);
-        let read = self.desk().await?.lists(project).await?;
+        let read = self.project_lists(project).await?;
 
         if started == self.epoch.load(Ordering::Relaxed) {
             self.lists.put(key, read.clone());
         }
 
         Ok(read)
+    }
+
+    async fn project_lists(&self, project: &str) -> Result<LabeledProjectLists> {
+        let desk = self.desk().await?;
+        desk.refresh_repository_source(project).await;
+        desk.lists(project).await
     }
 
     fn read_lists_later(self: &Arc<Self>, key: String) {
@@ -399,7 +405,7 @@ impl Session {
         self.spawn(async move {
             let _slot = this.limit.acquire().await;
             let started = this.epoch.load(Ordering::Relaxed);
-            let read = async { this.desk().await?.lists(&key).await }.await;
+            let read = this.project_lists(&key).await;
             let kept = started == this.epoch.load(Ordering::Relaxed);
             let read = match read {
                 Ok(read) => Some(read),

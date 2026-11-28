@@ -3670,6 +3670,76 @@ async fn project_rename_preserves_identity_checkouts_pins_and_sync() {
 }
 
 #[tokio::test]
+async fn project_repository_source_changes_the_host_and_repo_under_the_same_project() {
+    use beep_proto::node::mesh_state::{Place, ProjectRecord};
+    let dev = create("Desktop").await;
+    let node = Arc::new(FakeNode {
+        prints: vec![
+            (
+                "@@dir",
+                "@@dir /srv/project\nremote.origin.url ssh://git@forge.example.com:2222/team/replacement.git\nremote.mirror.url https://github.com/acme/widget\n",
+            ),
+            ("issue list", "[]"),
+            ("pr list", "[]"),
+        ],
+        tools: vec!["teacli"],
+        ..FakeNode::default()
+    });
+    let desk = desk(&dev, &[(&dev, &node)]).await;
+    let project = "acme/widget";
+    let key = Key::Project(project.into());
+    let record = ProjectRecord {
+        url: "https://github.com/acme/widget".into(),
+        git_auto_recovery: true,
+        display_name: Some("Widget".into()),
+        ..ProjectRecord::default()
+    };
+    dev.mesh
+        .set(key.clone(), Some(record.to_bytes().unwrap()))
+        .await
+        .unwrap();
+    let place_key = Key::Project(format!("{project}/{}", dev.id));
+    let place = Place {
+        folder: "/srv/project".into(),
+        imported_ms: 42,
+        fork: None,
+    };
+    dev.mesh
+        .set(place_key.clone(), Some(place.to_bytes().unwrap()))
+        .await
+        .unwrap();
+
+    let session = beep_fleet::Session::new(
+        peering(&dev, &[(&dev, &node)], &[]),
+        beep_fleet::Options::default(),
+    )
+    .unwrap();
+    let lists = session.lists(project, true).await.unwrap().lists;
+    assert!(lists.issues_error.is_none());
+    assert!(lists.prs_error.is_none());
+
+    let updated = ProjectRecord::from_bytes(&dev.mesh.get(&key).unwrap()).unwrap();
+    assert_eq!(
+        updated,
+        ProjectRecord {
+            url: "https://forge.example.com/team/replacement".into(),
+            ..record
+        }
+    );
+    assert_eq!(dev.mesh.get(&place_key).unwrap(), place.to_bytes().unwrap());
+    let imported = desk.imported().await;
+    assert_eq!(imported[0].project, project);
+    assert_eq!(imported[0].url, updated.url);
+
+    let ran = node.ran.lock().unwrap();
+    for command in ["teacli issue list", "teacli pr list"] {
+        assert!(ran.iter().any(|run| run.contains(&format!(
+            "{command} team/replacement --host forge.example.com"
+        ))));
+    }
+}
+
+#[tokio::test]
 async fn hosted_project_rename_records_remote_updates_and_reimport_keeps_identity() {
     use beep_proto::node::mesh_state::ProjectRecord;
     let f = fleet().await;

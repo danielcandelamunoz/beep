@@ -231,6 +231,8 @@ export function makeRuns(deps: RunDeps) {
   const tried = new Map<string, number>();
   /// Each run's details as last read, by project and run, for this session.
   const details = new DetailCache<RunDetail>();
+  const sourceVersions = new Map<string, number>();
+  const detailOf = (id: string, run: Pick<RunRow, "id" | "host">) => detailKey(`${id}/${sourceVersions.get(id) ?? 0}`, run);
   /// Why a run's details did not read, by the same key.
   const detailErrors = new Map<string, string>();
   /// Details being read now, by the same key, so one read runs at a time.
@@ -331,7 +333,7 @@ export function makeRuns(deps: RunDeps) {
     const s = of(id), open = s.openRun, pushed = open && detail(open);
 
     if (open && pushed) {
-      const key = detailKey(id, open);
+      const key = detailOf(id, open);
       if ("error" in pushed) detailErrors.set(key, pushed.error);
       else { details.put(key, pushed.value, Date.now()); detailErrors.delete(key); }
       if (!runs) redraw();
@@ -349,7 +351,7 @@ export function makeRuns(deps: RunDeps) {
   /// Reads run `run` from the host it ran on and keeps it; `refresh` reads
   /// past the app's copy. Draws again when it is the run opened.
   async function loadDetail(id: string, run: Pick<RunRow, "id" | "host">, refresh = false) {
-    const key = detailKey(id, run);
+    const key = detailOf(id, run);
     if (reading.has(key)) return;
     reading.add(key);
 
@@ -373,18 +375,18 @@ export function makeRuns(deps: RunDeps) {
   /// list since, or still going and a poll old.
   function readDetail(id: string, run: Pick<RunRow, "id" | "host">) {
     const s = of(id);
-    const due = detailDue(details.get(detailKey(id, run)), listed(s, run), Date.now(), limitOf(s.data));
+    const due = detailDue(details.get(detailOf(id, run)), listed(s, run), Date.now(), limitOf(s.data));
     if (due) return loadDetail(id, run, due.refresh);
   }
 
   /// Whether run `r`'s details are kept or on their way.
-  const known = (id: string, r: Pick<RunRow, "id" | "host">) => details.has(detailKey(id, r)) || reading.has(detailKey(id, r));
+  const known = (id: string, r: Pick<RunRow, "id" | "host">) => details.has(detailOf(id, r)) || reading.has(detailOf(id, r));
 
   /// Reads ahead the details of the newest runs and of the newest failed
   /// one, with its log, a few at a time, while the rate limit allows.
   function readAhead(id: string, d: RunsRow) {
     if (limited(limitOf(d), Date.now())) return;
-    for (const r of ahead(d.runs, r => known(id, r))) aheadQueue.add(detailKey(id, r), () => loadDetail(id, r));
+    for (const r of ahead(d.runs, r => known(id, r))) aheadQueue.add(detailOf(id, r), () => loadDetail(id, r));
   }
 
   /// The pointer rests on a run: its details are read ahead.
@@ -393,7 +395,7 @@ export function makeRuns(deps: RunDeps) {
     hover = setTimeout(() => {
       hover = null;
       if (known(id, r) || limited(limitOf(of(id).data), Date.now())) return;
-      aheadQueue.add(detailKey(id, r), () => loadDetail(id, r));
+      aheadQueue.add(detailOf(id, r), () => loadDetail(id, r));
     }, HOVER_MS);
   }
 
@@ -437,13 +439,13 @@ export function makeRuns(deps: RunDeps) {
 
   function openDetail(id: string) {
     const s = of(id);
-    return s.openRun ? details.get(detailKey(id, s.openRun))?.data ?? null : null;
+    return s.openRun ? details.get(detailOf(id, s.openRun))?.data ?? null : null;
   }
 
   /// Fix this on an opened failed run: its agent button, which starts on
   /// the run's details as last read.
   function fixer(agent: ProjectRef, detail: RunDetail): AgentButtonItem {
-    const key = detailKey(agent.project_id, detail.run);
+    const key = detailOf(agent.project_id, detail.run);
     const start = (pick: ProjectPick, machine: string | null) => deps.startFix(agent.name, details.get(key)?.data ?? detail, pick, machine);
     return deps.button(`fix ${key}`, { project: agent.name, machine: null, choose: true, label: "Fix this", hint: "Pick a model: an agent starts on this run's branch with the failure in its prompt", session: deps.fixSession(agent.name, detail), start });
   }
@@ -468,7 +470,7 @@ export function makeRuns(deps: RunDeps) {
         if (job?.url) { const url = job.url; items.push({ label: "Full log", on: () => openUrl(url) }); }
         openMenu(e, `${run.workflow} #${run.number}`, items);
       }}
-      detail={(run: RunRow) => ({ data: details.get(detailKey(id, run))?.data ?? null, error: detailErrors.get(detailKey(id, run)) ?? "" })}
+      detail={(run: RunRow) => ({ data: details.get(detailOf(id, run))?.data ?? null, error: detailErrors.get(detailOf(id, run)) ?? "" })}
       fix={(detail: RunDetail) => fixer(agent, detail)} openUrl={openUrl}
     /></div>;
   }
@@ -476,6 +478,14 @@ export function makeRuns(deps: RunDeps) {
   return {
     load,
     take,
+    forget: (id: string) => {
+      if (watching === id && all.get(id)?.openRun) watchDetail(id, null);
+      all.delete(id);
+      tried.delete(id);
+      sourceVersions.set(id, (sourceVersions.get(id) ?? 0) + 1);
+      pushes.set(id, (pushes.get(id) ?? 0) + 1);
+      kept.drop(id);
+    },
     stop: () => {
       if (hover) { clearTimeout(hover); hover = null; }
       if (watching) watchDetail(watching, null);

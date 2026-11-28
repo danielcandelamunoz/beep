@@ -159,7 +159,7 @@ export function projectSplit(p: Project, rows: WhereRow[], known: boolean, runni
     menu: e => thr.prMenu(e, agent, acts, pr),
     detail: () => [viewPart("thread", threadPane(details, pid, { ...pr, author: pr.mine ? "you" : pr.author, opened_at: pr.created_at }, thr.prButtons(agent, acts, pr), openLink))],
   }));
-  const prKey = `${p.name}:prs`;
+  const prKey = `${p.name}:${p.url ?? ""}:prs`;
   const prFilter = labelFilter(prKey, prItems, i => i.tags, () => projectChanged.notify());
   groups.push({ title: "Pull requests", note: hostNote(prs, thr.prsError(pid), "No open pull requests."), controls: <OpenListControls list={prKey} redraw={() => projectChanged.notify()} issues={false} loadHosts={loadStartHosts} />, labels: prFilter.labels, items: arranged(prKey, prFilter.items, i => i.opened) });
   const issueItems: SplitItem[] = teamIssues(p.name, issues || []).map(issue => ({
@@ -169,7 +169,7 @@ export function projectSplit(p: Project, rows: WhereRow[], known: boolean, runni
     menu: e => thr.issueMenu(e, agent, acts, issue),
     detail: () => [viewPart("thread", threadPane(details, pid, { number: issue.number, title: issue.title, url: issue.url, author: issue.author, opened_at: issue.opened_at }, thr.issueButtons(agent, acts, issue), openLink))],
   }));
-  const issueKey = `${p.name}:issues`;
+  const issueKey = `${p.name}:${p.url ?? ""}:issues`;
   const issueFilter = labelFilter(issueKey, issueItems, i => i.tags, () => projectChanged.notify());
   const issueShown = arranged(issueKey, issueFilter.items, i => i.opened);
   const issueNote = hostNote(issues, thr.issuesError(pid), "No open issues.");

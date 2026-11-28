@@ -128,6 +128,7 @@ export function freshness(at: number | undefined, loading: boolean, now: number)
 export interface SectionStore<T> {
   get(id: string): T | undefined;
   put(id: string, data: T): void;
+  drop(id: string): void;
   /// When it was read, undefined for never.
   at(id: string): number | undefined;
   /// Whether it is time to read it again, `every` after the last read
@@ -263,6 +264,7 @@ export class PageCache {
     return {
       get: id => this.get<T>(section, id),
       put: (id, data) => this.put(section, id, data),
+      drop: id => this.drop(section, id),
       at: id => this.at(section, id),
       due: (id, every) => this.due(section, id, every),
     };

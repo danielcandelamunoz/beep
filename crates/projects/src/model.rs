@@ -54,6 +54,16 @@ impl FromStr for RepoName {
 }
 
 impl RepoName {
+    /// The owner and repository at the end of a forge's repository web URL.
+    pub fn from_repository_url(url: &str) -> Option<Self> {
+        let url = Url::parse(url).ok()?;
+        let path = url.path().trim_end_matches('/');
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        let (parent, name) = path.rsplit_once('/')?;
+        let (_, owner) = parent.rsplit_once('/')?;
+        format!("{owner}/{name}").parse().ok()
+    }
+
     pub fn owner(&self) -> &str {
         self.name.split_once('/').map_or("", |(owner, _)| owner)
     }
@@ -114,9 +124,25 @@ impl fmt::Display for MachinePath {
     }
 }
 
-/// A Forgejo server's hostname.
+/// The hostname or base URL that identifies a Forgejo server to its CLI.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ForgejoHost(String);
+pub struct ForgejoHost {
+    host: String,
+    base: Option<String>,
+}
+
+impl ForgejoHost {
+    pub(crate) fn from_base(base: ForgejoUrl) -> Self {
+        Self {
+            host: base.host(),
+            base: Some(base.to_string()),
+        }
+    }
+
+    pub(crate) fn host(&self) -> &str {
+        &self.host
+    }
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 #[error(
@@ -136,14 +162,17 @@ impl FromStr for ForgejoHost {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
         valid
-            .then(|| Self(text.to_ascii_lowercase()))
+            .then(|| Self {
+                host: text.to_ascii_lowercase(),
+                base: None,
+            })
             .ok_or(ForgejoHostError)
     }
 }
 
 impl AsRef<str> for ForgejoHost {
     fn as_ref(&self) -> &str {
-        &self.0
+        self.base.as_deref().unwrap_or(&self.host)
     }
 }
 

@@ -11,6 +11,8 @@ import { takeGit } from "./openitems.ts";
 import type { GitItemsView } from "../../stores/center/openitems-state.ts";
 import { currentLocation } from "./nav.ts";
 import { liveMode, runs } from "../project/sections.ts";
+import { thr } from "../project/stores.ts";
+import { localProjectId } from "../../stores/project/localid.ts";
 import { ensureMac, MACHINES, machinesChanged, takeTraffic } from "../../stores/machines/machine-store.ts";
 import { keepConnecting } from "../machines/machine-state.ts";
 import { mergeSyncRows, type SyncRow } from "../project/filesync.ts";
@@ -75,6 +77,7 @@ async function readHome(): Promise<void> {
       }
 
       if (next) {
+        forgetChangedSources(heldHome(), next);
         read.last = next;
         state.home = read.shown = shownHome(next);
         keepConnecting(next.machines);
@@ -94,6 +97,19 @@ async function readHome(): Promise<void> {
 
   try { await homeRead; }
   finally { homeRead = undefined; if (onScreen() && (!state.home || state.error !== null)) homeDataChanged.notify(); }
+}
+
+function forgetChangedSources(before: HomeView | null, next: HomeView) {
+  if (before?.projects === next.projects || !before?.projects || !next.projects) return;
+  const sources = new Map(before.projects.map(row => [row.name, row.url]));
+  for (const { name, url } of next.projects) {
+    if (!sources.has(name) || sources.get(name) === url) continue;
+
+    sources.delete(name);
+    const id = localProjectId(name);
+    thr.forget(id);
+    runs.forget(id);
+  }
 }
 
 async function takeHome(): Promise<HomeView> {

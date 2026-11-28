@@ -44,6 +44,53 @@ fn forgejo_urls_match_a_saved_server() {
 }
 
 #[test]
+fn project_source_requires_a_repository_web_url() {
+    let parse = |url| RepoRef::parse_project_url(url, &forge()).map(|repo| repo.web_url());
+
+    assert_eq!(
+        parse("https://code.example.org/forge/team/app.git/").unwrap(),
+        "https://code.example.org/forge/team/app"
+    );
+    assert_eq!(
+        parse("http://forge.example.net:8443/team/app").unwrap(),
+        "http://forge.example.net:8443/team/app"
+    );
+    assert_eq!(
+        parse("https://www.github.com/team/app").unwrap(),
+        "https://github.com/team/app"
+    );
+    for invalid in [
+        "https://code.example.org/forge/team/app/issues/1",
+        "https://forge.example.net/team/app#readme",
+        "https://user@forge.example.net/team/app",
+        "ssh://forge.example.net/team/app",
+        "team/app",
+    ] {
+        assert!(parse(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn fetch_remotes_resolve_to_web_urls_without_credentials() {
+    let source = |remote| RepoRef::from_remote(remote, &forge()).map(|repo| repo.web_url());
+    assert_eq!(
+        source("ssh://git@git.example.com:2222/team/app.git").unwrap(),
+        "https://git.example.com/team/app"
+    );
+    assert_eq!(
+        source("git@new.example.org:team/app.git").unwrap(),
+        "https://new.example.org/team/app"
+    );
+    assert_eq!(
+        source("https://user:token@code.example.org/forge/team/app.git?token=secret").unwrap(),
+        "https://code.example.org/forge/team/app"
+    );
+    assert!(source("team/app").is_err());
+    assert!(source("../team/app").is_err());
+    assert!(source("file:///team/app").is_err());
+}
+
+#[test]
 fn unknown_hosts_and_bad_names_are_refused() {
     assert_eq!(
         parse("https://gitlab.com/team/app"),

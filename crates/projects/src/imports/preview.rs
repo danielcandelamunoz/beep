@@ -37,7 +37,7 @@ pub struct FolderRemotes {
 pub fn remotes_script(folders: &[String]) -> String {
     let quoted: Vec<String> = folders.iter().map(|folder| quote(folder)).collect();
     format!(
-        "for f in {}; do echo \"@@dir $f\"; git -C \"$f\" config --get-regexp '^remote\\..*\\.url$' 2>/dev/null; done; true",
+        "for f in {}; do echo \"@@dir $f\"; test -e \"$f/.git\" && git -C \"$f\" config --local --get-regexp '^remote\\..*\\.url$' 2>/dev/null; done; true",
         quoted.join(" ")
     )
 }
