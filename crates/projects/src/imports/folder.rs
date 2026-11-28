@@ -101,7 +101,7 @@ pub fn script(folder: &FolderPath, depth: u8) -> String {
          d={word}\n\
          if [ -d \"$d\" ]; then\n\
          \x20 cd \"$d\" 2>/dev/null || {{ printf '\\n{MARK} denied %s\\n' \"$d\"; exit 0; }}\n\
-         \x20 top=$(pwd); top=${{top%/}}\n\
+         \x20 top=$(pwd -P); top=${{top%/}}\n\
          \x20 one \"${{top:-/}}\"\n\
          \x20 listed=1\n\
          \x20 if [ {depth} -gt 0 ] && [ ! -e \"$top/.git\" ]; then\n\

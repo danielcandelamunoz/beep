@@ -69,7 +69,7 @@ fn run(script: &str, home: &Path) -> String {
 #[test]
 fn lists_a_real_folder() {
     let root = tempfile::tempdir().expect("a temp folder");
-    let home = root.path();
+    let home = &root.path().canonicalize().expect("a real path");
     std::fs::create_dir_all(home.join("Documents/b dir")).expect("folders");
     std::fs::create_dir_all(home.join("Documents/a")).expect("folders");
     std::fs::create_dir_all(home.join("Documents/clone/.git")).expect("folders");
@@ -139,7 +139,7 @@ fn lists_a_real_folder() {
 #[test]
 fn reads_three_levels_in_one_run() {
     let root = tempfile::tempdir().expect("a temp folder");
-    let home = root.path();
+    let home = &root.path().canonicalize().expect("a real path");
     for dir in [
         "work/app/src",
         "work/clone/.git/objects",
@@ -168,4 +168,22 @@ fn reads_three_levels_in_one_run() {
     };
     assert_eq!(work.folders, ["app", "clone"]);
     assert_eq!(work.repos, ["clone"]);
+}
+
+// A folder reached through a link is stored as the folder it is: the agents' folders and the
+// repository's main folder are real paths, so a link in the stored one would match none.
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_read_as_the_real_one() {
+    let root = tempfile::tempdir().expect("a temp folder");
+    let home = root.path().canonicalize().expect("a real path");
+    std::fs::create_dir_all(home.join("real/app")).expect("folders");
+    std::os::unix::fs::symlink(home.join("real"), home.join("link")).expect("a link");
+    let Some(Seen::Folder(seen)) = first(&run(
+        &script(&FolderPath::Home("link/app".into()), 0),
+        &home,
+    )) else {
+        panic!("a folder");
+    };
+    assert_eq!(seen.path, home.join("real/app").to_string_lossy());
 }
