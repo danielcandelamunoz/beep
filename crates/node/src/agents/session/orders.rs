@@ -11,7 +11,7 @@ use crate::agents::{
 use crate::text::cut;
 use agent_client_protocol::{
     Agent, ConnectionTo, Responder,
-    v1::schema::{CancelNotification, RequestPermissionResponse},
+    v1::schema::{CancelNotification, RequestPermissionResponse, SetSessionModeRequest},
 };
 use anyhow::Result;
 use beep_proto::ModelId;
@@ -295,9 +295,7 @@ impl Actor {
             ));
         }
 
-        let request = self
-            .mode_request(session, &mode)
-            .map_err(|error| error.to_string())?;
+        let request = SetSessionModeRequest::new(session, mode.clone());
         self.send(cx, request, move |result| Reply::ModeSet {
             was,
             result: result.map(drop),

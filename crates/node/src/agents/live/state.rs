@@ -2,13 +2,9 @@
 
 use crate::calls::Tool as BeepTool;
 use crate::logs::subagent::Subagent;
-use agent_client_protocol::{
-    v1::schema::{ToolCallId, ToolCallStatus, ToolKind},
-    v2::schema as v2,
-};
+use agent_client_protocol::v1::schema::{ToolCallId, ToolCallStatus, ToolKind};
 use beep_proto::AgentToolCall;
 use serde_json::Value;
-use std::collections::HashMap;
 
 #[derive(Debug, Default)]
 pub(super) struct ToolCall {
@@ -53,21 +49,4 @@ pub(crate) struct Sent {
 pub(super) struct BeepCall {
     pub(super) tool: BeepTool,
     pub(super) input: Option<Value>,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct Projection {
-    pub(super) messages: HashMap<v2::MessageId, Message>,
-    pub(super) tools: HashMap<v2::ToolCallId, v2::ToolCallUpdate>,
-    pub(super) terminals: HashMap<v2::TerminalId, (u64, v2::TerminalUpdate)>,
-    pub(super) pending: Option<u64>,
-    pub(super) last_agent: Option<u64>,
-    pub(super) pruned: u64,
-    pub(super) deferred: Vec<v2::SessionUpdate>,
-}
-
-#[derive(Debug)]
-pub(super) struct Message {
-    pub(super) entry: u64,
-    pub(super) optimistic: bool,
 }

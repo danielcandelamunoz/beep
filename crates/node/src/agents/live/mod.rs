@@ -24,11 +24,10 @@ mod tasks;
 mod tools;
 mod transcript;
 mod updates;
-mod v2;
 
 pub(in crate::agents) use mark::{Mark, Stand};
 pub(crate) use state::Sent;
-use state::{Projection, ToolCall};
+use state::ToolCall;
 
 #[derive(Debug, Default)]
 pub(crate) struct Live {
@@ -53,7 +52,6 @@ pub(crate) struct Live {
     /// The compactions already shown in the transcript.
     compactions: HashSet<CompactionId>,
     transcript: VecDeque<Entry>,
-    v2: Projection,
     /// Entries dropped from the front of `transcript`.
     dropped: u64,
     /// The tool calls seen, by ACP id.

@@ -3360,10 +3360,6 @@ async fn an_image_sent_during_resume_waits_for_image_capabilities() {
 }
 
 #[cfg(unix)]
-#[path = "agents_session_v2.rs"]
-mod v2;
-
-#[cfg(unix)]
 #[tokio::test]
 async fn codex_sets_fast_before_prompt_and_can_turn_it_off() {
     let temp = tempfile::tempdir().unwrap();

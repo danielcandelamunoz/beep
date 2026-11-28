@@ -159,7 +159,6 @@ fn listed(offered: Offered, flag: bool) -> ModelList {
 /// Starts `kind` in `cwd`, makes a session to read the models it offers,
 /// and stops it.
 async fn probe(kind: &AgentKind, cwd: &Path) -> Result<Offered> {
-    let protocol = acp::Protocol::from_env(&kind.env)?;
     let mut process = command(&kind.program);
     spawn_env::apply(&mut process, Scope::for_agent(&kind.name, None));
     process.args(&kind.args).envs(&kind.env).current_dir(cwd);
@@ -169,37 +168,31 @@ async fn probe(kind: &AgentKind, cwd: &Path) -> Result<Offered> {
         mut running,
         ..
     } = super::start(process, kind.bridge.as_ref())?;
-    let asked = ask(stdin, stdout, cwd, protocol).await;
+    let asked = ask(stdin, stdout, cwd).await;
     running.stop(STOP_GRACE).await;
     asked
 }
 
 /// Asks the agent on `stdin` and `stdout` for a session in `cwd` and reads
 /// the models its answer offers.
-async fn ask(
-    stdin: AgentIn,
-    stdout: AgentOut,
-    cwd: &Path,
-    protocol: acp::Protocol,
-) -> Result<Offered> {
+async fn ask(stdin: AgentIn, stdout: AgentOut, cwd: &Path) -> Result<Offered> {
     // An oversized answer is dropped, and the request then fails.
     let (oversized, _reports) = mpsc::channel(1);
-    let (protocol, answer) = Builder::new(Client)
+    let answer = Builder::new(Client)
         .name("beep-node")
         .connect_with(
             acp::transport(stdin, stdout, oversized),
             async |cx: ConnectionTo<agent_client_protocol::Agent>| {
-                let request = protocol.request(acp::initialize(false).to_untyped_message()?)?;
+                let request = acp::initialize(false).to_untyped_message()?;
                 let answer = cx.send_request(request).block_task().await?;
-                let protocol = protocol.initialized(answer)?.protocol;
-                let request = protocol.request(acp::new_session(cwd, Vec::new(), None, true)?)?;
-                let answer = cx.send_request(request).block_task().await?;
-                Ok((protocol, answer))
+                acp::initialized(answer)?;
+                let request = acp::new_session(cwd, Vec::new(), None, true)?;
+                cx.send_request(request).block_task().await
             },
         )
         .await
         .context("the agent did not make a session")?;
-    Ok(protocol.offers(&answer))
+    Ok(acp::offers(&answer))
 }
 
 /// flsh's models: `flsh models` lists every configured provider's, and its

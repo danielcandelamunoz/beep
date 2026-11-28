@@ -293,12 +293,10 @@ impl Actor {
         self.live.send_if_modified(|live| {
             let before = live.info.state.subagents;
 
-            if self.offers.protocol == acp::Protocol::V1 {
-                if stop == StopReason::Cancelled {
-                    live.close_interrupted_subagents();
-                } else {
-                    live.end_background_subagents();
-                }
+            if stop == StopReason::Cancelled {
+                live.close_interrupted_subagents();
+            } else {
+                live.end_background_subagents();
             }
 
             live.info.state.subagents != before
@@ -448,7 +446,7 @@ impl Actor {
     /// Sends `/compact` ahead of the waiting prompts.
     fn compact(&mut self, cx: &ConnectionTo<Agent>, session: &SessionId) {
         let prompt = Prompt::from(COMPACT_PROMPT.to_owned());
-        self.send_prompt(cx, acp::prompt(session, &prompt, None), true);
+        self.send(cx, acp::prompt(session, &prompt, None), Reply::Compacted);
         self.live.send_modify(|live| {
             // What it said before no longer holds once compacted.
             live.info.context = None;
@@ -577,7 +575,11 @@ impl Actor {
         let brief = self.brief.take();
         self.sent += 1;
         self.turn = Some(Turn::new(self.sent));
-        self.send_prompt(cx, acp::prompt(&session, &prompt, brief.as_deref()), false);
+        self.send(
+            cx,
+            acp::prompt(&session, &prompt, brief.as_deref()),
+            Reply::Prompt,
+        );
         // The new turn tells its own end.
         self.held_end = None;
         let queued = self.backlog.waiting();
@@ -588,9 +590,6 @@ impl Actor {
             }
 
             live.prompted(&prompt.shown());
-            if self.offers.protocol == acp::Protocol::V2 {
-                live.v2_submitted();
-            }
             live.info.state.queued = queued;
             live.info.state.queued_messages = messages;
         });

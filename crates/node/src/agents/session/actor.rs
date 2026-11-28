@@ -25,7 +25,8 @@ use agent_client_protocol::{
     v1::schema::{
         CLIENT_METHOD_NAMES, ContentBlock, CreateElicitationRequest, CreateElicitationResponse,
         McpServer, PromptResponse, RequestPermissionRequest, RequestPermissionResponse,
-        SessionConfigId, SessionId, SessionNotification, SessionUpdate, ToolCallId,
+        SessionConfigId, SessionId, SessionNotification, SessionUpdate, SetSessionModeRequest,
+        ToolCallId,
     },
 };
 use anyhow::{Context, Result};
@@ -65,17 +66,11 @@ pub(super) enum Event {
 pub(super) enum Reply {
     /// What pi's log says the session spent so far, when it could be read.
     PiCost(Option<f64>),
-    /// Capabilities for the protocol selected by the agent.
+    /// What the agent said it takes.
     Initialized(
         Result<acp::Capabilities, agent_client_protocol::Error>,
         Opening,
     ),
-    Accepted {
-        turn: u64,
-        compact: bool,
-        result:
-            Result<agent_client_protocol::v2::schema::PromptResponse, agent_client_protocol::Error>,
-    },
     Configured {
         answer: serde_json::Value,
         reply: Box<Reply>,
@@ -251,10 +246,7 @@ pub(super) struct Actor {
     /// pi's log is being read for what the session spent.
     pub(super) reading_cost: bool,
     pub(super) offers: Offers,
-    pub(super) foreground: bool,
     pub(super) ready_for_prompts: bool,
-    pub(super) initial_v2_state: Option<agent_client_protocol::v2::schema::StateUpdate>,
-    pub(super) accepting_v2: Accepting,
     /// The last mode the session was in other than plan mode.
     pub(super) left_plan_for: Option<String>,
     /// The mode to go back to once the agent left plan mode for an approved
@@ -348,13 +340,10 @@ pub(super) enum Stopping {
     Steer,
 }
 
-/// What the agent said it offers: its protocol and abilities once
-/// `initialize` is answered, and its options once the session exists and
-/// again when it announces new ones.
+/// What the agent said it offers: its abilities once `initialize` is
+/// answered, and its options once the session exists and again when it
+/// announces new ones.
 pub(super) struct Offers {
-    /// The version the agent speaks; the one asked for until `initialize`
-    /// is answered.
-    pub(super) protocol: acp::Protocol,
     /// Whether the agent takes image blocks, once `initialize` said.
     pub(super) takes_images: Option<bool>,
     pub(super) takes_steering: bool,
@@ -368,9 +357,8 @@ pub(super) struct Offers {
 }
 
 impl Offers {
-    pub(super) fn new(protocol: acp::Protocol) -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            protocol,
             takes_images: None,
             takes_steering: false,
             fast_option: None,
@@ -382,7 +370,6 @@ impl Offers {
 
     /// `initialize` was answered.
     fn initialized(&mut self, initialized: &acp::Capabilities) {
-        self.protocol = initialized.protocol;
         self.takes_images = Some(initialized.images);
         self.takes_steering = initialized.steering;
     }
@@ -395,29 +382,20 @@ impl Offers {
         self.switch = offered.switch.clone();
     }
 
-    /// A v1 agent announced its options: they replace the two it lists.
+    /// The agent announced its options: they replace the two it lists.
     fn announced(&mut self, offered: &Offered) {
         self.fast_option = offered.fast.clone();
         self.thinking = offered.thinking.clone();
     }
 
-    /// A v2 agent announced its options: they replace the fast option and
-    /// add what else they list.
+    /// A config option change was answered: its options replace the fast
+    /// option and add what else they list.
     pub(super) fn added(&mut self, offered: &Offered) {
         self.fast_option = offered.fast.clone();
         self.thinking = offered.thinking.clone().or(self.thinking.take());
         self.switch = offered.switch.clone().or(self.switch.take());
         self.mode_config = offered.mode_config.clone().or(self.mode_config.take());
     }
-}
-
-/// Whether the agent has answered the v2 prompt just sent.
-pub(super) enum Accepting {
-    /// It answered, or no prompt was sent.
-    Done,
-    Waiting,
-    /// The agent already went idle: applied once it answers.
-    Idle(agent_client_protocol::v2::schema::IdleStateUpdate),
 }
 
 /// What the session reads besides ACP.
@@ -619,9 +597,6 @@ impl Actor {
             running,
             processes,
         };
-        // Keep dispatch version-neutral: a draft v2 opt-in can negotiate
-        // down to v1 before any session traffic. Each payload is validated
-        // against the selected version in the session's ordered event loop.
         let ended = Builder::new(Client)
             .name("beep-node")
             .on_receive_dispatch(
@@ -673,13 +648,9 @@ impl Actor {
         opening: Opening,
     ) -> Result<End> {
         let async_tasks = known(&self.agent).is_some_and(|known| known.async_tasks);
-        let protocol = self.offers.protocol;
         let request = acp::initialize(async_tasks).to_untyped_message()?;
         self.send(cx, request, move |result| {
-            Reply::Initialized(
-                result.and_then(|answer| protocol.initialized(answer)),
-                opening,
-            )
+            Reply::Initialized(result.and_then(acp::initialized), opening)
         });
         let mut stderr_open = true;
         self.look_for_place();
@@ -763,11 +734,8 @@ impl Actor {
     {
         let mut trace = beep_proto::logging::RequestTrace::new(std::any::type_name::<Req>());
         trace.phase("waiting for agent");
-        let protocol = self.offers.protocol;
         let method = request.method().to_owned();
-        let request = request
-            .to_untyped_message()
-            .and_then(|request| protocol.request(request));
+        let request = request.to_untyped_message();
         let answer = request.map(|request| cx.send_request(request).block_task());
         self.replies.push(
             async move {
@@ -800,41 +768,21 @@ impl Actor {
                 if let Some(task) = acp::async_task(&message) {
                     return self.event(cx, Event::Task(task));
                 }
-                if self.offers.protocol == acp::Protocol::V2 {
-                    let notification = agent_client_protocol::v2::schema::UpdateSessionNotification::parse_message(message.method(), message.params())?;
-                    if self
-                        .acp_session
-                        .as_ref()
-                        .is_some_and(|session| session.0 != notification.session_id.0)
-                    {
-                        return Ok(());
-                    }
-                    self.v2_update(cx, notification.update)?;
-                } else if let Ok(notification) =
+                if let Ok(notification) =
                     SessionNotification::parse_message(message.method(), message.params())
                 {
                     self.event(cx, Event::Update(Box::new(notification.update)))?;
                 }
             }
             Event::PermissionRequest(message, responder) => {
-                if self.offers.protocol == acp::Protocol::V2
-                    && *responder.raw_id() == agent_client_protocol::RawJsonRpcId::Null
-                {
-                    responder.respond_with_error(agent_client_protocol::Error::invalid_request())?;
-                    return Ok(());
-                }
-                let request = if self.offers.protocol == acp::Protocol::V2 {
-                    acp::permission_v2(message.params())
-                } else {
-                    RequestPermissionRequest::parse_message(message.method(), message.params()).map(
-                        |request| acp::Permission {
+                let request =
+                    RequestPermissionRequest::parse_message(message.method(), message.params())
+                        .map(|request| acp::Permission {
                             question: watched::read_sent(&self.live, |live| {
                                 live.question(&request)
                             }),
                             plan: acp::plan_of(&request),
-                        },
-                    )
-                };
+                        });
                 let permission = match request {
                     Ok(permission) => permission,
                     Err(error) => {
@@ -983,41 +931,8 @@ impl Actor {
                 }
             }
             Reply::Configured { answer, reply } => {
-                self.v2_options(cx, &answer);
+                self.configured(cx, &answer);
                 return self.reply(cx, *reply);
-            }
-            Reply::Accepted {
-                turn,
-                compact,
-                result,
-            } => {
-                if self.sent != turn {
-                    return Ok(None);
-                }
-                let idle = match std::mem::replace(&mut self.accepting_v2, Accepting::Done) {
-                    Accepting::Idle(idle) => Some(idle),
-                    Accepting::Waiting | Accepting::Done => None,
-                };
-                match result {
-                    Ok(accepted) => {
-                        if !compact {
-                            self.live
-                                .send_modify(|live| live.v2_accepted(accepted.message_id));
-                        }
-                        if let Some(idle) = idle {
-                            self.v2_idle(cx, idle);
-                        }
-                    }
-                    Err(error) => {
-                        self.live.send_modify(|live| live.v2_rejected());
-                        if compact {
-                            self.turn = None;
-                            self.compacted(cx, Err(error));
-                        } else {
-                            return self.reply(cx, Reply::Prompt(Err(error)));
-                        }
-                    }
-                }
             }
             Reply::Initialized(Ok(initialized), opening) => {
                 self.offers.initialized(&initialized);
@@ -1029,7 +944,7 @@ impl Actor {
             Reply::NewSession(Ok(answer), opening) => match acp::session_created(answer.clone()) {
                 Ok((created, _)) => {
                     self.banner = acp::startup_banner(&answer);
-                    let offered = self.offers.protocol.offers(&answer);
+                    let offered = acp::offers(&answer);
                     return Ok(self.ready(cx, created.session_id, offered, opening));
                 }
                 Err(e) => {
@@ -1039,7 +954,7 @@ impl Actor {
                 }
             },
             Reply::Resumed(session, Ok(answer), opening) => {
-                let offered = self.offers.protocol.offers(&answer);
+                let offered = acp::offers(&answer);
                 return Ok(self.ready(cx, session, offered, opening));
             }
             Reply::ModelSet {
@@ -1349,9 +1264,6 @@ impl Actor {
             live.restore_times(&earlier);
         });
         self.acp_session = Some(session.clone());
-        if let Some(state) = self.initial_v2_state.take() {
-            self.v2_state(cx, state);
-        }
         self.model_is(offered.current.as_deref());
         self.offers.made(&offered);
 
@@ -1528,14 +1440,7 @@ impl Actor {
 
         if let Some(mode) = first.or_else(|| self.bypass_mode().map(str::to_owned)) {
             // The first prompt waits for the mode, so it never asks.
-            let request = match self.mode_request(session, &mode) {
-                Ok(request) => request,
-                Err(error) => {
-                    self.note(&error.to_string());
-                    self.idle(cx);
-                    return;
-                }
-            };
+            let request = SetSessionModeRequest::new(session, mode.clone());
             self.send(cx, request, |result| Reply::FirstMode {
                 mode,
                 result: result.map(drop),
@@ -1546,14 +1451,25 @@ impl Actor {
         self.idle(cx);
     }
 
+    /// A config option change was answered with the session's options.
+    fn configured(&mut self, cx: &ConnectionTo<Agent>, answer: &serde_json::Value) {
+        let offered = acp::offers(answer);
+        self.offers.added(&offered);
+
+        if let Some(model) = offered.current {
+            self.model_is(Some(&model));
+        }
+
+        if let Some(modes) = offered.modes {
+            self.live
+                .send_modify(|live| live.info.modes = modes.available);
+            self.mode_is(cx, modes.current);
+        }
+    }
+
     /// The session takes prompts: sends the first one waiting.
     fn idle(&mut self, cx: &ConnectionTo<Agent>) {
         self.ready_for_prompts = true;
-        if self.foreground {
-            self.show_queued();
-            return;
-        }
-
         // A prompt that goes out at once leaves no moment of Idle to read:
         // only a session with nothing to do waits for a prompt.
         let goes_now = self.backlog.has_prompts();
@@ -1618,5 +1534,5 @@ pub(in crate::agents) fn joined(first: Option<String>, then: Option<&str>) -> Op
 }
 
 #[cfg(test)]
-#[path = "../../tests/agents_session_actor_v2.rs"]
+#[path = "../../tests/agents_session_actor.rs"]
 mod tests;

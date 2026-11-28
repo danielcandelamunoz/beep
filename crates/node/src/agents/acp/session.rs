@@ -1,8 +1,9 @@
 //! Session startup, capabilities and model configuration.
 
+use super::prompt::{takes_images, takes_steering};
 use crate::logs::subagent::CLAUDE_SPAWNS;
 use agent_client_protocol::{
-    UntypedMessage,
+    Error, UntypedMessage,
     schema::ProtocolVersion,
     v1::schema::{
         AGENT_METHOD_NAMES, ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities,
@@ -18,6 +19,31 @@ use beep_proto::node::agent::{Effort, ModeOption, ModelOption};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::Path;
+
+/// What the agent's `initialize` answer says it takes.
+pub(in crate::agents) struct Capabilities {
+    pub images: bool,
+    pub steering: bool,
+    pub system_prompt: Option<SystemPromptFormat>,
+    pub resume: Option<ResumeMethod>,
+}
+
+/// Reads the capabilities from an `initialize` answer; only ACP v1 is spoken.
+pub(in crate::agents) fn initialized(answer: Value) -> Result<Capabilities, Error> {
+    if answer.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
+        return Err(Error::invalid_params().data("the agent selected an unsupported ACP version"));
+    }
+
+    let initialized: InitializeResponse =
+        serde_json::from_value(answer).map_err(|e| Error::invalid_params().data(e.to_string()))?;
+
+    Ok(Capabilities {
+        images: takes_images(&initialized),
+        steering: takes_steering(&initialized),
+        system_prompt: system_prompt_format(&initialized),
+        resume: resume_method(&initialized),
+    })
+}
 
 /// What `initialize` sends: this client reads and writes no files and runs
 /// no terminals for the agent (the crate's defaults), so it does that work

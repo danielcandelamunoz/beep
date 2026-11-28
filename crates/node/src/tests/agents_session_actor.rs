@@ -24,12 +24,9 @@ fn actor() -> Actor {
             thinking: Some(SessionConfigId::new("effort")),
             switch: Some(ModelSwitch::ConfigOption(SessionConfigId::new("model"))),
             mode_config: Some(SessionConfigId::new("mode")),
-            ..Offers::new(acp::Protocol::V2)
+            ..Offers::new()
         },
-        foreground: false,
         ready_for_prompts: true,
-        initial_v2_state: None,
-        accepting_v2: Accepting::Done,
         left_plan_for: None,
         returning: None,
         compactor: Compactor::new(Route::Advertised, Policy::Off),
@@ -64,193 +61,11 @@ async fn with_actor(test: impl AsyncFnOnce(Actor, ConnectionTo<Agent>)) {
 }
 
 #[tokio::test]
-async fn rejected_v2_compaction_cannot_arm_an_idle_stop_timer() {
-    with_actor(async |mut actor, cx| {
-        let session = actor.acp_session.clone().unwrap();
-        actor.send_prompt(
-            &cx,
-            acp::prompt(&session, &Prompt::from("/compact".to_owned()), None),
-            true,
-        );
-        assert!(actor.turn.is_some());
-        let turn = actor.sent;
-        assert!(
-            actor
-                .reply(
-                    &cx,
-                    Reply::Accepted {
-                        turn,
-                        compact: true,
-                        result: Err(agent_client_protocol::Error::invalid_params()),
-                    }
-                )
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(watched::read_sent(&actor.live, Live::status), Status::Idle);
-        assert!(actor.turn.is_none());
-        let waiting = actor.replies.len();
-        actor.stop_due();
-        assert_eq!(actor.replies.len(), waiting);
-        assert_eq!(actor.stopping(), None);
-        assert!(actor.reply(&cx, Reply::StopDue { turn }).unwrap().is_none());
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_rejected_v2_compaction_after_a_stop_clears_the_stop() {
-    with_actor(async |mut actor, cx| {
-        let session = actor.acp_session.clone().unwrap();
-        actor.send_prompt(
-            &cx,
-            acp::prompt(&session, &Prompt::from("/compact".to_owned()), None),
-            true,
-        );
-        actor.stop_due();
-        assert_eq!(actor.stopping(), Some(Stopping::User));
-        let turn = actor.sent;
-        actor
-            .reply(
-                &cx,
-                Reply::Accepted {
-                    turn,
-                    compact: true,
-                    result: Err(agent_client_protocol::Error::invalid_params()),
-                },
-            )
-            .unwrap();
-        assert!(actor.turn.is_none());
-        assert_eq!(actor.stopping(), None);
-
-        // The next turn starts with nothing held back from the stopped one.
-        actor.send_prompt(
-            &cx,
-            acp::prompt(&session, &Prompt::from("go on".to_owned()), None),
-            true,
-        );
-        let next = actor.turn.as_ref().unwrap();
-        assert_eq!(next.stopping, None);
-        assert!(!next.steer_after);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn incomplete_v2_options_preserve_working_configuration_controls() {
-    with_actor(async |mut actor, cx| {
-        for answer in [
-            json!({}),
-            json!({"configOptions":[]}),
-            json!({"configOptions":[
-                {"category":"model", "type":"select"},
-                {"category":"mode", "type":"select"},
-                {"category":"thought_level", "type":"select"}
-            ]}),
-        ] {
-            actor.v2_options(&cx, &answer);
-            assert_eq!(
-                actor
-                    .offers
-                    .thinking
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .as_deref(),
-                Some("effort")
-            );
-            assert_eq!(
-                actor.offers.switch,
-                Some(ModelSwitch::ConfigOption(SessionConfigId::new("model")))
-            );
-            let request = actor
-                .mode_request(SessionId::new("session-test"), "plan")
-                .unwrap();
-            assert_eq!(request.params()["configId"], "mode");
-        }
-        assert!(
-            actor
-                .command(
-                    &cx,
-                    Command::Configure {
-                        model: Some(ModelId::new("other")),
-                        effort: Some(Effort::High),
-                        fast: None,
-                    }
-                )
-                .unwrap()
-                .is_ok()
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_valid_v2_option_replaces_only_its_own_selector() {
-    with_actor(async |mut actor, cx| {
-        actor.v2_options(&cx, &json!({"configOptions":[{
-            "configId":"new-effort", "name":"Effort", "category":"thought_level", "type":"select",
-            "currentValue":"high", "options":[{"value":"high", "name":"High"}]
-        }]}));
-        assert_eq!(
-            actor
-                .offers
-                .thinking
-                .as_ref()
-                .map(ToString::to_string)
-                .as_deref(),
-            Some("new-effort")
-        );
-        assert_eq!(
-            actor.offers.switch,
-            Some(ModelSwitch::ConfigOption(SessionConfigId::new("model")))
-        );
-        assert!(
-            actor
-                .mode_request(SessionId::new("session-test"), "plan")
-                .is_ok()
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn recovery_context_cannot_rename_a_v2_conversation() {
-    with_actor(async |mut actor, cx| {
-        actor
-            .live
-            .send_modify(|live| live.info.title = Some("Original request".into()));
-        actor.context_turn = true;
-        let update = || {
-            serde_json::from_value(
-                json!({"sessionUpdate":"session_info_update", "title":"Recovery context"}),
-            )
-            .unwrap()
-        };
-        actor.v2_update(&cx, update()).unwrap();
-        assert_eq!(
-            watched::read_sent(&actor.live, |live| live.info.title.clone()).as_deref(),
-            Some("Original request")
-        );
-        actor.context_turn = false;
-        actor.v2_update(&cx, update()).unwrap();
-        assert_eq!(
-            watched::read_sent(&actor.live, |live| live.info.title.clone()).as_deref(),
-            Some("Recovery context")
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
 async fn a_steer_waits_for_the_turn_the_user_stopped() {
     with_actor(async |mut actor, cx| {
-        let session = actor.acp_session.clone().unwrap();
         actor.offers.takes_steering = true;
-        actor.send_prompt(
-            &cx,
-            acp::prompt(&session, &Prompt::from("look".to_owned()), None),
-            true,
-        );
+        actor.sent += 1;
+        actor.turn = Some(Turn::new(actor.sent));
         actor
             .command(&cx, Command::Cancel { by_user: true })
             .unwrap()
@@ -352,7 +167,6 @@ fn the_adapter_banner_is_left_out_once() {
 #[tokio::test]
 async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
     with_actor(async |mut actor, cx| {
-        actor.offers.protocol = acp::Protocol::V1;
         actor.offers.takes_steering = true;
         actor
             .live
@@ -473,7 +287,6 @@ async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
 #[tokio::test]
 async fn a_steer_during_v1_compaction_waits_for_compaction_to_finish() {
     with_actor(async |mut actor, cx| {
-        actor.offers.protocol = acp::Protocol::V1;
         actor.offers.takes_steering = true;
         actor.compactor = Compactor::new(Route::Advertised, Policy::AtTokens(100));
         actor.live.send_modify(|live| {

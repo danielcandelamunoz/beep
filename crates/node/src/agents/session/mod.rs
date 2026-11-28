@@ -48,9 +48,8 @@ mod pi;
 mod tokens;
 mod turns;
 mod types;
-mod v2;
 
-use actor::{Accepting, Actor, Node, Offers, Opening};
+use actor::{Actor, Node, Offers, Opening};
 use backlog::Backlog;
 
 pub(super) use actor::joined as standing;
@@ -238,7 +237,6 @@ impl Session {
             images: attached,
             context: None,
         });
-        let protocol = super::acp::Protocol::from_env(&kind.env)?;
 
         // Only a new session takes the default model. A resumed one takes the
         // model and thinking level it ran on, when the caller kept them.
@@ -450,11 +448,8 @@ impl Session {
             banner: None,
             replays: false,
             reading_cost: false,
-            offers: Offers::new(protocol),
-            foreground: false,
+            offers: Offers::new(),
             ready_for_prompts: false,
-            initial_v2_state: None,
-            accepting_v2: Accepting::Done,
             backlog: Backlog::new(prompt),
             sent: 0,
             context_turn: false,
