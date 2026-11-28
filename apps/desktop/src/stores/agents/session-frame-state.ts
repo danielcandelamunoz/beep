@@ -8,8 +8,8 @@ import type { ChatBody } from "../../ui/turn.ts";
 export interface AgentHintsModel { value: HintViewModel; project: string | null }
 export interface Frame { head: ReactNode; field: ReactNode; body: ChatBody; hints: AgentHintsModel }
 /// What the session page draws: the frame, and the views put in it.
-export interface FrameState { frame: Frame; revision: number; slots: readonly Slot[] }
-export interface Owner { page: BarPageSlot; store: StoreApi<FrameState>; revision: number; frame: Frame; portals: Map<HTMLElement, Slot>; children: Map<string, Slot>; next: number; release(): void }
+export interface FrameState { frame: Frame; slots: readonly Slot[] }
+export interface Owner { page: BarPageSlot; store: StoreApi<FrameState>; frame: Frame; portals: Map<HTMLElement, Slot>; children: Map<string, Slot>; next: number; release(): void }
 let current: Owner | null = null;
 
 /// The session page's owner while a frame shows.
@@ -26,7 +26,7 @@ function slot(owner: Owner, host: HTMLElement | null, view: ReactNode): Slot {
 export function draw(owner: Owner) {
   // Something replaced the bar's contents: the page box mounts again.
   if (!owner.page.host.isConnected) owner.page.show({ view: "session", props: { store: owner.store } });
-  flushSync(() => owner.store.setState({ frame: owner.frame, revision: owner.revision, slots: [...owner.children.values(), ...owner.portals.values()] }));
+  flushSync(() => owner.store.setState({ frame: owner.frame, slots: [...owner.children.values(), ...owner.portals.values()] }));
 }
 
 
@@ -84,21 +84,22 @@ export const draftMessage = createRef<HTMLTextAreaElement>();
 export const shownMessage = () => [agentMessage.current, draftMessage.current].find(field => field?.isConnected) ?? null;
 
 export function showSessionFrame(frame: Frame, inPlace: boolean, release: () => void) {
-  if (!inPlace || !current?.page.host.isConnected) {
+  if (!current?.page.host.isConnected || !current.page.isOpen()) {
     const page = openBarPage(() => { const old = current; current = null; old?.release(); });
-    const store = createStore<FrameState>(() => ({ frame, revision: 1, slots: [] }));
-    const owner: Owner = { page, store, revision: 1, frame, portals: new Map(), children: new Map(), next: 0, release };
+    const store = createStore<FrameState>(() => ({ frame, slots: [] }));
+    const owner: Owner = { page, store, frame, portals: new Map(), children: new Map(), next: 0, release };
     current = owner;
     flushSync(() => page.show({ view: "session", props: { store } }));
     return;
   }
 
-  // The page it replaces lets go of what it held, as a draft its field.
+  // Keep the session frame and pane docks mounted across session switches;
+  // only the previous session's view slots and different release hooks clear out.
   const owner = current, previous = owner.release;
   owner.release = release;
-  previous();
+  if (previous !== release) previous();
+  if (!inPlace) owner.children.clear();
   owner.frame = frame;
-  owner.revision++;
   draw(owner);
 }
 

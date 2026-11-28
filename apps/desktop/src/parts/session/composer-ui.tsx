@@ -80,7 +80,32 @@ export function batchComposerUi(run: () => void) {
 export const modelPickHost = createRef<HTMLDivElement>();
 
 /// Forgets what the composer showed, as when its session leaves the page.
-export function disposeQueue() { flushSync(() => fieldUi.setState(EMPTY, true)); closeMove(); }
+export function disposeQueue() {
+  if (batching > 0) {
+    dirtyBatch = true;
+    fieldUi.setState(EMPTY, true);
+  } else {
+    flushSync(() => fieldUi.setState(EMPTY, true));
+  }
+  closeMove();
+}
+
+/// Clears only transient popovers/attachments when switching sessions in place so
+/// stable controls (`model`, `mode`, `state`, `stop`) update without unmounting.
+export function clearTransientComposerUi() {
+  const s = fieldUi.getState();
+  if (!s.slots.pick && s.attachments === null && s.menu === null && !s.dropping) {
+    closeMove();
+    return;
+  }
+  set(state => ({
+    slots: state.slots.pick ? { ...state.slots, pick: null } : state.slots,
+    attachments: null,
+    menu: null,
+    dropping: false,
+  }));
+  closeMove();
+}
 
 export function showAgentControl(slot: FieldSlot, node: ReactElement | null) {
   const prior = fieldUi.getState().slots[slot] ?? null;

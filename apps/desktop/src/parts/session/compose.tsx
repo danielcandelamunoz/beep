@@ -6,6 +6,15 @@ import { composeMessage as compose, expandPills, fenceSpans, imagePath, lineCoun
 import { bytesOf } from "../../stores/agentpane/media-state.ts";
 import { invoke } from "../../ui/tauri.ts";
 import { sessionBody } from "../../stores/agents/session-frame-state.ts";
+import { ZOOMED } from "../../ui/zoom-state.ts";
+
+/// Cached 1-row height for empty compose fields, keyed by id + grow cap, so switching
+/// sessions does not force a synchronous layout pass on an empty textarea.
+const emptyHeights = new Map<string, number>();
+if (typeof window !== "undefined") {
+  window.addEventListener(ZOOMED, () => emptyHeights.clear());
+  window.addEventListener("resize", () => emptyHeights.clear());
+}
 
 /// Phones keep the keyboard's autocorrect and capitals for prose prompts.
 const PHONE_TYPING = { autoComplete: "off", autoCorrect: "on", autoCapitalize: "sentences", spellCheck: true } as const;
@@ -94,42 +103,61 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
   /// The caret before the last move, to skip a pill in the direction it went.
   const caret = useRef(0), composing = useRef(false);
   const measured = useRef<{ height: number | null; length: number; size: number }>({ height: null, length: initial.length, size: 0 });
-  const pendingDraft = useRef<{ timer: ReturnType<typeof setTimeout> | null; text: string | null }>({ timer: null, text: null });
+  const pendingDraft = useRef<{ timer: ReturnType<typeof setTimeout> | null; key: string | null; text: string | null }>({ timer: null, key: null, text: null });
+  const activeDraftKey = useRef<string | null>(draftKey);
   const pills = pillsIn(value), fences = fenceSpans(value, pastes), shown = pills.length > 0 || fences.length > 0;
 
-  const writeDraft = useCallback((text: string) => {
-    if (!draftKey) return;
+  const writeDraftTo = useCallback((key: string | null, text: string) => {
+    if (!key) return;
 
     try {
       // Pill IDs only live in this window. Keep their text without changing
       // whitespace or adding the code fences that sending would add.
       const kept = expandPills(text, pastes);
-      if (kept) localStorage.setItem(draftKey, kept);
-      else localStorage.removeItem(draftKey);
+      if (kept) localStorage.setItem(key, kept);
+      else localStorage.removeItem(key);
     } catch { /* Keep the field usable when storage is full or unavailable. */ }
-  }, [draftKey]);
+  }, []);
 
   const flushDraft = useCallback(() => {
     const pending = pendingDraft.current;
     if (pending.timer !== null) { clearTimeout(pending.timer); pending.timer = null; }
     if (pending.text !== null) {
-      const text = pending.text;
+      const { key, text } = pending;
+      pending.key = null;
       pending.text = null;
-      writeDraft(text);
+      writeDraftTo(key, text);
     }
-  }, [writeDraft]);
+  }, [writeDraftTo]);
 
   const scheduleDraft = useCallback((text: string, immediate: boolean) => {
     const pending = pendingDraft.current;
     if (pending.timer !== null) { clearTimeout(pending.timer); pending.timer = null; }
+    const key = activeDraftKey.current;
     if (immediate || !text) {
+      pending.key = null;
       pending.text = null;
-      writeDraft(text);
+      writeDraftTo(key, text);
       return;
     }
+    pending.key = key;
     pending.text = text;
     pending.timer = setTimeout(flushDraft, DRAFT_SAVE_MS);
-  }, [flushDraft, writeDraft]);
+  }, [flushDraft, writeDraftTo]);
+
+  // Switching conversations swaps the draft in place so an empty focused textarea stays mounted.
+  useLayoutEffect(() => {
+    if (activeDraftKey.current === draftKey) return;
+    flushDraft();
+    activeDraftKey.current = draftKey;
+    const next = keptDraft(draftKey);
+    const node = field.current;
+    if (next === value && (!node || node.value === next)) return;
+    if (node && VALUE?.set) VALUE.set.call(node, next);
+    setPop(null);
+    caret.current = next.length;
+    setValue(next);
+  }, [draftKey, flushDraft, value]);
 
   useEffect(() => () => flushDraft(), [flushDraft]);
 
@@ -154,6 +182,18 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     if (!node || !grow) return;
 
     const prev = measured.current;
+    const emptyKey = !value ? `${node.id}:${grow}` : null;
+    if (emptyKey && prev.height === null) {
+      const cached = emptyHeights.get(emptyKey);
+      if (cached !== undefined) {
+        node.style.height = `${cached}px`;
+        prev.height = cached;
+        prev.length = 0;
+        prev.size = size;
+        return;
+      }
+    }
+
     // Growing on the same line needs no collapse-and-reflow pass: scrollHeight
     // already reflects wrapping, so skip DOM writes unless the height changes.
     if (prev.height !== null && prev.size === size && value.length >= prev.length) {
@@ -175,6 +215,7 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     const height = Math.min(node.scrollHeight, grow);
     node.style.minHeight = "";
     node.style.height = `${height}px`;
+    if (emptyKey && height > 0) emptyHeights.set(emptyKey, height);
     prev.height = height;
     prev.length = value.length;
     prev.size = size;
@@ -198,7 +239,15 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     const node = field.current;
     if (!node || typeof ResizeObserver !== "function") return;
 
-    const seen = new ResizeObserver(() => setSize(n => n + 1));
+    let lastWidth: number | null = null;
+    const seen = new ResizeObserver(entries => {
+      const width = entries.at(-1)?.contentRect.width ?? node.clientWidth;
+      if (lastWidth === null) { lastWidth = width; return; }
+      if (Math.abs(width - lastWidth) > 0.5) {
+        lastWidth = width;
+        setSize(n => n + 1);
+      }
+    });
     seen.observe(node);
     return () => seen.disconnect();
   }, []);
@@ -212,7 +261,7 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     <div ref={layer} className="cx-layer" aria-hidden="true" hidden={!shown} style={box ?? undefined}>{shown && <ComposeOverlay value={value} pills={pills} fences={fences} pillNode={(id, node) => { if (node) pillNodes.current.set(id, node); else pillNodes.current.delete(id); }} />}</div>
     <textarea ref={attach} defaultValue={initial} className={className ? `${className} cx-field` : "cx-field"} {...(onPhone() ? PHONE_TYPING : NO_AUTO)} {...rest}
       onInput={event => { changed(event.currentTarget.value, false); setPop(null); onInput?.(event); }}
-      onFocus={event => { setSize(n => n + 1); onFocus?.(event); }}
+      onFocus={event => { if (shown || measured.current.height === null) setSize(n => n + 1); onFocus?.(event); }}
       onBlur={event => { flushDraft(); onBlur?.(event); }}
       onScroll={event => { if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop; onScroll?.(event); }}
       onPaste={event => { paste(event.currentTarget, event.nativeEvent, images); onPaste?.(event); }}

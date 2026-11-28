@@ -637,13 +637,19 @@ function runRow(p: AgentPage, ats: number[]): ActivityRow {
   return { kind: "run", id: String(ats[0]), at: ats[0], toolKind: kind, label: runLabel(kind, ats.length), summary: shown, open, tools } satisfies ActivityRow;
 }
 
-/// The rows of the finished turns last drawn, by turn, and what they were
+/// The rows of the finished turns last drawn, per session, and what they were
 /// drawn with; anything else changed and they are worked out again.
 interface KeptRows {
-  scope: { session: string; status: string; earlier: number; sessions: typeof sessions };
+  scope: { session: string; status: string; earlier: number; sessions: typeof sessions; toggles: string };
   turns: Map<number, { entries: AgentEntry[]; texts: string[]; rows: readonly TranscriptRow[] }>;
 }
-let keptRows: KeptRows | null = null;
+const KEPT_ROWS = 12;
+const keptRowsBySession = new Map<string, KeptRows>();
+
+function toggleSignature(m: TurnMemory) {
+  if (!m.opened.size && !m.thoughts.size && !m.runs.size && !m.made.size && !AG.steps.size && !AG.opened.size && !AG.all.size) return "";
+  return JSON.stringify([[...m.opened], [...m.thoughts], [...m.runs], [...m.made], [...AG.steps], [...AG.opened], [...AG.all]]);
+}
 
 /// A tool entry's parts, read once per entry and text; null for other entries.
 const toolPartsRead = new WeakMap<AgentEntry, { text: string; parts: ReturnType<typeof parseTool>; sub: boolean }>();
@@ -669,9 +675,7 @@ const subCall = (en: AgentEntry) => toolRead(en)?.sub ?? false;
 /// last whose entries stayed keeps the rows it had.
 function turnUnits(p: AgentPage, news: boolean): Unit[] {
   const s = p.session, active = AGENT_ACTIVE.has(s.status);
-  const scope = { session: AG.open?.session ?? s.id, status: s.status, earlier: p.earlier, sessions };
-  const same = news && keptRows && (Object.keys(scope) as (keyof typeof scope)[]).every(k => keptRows?.scope[k] === scope[k]);
-  const kept: KeptRows = same && keptRows ? keptRows : keptRows = { scope, turns: new Map() };
+  const sessionId = AG.open?.session ?? s.id;
   newestStep = null;
   thinking = false;
   turnStarts.clear();
@@ -679,7 +683,25 @@ function turnUnits(p: AgentPage, news: boolean): Unit[] {
   const rows = (at: number) => entryRows(p.entries[at - p.earlier], at);
   const entry = (at: number) => p.entries[at - p.earlier];
   const prompt = (t: Turn) => { const said = t.user == null ? null : entry(t.user); return said?.kind === "user" && said.text.trim() ? said.text.trim() : null; };
-  const m = noteTurns(AG.open?.session ?? s.id, turns, prompt, active && lastTurn ? lastTurn.key : null);
+  const m = noteTurns(sessionId, turns, prompt, active && lastTurn ? lastTurn.key : null);
+  const scope = { session: sessionId, status: s.status, earlier: p.earlier, sessions, toggles: toggleSignature(m) };
+  const heldRows = keptRowsBySession.get(sessionId);
+  const same = !!heldRows && (news || !scope.toggles || heldRows.scope.toggles === scope.toggles)
+    && (Object.keys(scope) as (keyof typeof scope)[]).every(k => heldRows.scope[k] === scope[k]);
+  let kept: KeptRows;
+  if (same) {
+    kept = heldRows;
+    keptRowsBySession.delete(sessionId);
+    keptRowsBySession.set(sessionId, kept);
+  } else {
+    kept = { scope, turns: new Map() };
+    keptRowsBySession.delete(sessionId);
+    keptRowsBySession.set(sessionId, kept);
+    for (const old of keptRowsBySession.keys()) {
+      if (keptRowsBySession.size <= KEPT_ROWS) break;
+      keptRowsBySession.delete(old);
+    }
+  }
   liveAt = lastTurn ? liveThought(p.entries, lastTurn, active, p.earlier) : null;
   return turns.map(t => ({ key: `t${t.key}`, rows: t === lastTurn ? turnRows(t) : keptTurn(t, turnRows(t)), prompt: prompt(t) }));
 

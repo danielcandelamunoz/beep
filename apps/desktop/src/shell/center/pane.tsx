@@ -51,7 +51,10 @@ export const paneView: CenterView<"pane"> = {
   mount(_el, arg) {
     initPaneView();
     pane.mounted(true);
-    return Promise.resolve(pane.open(arg)).then(() => { syncAssistantPage(); drawTop(); });
+    const opened = pane.open(arg);
+    if (opened && typeof opened.then === "function") return opened.then(() => { syncAssistantPage(); drawTop(); });
+    syncAssistantPage();
+    drawTop();
   },
   unmount() {
     pane.mounted(false);

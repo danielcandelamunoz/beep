@@ -1,3 +1,4 @@
+import { BACKGROUND_FOLLOWS } from "../../stores/agents/agentfeed-state.ts";
 import { SessionPicks, type SessionPick } from "../../stores/agents/agentmodels.ts";
 import type { ContinuePick } from "../../stores/agents/continue-state.ts";
 import { createStore } from "zustand/vanilla";
@@ -26,7 +27,7 @@ export function startedWith(s: AgentRow, prompt: string, images: readonly { name
 /// Each keeps the page it was drawn from, older entries read while it showed included.
 export interface KeptLog { body: ChatBody; page: AgentPage }
 export const keptLogs = new Map<string, KeptLog>();
-const KEPT_LOGS = 3;
+const KEPT_LOGS = BACKGROUND_FOLLOWS + 4;
 
 export function keepLog(key: string, b: ChatBody, page: AgentPage) {
   const prior = keptLogs.get(key);

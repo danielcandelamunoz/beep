@@ -58,13 +58,16 @@ function observeBoxes() {
 const isElement = (node: Node): node is Element => node.nodeType === 1;
 const holdsBody = (node: Node) => isElement(node) && (node.matches(".dbody") || node.querySelector(".dbody") !== null);
 
-// The window's height is the page's zoomed, so a new zoom resizes it at the same page height.
-window.addEventListener(ZOOMED, () => { forgetHeight(); fit(); });
-// Text and rows inside a box only fit; the boxes change only with their parents' children.
-new MutationObserver(records => {
-  const moved = records.some(r => r.type === "childList" && (parents.has(r.target) || [...r.addedNodes, ...r.removedNodes].some(holdsBody)));
-  if (moved) observeBoxes();
+// In a window's pane the bar never resizes its window, so skip all observers.
+if (!PANE) {
+  // The window's height is the page's zoomed, so a new zoom resizes it at the same page height.
+  window.addEventListener(ZOOMED, () => { forgetHeight(); fit(); });
+  // Text and rows inside a box only fit; the boxes change only with their parents' children.
+  new MutationObserver(records => {
+    const moved = records.some(r => r.type === "childList" && (parents.has(r.target) || [...r.addedNodes, ...r.removedNodes].some(holdsBody)));
+    if (moved) observeBoxes();
 
-  fit();
-}).observe(bar, { childList: true, subtree: true, characterData: true });
+    fit();
+  }).observe(bar, { childList: true, subtree: true, characterData: true });
+}
 

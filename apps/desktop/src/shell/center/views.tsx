@@ -1,6 +1,6 @@
 import { Button, EmptyPanel } from "../../ui/kit.tsx";
 import { projectName } from "../../stores/project/projects-state.ts";
-import { Fragment, memo, useEffect, useState } from "react";
+import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import { refreshTopicSubscriptions } from "../../ui/mesh-events.ts";
@@ -14,7 +14,7 @@ import { ensureSessions, sessions, sessionsRead } from "../../stores/agents/sess
 import { threadsByChat } from "../../stores/agents/threads-state.ts";
 import { shortName } from "../../stores/project/agent.ts";
 import { type Location, type ViewHead, type CenterView, type ViewName } from "../../stores/center/state.ts";
-import { drawSide } from "./sidebar.tsx";
+import { drawRail, drawSide } from "./sidebar.tsx";
 import { openProjects } from "../../parts/project/addflow.ts";
 import { projectRows } from "../../stores/project/projectrows.ts";
 import { projectWindowProps } from "../../parts/project/projectops.ts";
@@ -83,6 +83,7 @@ wanted.follow(target => { nav.opened = openPage(target); });
 headWanted.follow(drawHead);
 
 function show(name: ViewName) {
+  if (shell.getState().view === name) return;
   flushSync(() => shell.setState({ view: name }));
 }
 
@@ -189,13 +190,14 @@ function openPage(target: Location): boolean {
   nav.page = page;
   if (windowAlone) keepWindowSession(page);
   perfView(perfViewOf(pageName(name, arg)));
+  const samePaneSession = previous?.view === "pane" && next.view === "pane" && opensAgent(previous.arg) && opensAgent(next.arg);
   show(name);
   const mounted = view.mount(box, arg);
   refreshTopicSubscriptions();
   shownChanged();
   drawTop();
-  drawSide();
-  if (previous && JSON.stringify(previous) !== JSON.stringify(next)) animateIn(box, nav.goingBack);
+  if (samePaneSession && shell.getState().side.rail) drawRail(); else drawSide();
+  if (previous && !(samePaneSession && !document.body.classList.contains("mobile")) && JSON.stringify(previous) !== JSON.stringify(next)) animateIn(box, nav.goingBack);
   if (mounted) void mounted.then(() => afterMount(name === "pane" ? pageName(name, S.view) : undefined)).catch(e => console.warn("mounting page:", e));
   else afterMount();
   return true;
@@ -249,6 +251,8 @@ function withReturnTarget(page: Location, current: Location | null): Location {
   return page;
 }
 
+let keptProjectBack: { key: string; node: ReactNode } | null = null;
+
 /// Draws the head of the page showing; what `drawTop` runs.
 function drawHead() {
   const view = nav.page ? viewOf(nav.page.view) : null;
@@ -259,8 +263,20 @@ function drawHead() {
   if (project) document.title = label ?? project;
   if (alone?.kind === "chat") document.title = sessions.find(row => row.machine_id === alone.machine_id && row.id === alone.session)?.title || "Assistant";
   const page = JSON.stringify([nav.page, nav.page?.view === "pane" ? S.view : null]);
+  let projectBack: ReactNode = null;
+  if (project) {
+    const backHidden = nav.page?.view === "projects";
+    const backKey = `${project}\n${label ?? ""}\n${backHidden}`;
+    if (keptProjectBack?.key !== backKey) {
+      keptProjectBack = {
+        key: backKey,
+        node: <Button {...projectWindowProps(project).clicks} {...projectWindowProps(project).menu} small className="pw-back" id="pw-back" title={`Back to ${label} (esc)`} hidden={backHidden} onClick={() => void openProjects(project)}>{shortName(label ?? project)}</Button>,
+      };
+    }
+    projectBack = keptProjectBack.node;
+  }
   placeWindowParts({
-    "project-back": project ? <Button {...projectWindowProps(project).clicks} {...projectWindowProps(project).menu} small className="pw-back" id="pw-back" title={`Back to ${label} (esc)`} hidden={nav.page?.view === "projects"} onClick={() => void openProjects(project)}>{shortName(label ?? project)}</Button> : null,
+    "project-back": projectBack,
     title: head.title || "Beep",
     date: head.sub || "",
     scope: head.reactScope ? <Fragment key={page}>{head.reactScope}</Fragment> : null,

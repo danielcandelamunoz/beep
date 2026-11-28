@@ -32,7 +32,7 @@ import { AMBIENT_MS, ambient, paneShown } from "../../ui/active.ts";
 import { savedIn } from "../../ui/platform.ts";
 
 /// How many folders keep their tree.
-const KEPT = 4;
+const KEPT = 12;
 
 /// The tree of one folder, owned directly while shown and kept while another shows.
 interface FolderTree {

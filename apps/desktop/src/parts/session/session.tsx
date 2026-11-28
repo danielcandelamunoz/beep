@@ -1,7 +1,7 @@
 // One coding agent session in the bar: opening it, drawing its frame and
 // reading it while it shows. Following it is in session-follow.ts, its head
 // in session-head.ts and what a click in it does in session-click.ts.
-import { disposeQueue } from "./composer-ui.tsx";
+import { clearTransientComposerUi, disposeQueue } from "./composer-ui.tsx";
 import { SessionField, SessionHead } from "./session-frame.tsx";
 import { agentMessage, sessionBody, showSessionFrame } from "../../stores/agents/session-frame-state.ts";
 import { followsOnly, isOpen, keepLog, frameStale, keptLogs, openSession, resumeFollow, openState, sessionPicks, setNote, turnRuns, type KeptLog } from "./open-state.ts";
@@ -17,7 +17,7 @@ import { projectWindowProps } from "../project/projectops.ts";
 import { showFailure } from "../../ui/failbanner-view.tsx";
 import { rebindPane, restorePane, startPane } from "./media.ts";
 import { openLinked } from "./pane-open.ts";
-import { followsAfterScroll, markPlace, pinWait, returnScroll } from "../../stores/agents/logscroll.ts";
+import { followsAfterScroll, gapOf, markPlace, pinWait, returnScroll } from "../../stores/agents/logscroll.ts";
 import { loadOlder } from "./older.ts";
 import { bindMentionMenu } from "./mentionmenu.ts";
 import { MN, activateMentions, rememberMentionImages, setAttachError } from "../../stores/agents/mentions.ts";
@@ -107,10 +107,11 @@ function showSession(s: AgentRow, { why = "", back: from, adopt = false }: { why
   transcripts.pin(transcriptKey(open));
   const log = inPlace ? null : keptLogs.get(sessionKey(s)) ?? null;
   const held = keptPage(log, transcripts.get(transcriptKey(open))?.page ?? null);
+  const live = !!held && feed.live(open);
   openPage(s, held);
   Object.assign(AG, {
     open,
-    why, back: from, note: "", readError: "", link: LINKED, sig: "", rest: "", answering: null,
+    why, back: from, note: "", readError: "", link: LINKED, sig: live ? `pushed ${++AG.polls}` : "", rest: "", answering: null,
     opened: new Set(), steps: new Map(), all: new Set(),
     outbox: [], outboxRevision: 0, stopping: null, modelOpen: false,
     older: { stop: "", reading: null, all: false },
@@ -156,7 +157,6 @@ frameStale.subscribe(({ inPlace }) => drawAgentFrame(inPlace, sessionBody()));
 /// already drawn, goes back in as it is, where it was scrolled.
 export function drawAgentFrame(inPlace = false, kept: ChatBody | null = null) {
   const page = AG.page!, s = page.session, k = agentKind(s.agent);
-  disposeQueue();
   const project = sessionProject(s);
   // Out of the page a box reads 0: it keeps where the reader left it.
   const keptTop = kept ? (kept.isConnected ? kept.scrollTop : kept.top ?? 0) : 0;
@@ -175,13 +175,16 @@ export function drawAgentFrame(inPlace = false, kept: ChatBody | null = null) {
   };
   const head = <SessionHead agent={s.agent} {...headText(s)} openProject={project?.open ?? null} windowProps={project ? projectWindowProps(project.name) : null} cwd={s.cwd} machine={s.machine_name} machineId={s.machine_id} session={s.id} usage={page.usage ? sessionUsage(page.usage) : null} moveKey={agentKey(s)} saveTitle={starting ? null : saveTitle} />;
   const field = <SessionField mode={mode} name={k.name} banner={banner} moveKey={agentKey(s)} machine={s.machine_id} session={s.id} continueHere={continueHere} attach={agentDrop} draft={conversationKey(s)} removeLast={removeLastAttachment} send={submitAgentMessage} stop={() => void interruptAgent()} openParent={openParent} retry={starting && s.status !== "starting" ? () => void retryStart() : null} cancel={() => void closeOpenSession()} />;
+  keepLog(sessionKey(s), b, page);
   showSessionFrame({ head, field, body: b, hints: agentHints() }, inPlace, disposeQueue);
+  clearTransientComposerUi();
   activateMentions(s);
   drawAgentHeading();
   MN.redraw = drawAgentAttached;
   MN.error = agentAttachError;
   const place = { ...s, project: project?.name, sendReview: sendPrompt };
-  if (inPlace) rebindPane(place); else startPane(place);
+  if (inPlace) rebindPane(place); else startPane(place, false);
+  drawMove();
   void refreshMoves().then(drawMove);
   const msg = agentMessage.current;
 
@@ -191,8 +194,6 @@ export function drawAgentFrame(inPlace = false, kept: ChatBody | null = null) {
   }
 
   drawAgentAttached();
-  drawModelPill();
-  keepLog(sessionKey(s), b, page);
 
   // A kept log at its end goes there as `drawAgentBody` fills it, with no layout read here.
   if (kept) {
@@ -207,6 +208,12 @@ export function drawAgentFrame(inPlace = false, kept: ChatBody | null = null) {
       if (!b.isConnected || !paneShown()) return;
       const layoutChanged = height !== b.clientHeight || total !== b.scrollHeight;
       const readerScrolling = b.touching || pinWait(performance.now(), b.wheel) > 0;
+      // Ignore the scroll event fired by our own `fillLog` / `pinEnd` write.
+      if (!readerScrolling && b.scrollTop === b.top && gapOf(b) === b.gap) {
+        height = b.clientHeight;
+        total = b.scrollHeight;
+        return;
+      }
       b.stuck = followsAfterScroll(b.stuck !== false, b.gap ?? 0, b, layoutChanged && !readerScrolling);
       height = b.clientHeight;
       total = b.scrollHeight;
@@ -237,7 +244,7 @@ export function drawAgentFrame(inPlace = false, kept: ChatBody | null = null) {
   b.oncontextmenu = e => fileLinkMenu(e, { machineId: s.machine_id, root: s.cwd }, s.id, openLinked, (ref, beside) => { void openSessionLink(ref, beside); });
   drawAgentBody();
   // On a touch layout a focused composer raises the keyboard and lays the page out for it.
-  if (!document.body.classList.contains("mobile")) agentMessage.current?.focus();
+  if (!document.body.classList.contains("mobile") && agentMessage.current && document.activeElement !== agentMessage.current) agentMessage.current.focus();
   bar.onclick = agentClick;
 }
 

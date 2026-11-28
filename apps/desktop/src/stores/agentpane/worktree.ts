@@ -24,7 +24,7 @@ interface Place {
   external?: boolean;
 }
 
-const KNOWN = 8;
+const KNOWN = 12;
 const bare = (dir: string) => dir.replace(/\/+$/, "") || "/";
 const sessionKey = (p: Place) => (p.id ? `${p.machine_id}\n${p.id}\n${bare(p.cwd)}` : "");
 

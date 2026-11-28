@@ -2,9 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NO_AUTO } from "../../ui/kit.tsx";
 
 /// The session's title, renamed with a double-click unless `save` is null.
-export function SessionTitle({ title, save }: { title: string; save: ((value: string) => Promise<void>) | null }) {
+export function SessionTitle({ title, save, sessionKey }: { title: string; save: ((value: string) => Promise<void>) | null; sessionKey?: string }) {
   const [draft, setDraft] = useState<string | null>(null), [saving, setSaving] = useState(false), [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null), button = useRef<HTMLElement>(null), busy = useRef(false), focusBack = useRef(false), mounted = useRef(true);
+  const lastKey = useRef(sessionKey);
+  if (lastKey.current !== sessionKey) {
+    lastKey.current = sessionKey;
+    if (draft !== null) setDraft(null);
+    if (saving) setSaving(false);
+    if (error !== null) setError(null);
+    busy.current = false;
+    focusBack.current = false;
+  }
   useEffect(() => () => { mounted.current = false; }, []);
   useLayoutEffect(() => {
     if (draft !== null && input.current && document.activeElement !== input.current) { input.current.focus(); input.current.select(); }

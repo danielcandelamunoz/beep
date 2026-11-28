@@ -167,7 +167,11 @@ export function menuPlaceFor(machine: string, agent: string, cwd: string): MenuP
 /// Makes `field` offer commands and files as it is typed in, for the place
 /// `place` gives (null while it offers none; a session's page by default).
 /// Call it once for each field drawn.
+const boundMenus = new WeakMap<HTMLTextAreaElement, () => void>();
+
 export function bindMentionMenu(field: HTMLTextAreaElement, place: () => MenuPlace | null = sessionPlace) {
+  const existing = boundMenus.get(field);
+  if (existing) { existing(); return; }
   let open = false;
   let rows: Row[] = [];
   let trigger: Trigger | null = null;
@@ -179,6 +183,7 @@ export function bindMentionMenu(field: HTMLTextAreaElement, place: () => MenuPla
     if (!open) return;
     rows = []; trigger = null; refresh();
   };
+  boundMenus.set(field, close);
   const light = (to: number) => { index = to; refresh(); };
   const draw = (found: Row[], t: Trigger) => {
     const same = trigger?.kind === t.kind && trigger.start === t.start;

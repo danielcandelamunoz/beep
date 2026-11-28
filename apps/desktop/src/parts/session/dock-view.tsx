@@ -35,8 +35,12 @@ import { feed, keptTranscript } from "./session-follow.ts";
 
 /// The session's shell: the conversation with the bottom dock under it, and the right dock.
 export function PaneShell({ children }: { children: ReactNode }) {
-  const { narrow, zoomed, resizing, drag, phone, log } = useStore(paneModel);
-  const classes = ["agshell", narrow && "narrow", zoomed && "zoomed", resizing && `resizing resizing-${resizing}`, drag && "tabdrag", phone && log && "mb-log"];
+  const narrow = useStore(paneModel, s => s.narrow);
+  const zoomed = useStore(paneModel, s => s.zoomed);
+  const resizing = useStore(paneModel, s => s.resizing);
+  const dragging = useStore(paneModel, s => !!s.drag);
+  const mobileLog = useStore(paneModel, s => !!s.phone && s.log);
+  const classes = ["agshell", narrow && "narrow", zoomed && "zoomed", resizing && `resizing resizing-${resizing}`, dragging && "tabdrag", mobileLog && "mb-log"];
   return <div className={classes.filter(Boolean).join(" ")} id="agshell" ref={shellRef}>{children}</div>;
 }
 

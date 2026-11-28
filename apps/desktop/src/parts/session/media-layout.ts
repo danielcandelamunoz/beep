@@ -233,14 +233,21 @@ export function place(extra: Partial<PaneModel> = {}) {
   const narrow = dockWidth() < SIDE_BY_SIDE_MIN;
   const over = foldNarrow();
   const { layout, zoom: asked } = paneModel.getState();
-  const places = { ...paneModel.getState().places };
+  const priorPlaces = paneModel.getState().places;
+  const places = { ...priorPlaces };
   const rightAvailable = rightPaneAvailable(split.right);
+  let placesChanged = false;
 
   for (const d of DOCKS) {
     const has = !!P.session && split[d].length > 0 && (d === "bottom" || rightAvailable);
     const shown = has && !layout.hidden[d];
     const total = d === "right" ? width : height;
-    places[d] = { shown, strip: has && layout.hidden[d], size: shown ? paneSize(d, layout[d], total) : places[d].size };
+    const size = shown ? paneSize(d, layout[d], total) : priorPlaces[d].size;
+    const prev = priorPlaces[d];
+    if (prev.shown !== shown || prev.strip !== (has && layout.hidden[d]) || prev.size !== size) {
+      places[d] = { shown, strip: has && layout.hidden[d], size };
+      placesChanged = true;
+    }
   }
 
   const shown = DOCKS.some(d => places[d].shown);
@@ -250,7 +257,9 @@ export function place(extra: Partial<PaneModel> = {}) {
   // list steps aside instead, when that gives the pane room beside it.
   const crowded = chatsListCrowded(places.right.shown);
   const zoomed = over && places.right.shown && !crowded ? "right" : zoom;
-  setPaneModel({ ...extra, split, places, zoom, narrow, zoomed, crowded });
+  const priorSplit = paneModel.getState().split;
+  const sameSplit = priorSplit && DOCKS.every(d => priorSplit[d].length === split[d].length && priorSplit[d].every((id, i) => id === split[d][i]));
+  setPaneModel({ ...extra, split: sameSplit ? priorSplit : split, places: placesChanged ? places : priorPlaces, zoom, narrow, zoomed, crowded });
   if (shown && !paneWasShown) queueMicrotask(() => window.dispatchEvent(new Event("agent-pane-shown")));
   paneWasShown = shown;
   refreshTopicSubscriptions();

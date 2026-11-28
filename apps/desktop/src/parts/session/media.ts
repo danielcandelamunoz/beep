@@ -31,8 +31,10 @@ import { addTab, focusTab, leaveLog, open, openIn, openPath, openPicture, previe
 import { savedIn } from "../../ui/platform.ts";
 
 export { RUNNING, SUBS };
+let watchedShellEl: HTMLElement | null = null;
+
 /// Starts the pane for session `s`, closing what the last one had open.
-export function startPane(s: PaneSession) {
+export function startPane(s: PaneSession, drawNow = true) {
   closePaneTabs();
   P.session = s;
   readingFrom.machine = s.machine_name;
@@ -45,17 +47,20 @@ export function startPane(s: PaneSession) {
   P.rightRequested = false;
   const el = shell();
   if (!el) return;
-  P.watch?.disconnect();
-  // Too narrow for the conversation beside it, the right pane folds to its strip, and back.
-  P.watch = frameResize(() => {
-    shellResized();
-    if (paneModel.getState().narrow !== (dockWidth() < SIDE_BY_SIDE_MIN)) draw(); else place();
-  });
-  P.watch.observe(el);
+  if (!P.watch || watchedShellEl !== el) {
+    P.watch?.disconnect();
+    // Too narrow for the conversation beside it, the right pane folds to its strip, and back.
+    P.watch = frameResize(() => {
+      shellResized();
+      if (paneModel.getState().narrow !== (dockWidth() < SIDE_BY_SIDE_MIN)) draw(); else place();
+    });
+    P.watch.observe(el);
+    watchedShellEl = el;
+  }
   watchShell(el);
   readWorktrees(s);
-  syncCounts();
   if (saved && typeof saved === "object" && "tabs" in saved && Array.isArray(saved.tabs)) {
+    if (saved.tabs.length) syncCounts();
     for (const tab of saved.tabs) {
       if (!tab || typeof tab !== "object") continue;
       if (typeof tab.root === "string" && typeof tab.rel === "string") {
@@ -82,7 +87,7 @@ export function startPane(s: PaneSession) {
   }
   // Each tab reopened above took the phone's screen; a session still opens on its chat.
   paneModel.setState({ phoneShown: false });
-  draw();
+  if (drawNow) draw();
   memory.released = false;
   rememberPane();
 }
@@ -281,4 +286,4 @@ function readWorktrees(s: PaneSession) {
 
 // Leaving the session view lets go of what its tabs hold. Files and Changes
 // keep their views of the last few folders, to show again as they were.
-changeListeners.push(() => { if (S.view !== "agent") { closePaneTabs(); unfollowFiles(); P.watch?.disconnect(); P.watch = null; watchShell(null); } });
+changeListeners.push(() => { if (S.view !== "agent") { closePaneTabs(); unfollowFiles(); P.watch?.disconnect(); P.watch = null; watchedShellEl = null; watchShell(null); } });

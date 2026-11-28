@@ -24,6 +24,12 @@ if (container) {
 
 /// Fills places of the window, synchronously; null empties one.
 export function placeWindowParts(parts: Partial<Record<ShellPart, ReactNode>>) {
+  const current = shell.getState().parts;
+  let changed = false;
+  for (const key of Object.keys(parts) as ShellPart[]) {
+    if (!Object.is(current[key], parts[key])) { changed = true; break; }
+  }
+  if (!changed) return;
   flushSync(() => shell.setState(s => ({ parts: { ...s.parts, ...parts } })));
 }
 

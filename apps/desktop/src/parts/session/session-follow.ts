@@ -1,7 +1,7 @@
 // The sessions followed by stream: the open one and, off screen, those that
 // run or ask, and the pushed updates held until the next frame.
 import { createStore } from "zustand/vanilla";
-import { AgentFeed, type Activity } from "../../stores/agents/agentfeed-state.ts";
+import { AgentFeed, BACKGROUND_FOLLOWS, type Activity } from "../../stores/agents/agentfeed-state.ts";
 import { transcripts, transcriptKey, type TranscriptCursor, type TranscriptUpdate } from "../../stores/agents/transcript-cache-state.ts";
 import { $, PANE, S, changeListeners } from "../../stores/bar/core.ts";
 import { currentLocation, go } from "../center/nav.ts";
@@ -123,7 +123,7 @@ export async function keptTranscript(o: OpenAgent): Promise<AgentPage | null> {
 }
 
 /// How many sessions are made ready before they are opened.
-const WARM_SESSIONS = 4;
+const WARM_SESSIONS = BACKGROUND_FOLLOWS;
 /// What each session warmed was doing when it was tried, by key. A session is tried again only when
 /// that changes, so a failed follow or a kept read is not repeated by every push of the list.
 const tried = new Map<string, string>();

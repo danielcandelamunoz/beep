@@ -8,10 +8,13 @@ import { attachPreview } from "./images.tsx";
 import { drawAgentAttached } from "./attachments-view.tsx";
 import { MN, attachmentKey, setAttached } from "../../stores/agents/mentions.ts";
 
+const boundStash = new WeakSet<HTMLTextAreaElement>();
+
 export function bindSessionStash(field: HTMLTextAreaElement) {
-  const open = AG.open;
+  if (boundStash.has(field)) return;
+  boundStash.add(field);
   bindPromptStash(field, {
-    project: () => AG.open === open && AG.page ? sessionProject(AG.page.session)?.name ?? null : null,
+    project: () => AG.open && AG.page ? sessionProject(AG.page.session)?.name ?? null : null,
     hasAttachments: () => !!AG.att.length || !!MN.paths.length,
     capture: async () => {
       if (MN.uploads.length || MN.reading || MN.ask) throw new Error("Wait for the attachments to finish loading");

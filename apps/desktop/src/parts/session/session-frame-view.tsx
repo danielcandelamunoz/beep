@@ -35,15 +35,13 @@ export function SessionFrame({ store }: { store: StoreApi<FrameState> }) {
 
 const SessionHeadSlot = memo(function SessionHeadSlot({ store }: { store: StoreApi<FrameState> }) {
   const head = useStore(store, state => state.frame.head);
-  const revision = useStore(store, state => state.revision);
-  return <div className="dhead ag-head" data-tauri-drag-region="" key={`head:${revision}`}>{head}</div>;
+  return <div className="dhead ag-head" data-tauri-drag-region="">{head}</div>;
 });
 
 const SessionConversation = memo(function SessionConversation({ store }: { store: StoreApi<FrameState> }) {
   const body = useStore(store, state => state.frame.body);
   const field = useStore(store, state => state.frame.field);
-  const revision = useStore(store, state => state.revision);
-  return <div className="agconv" id="agconv" key={`conversation:${revision}`}><BodySlot body={body} />{field}<SessionHintsSlot store={store} /></div>;
+  return <div className="agconv" id="agconv"><BodySlot body={body} />{field}<SessionHintsSlot store={store} /></div>;
 });
 
 const SessionHintsSlot = memo(function SessionHintsSlot({ store }: { store: StoreApi<FrameState> }) {
