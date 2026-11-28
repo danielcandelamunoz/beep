@@ -1,8 +1,10 @@
 use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 struct Fixture {
     dir: PathBuf,
     shared: PathBuf,
@@ -11,6 +13,7 @@ struct Fixture {
     folders: Folders,
 }
 
+#[cfg(unix)]
 impl Drop for Fixture {
     fn drop(&mut self) {
         // Only a leftover folder in the temp folder if this fails.
@@ -18,6 +21,7 @@ impl Drop for Fixture {
     }
 }
 
+#[cfg(unix)]
 fn fixture(name: &str) -> Fixture {
     let dir = std::env::temp_dir().join(format!("beep-node-files-{name}-{}", std::process::id()));
     // A leftover from an earlier run with the same process id.

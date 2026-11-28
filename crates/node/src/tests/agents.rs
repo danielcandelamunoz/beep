@@ -1,20 +1,23 @@
 use super::kinds::launch;
-use super::session::Command;
 use super::*;
-use crate::agents::Parts;
 use crate::known::KNOWN;
-use crate::logs::picture::Picture;
 use crate::machine::env::locate::{folder, home_twins};
-use beep_proto::SessionId;
-use beep_proto::node::{
-    agent::{self, CheckoutPlan, SessionsReply, Status},
-    harness::AgentSettings,
-};
-use beep_proto::watched;
-use std::{
-    collections::{BTreeMap, HashMap},
-    path::Path,
-    time::Duration,
+use std::path::Path;
+#[cfg(unix)]
+use {
+    super::session::Command,
+    crate::agents::Parts,
+    crate::logs::picture::Picture,
+    beep_proto::SessionId,
+    beep_proto::node::{
+        agent::{self, CheckoutPlan, SessionsReply, Status},
+        harness::AgentSettings,
+    },
+    beep_proto::watched,
+    std::{
+        collections::{BTreeMap, HashMap},
+        time::Duration,
+    },
 };
 
 /// A Claude Code session id, as its transcript file is named.

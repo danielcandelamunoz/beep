@@ -18,6 +18,7 @@ async fn a_missing_directory_only_watches_its_parent_non_recursively() {
     );
 }
 
+#[cfg(target_os = "linux")]
 async fn timeout_change(changes: &mut mpsc::Receiver<Vec<PathBuf>>) -> Vec<PathBuf> {
     tokio::time::timeout(Duration::from_secs(5), changes.recv())
         .await

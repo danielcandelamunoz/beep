@@ -152,6 +152,7 @@ async fn recovery_blocks_new_sessions_and_open_sessions_block_recovery() {
             .contains("preserving local edits")
     );
 
+    #[cfg(unix)]
     let alias = dir.path().join("alias");
     #[cfg(unix)]
     {

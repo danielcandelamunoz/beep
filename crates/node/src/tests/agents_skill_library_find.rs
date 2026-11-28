@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::*;
 use crate::agents::skill_library::store::tests::{put, run_git};
 

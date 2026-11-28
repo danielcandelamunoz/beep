@@ -1,13 +1,18 @@
 use super::*;
-use crate::agents::Parts;
-use crate::agents::{AgentKind, Begin};
-use crate::agents::{child_reach::show_children, family::peer};
-use beep_proto::AgentSlug;
-use beep_proto::node::agent::{Entry, EntryKind, Question, SessionInfo, State, Status, WorkPlace};
-use beep_proto::watched;
-use serde_json::Value;
-use serde_json::json;
-use std::{collections::BTreeMap, time::Duration};
+use crate::agents::family::peer;
+use beep_proto::node::agent::{Question, SessionInfo, State, Status, WorkPlace};
+use std::time::Duration;
+#[cfg(unix)]
+use {
+    crate::agents::{AgentKind, Begin, Parts, child_reach::show_children},
+    beep_proto::{
+        AgentSlug,
+        node::agent::{Entry, EntryKind},
+        watched,
+    },
+    serde_json::{Value, json},
+    std::collections::BTreeMap,
+};
 
 fn endpoint() -> EndpointId {
     iroh::SecretKey::generate().public()
@@ -124,6 +129,7 @@ fn another_machine_reads_the_branch_a_session_works_on_from_its_listing() {
 
 /// An ACP adapter in shell: it answers each prompt at once, except one that
 /// starts with `hang`, which ends when the turn is cancelled.
+#[cfg(unix)]
 const ADAPTER: &str = r#"
 id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
 reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
@@ -139,6 +145,7 @@ while read -r line; do
 done
 "#;
 
+#[cfg(unix)]
 fn kind(name: &str) -> AgentKind {
     AgentKind {
         name: name.into(),
@@ -152,6 +159,7 @@ fn kind(name: &str) -> AgentKind {
     }
 }
 
+#[cfg(unix)]
 async fn tool(node: &Node, session: &SessionId, tool: Tool, args: Value) -> (bool, String) {
     let request = Request {
         session: session.clone(),
@@ -166,6 +174,7 @@ async fn tool(node: &Node, session: &SessionId, tool: Tool, args: Value) -> (boo
     }
 }
 
+#[cfg(unix)]
 fn view(text: &str) -> ChildView {
     serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
 }

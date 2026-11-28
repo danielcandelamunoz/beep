@@ -7,7 +7,9 @@ use crate::agents::{
     models::ModelCache,
 };
 use beep_proto::node::agent;
-use std::{collections::BTreeMap, time::Duration};
+use std::collections::BTreeMap;
+#[cfg(unix)]
+use std::time::Duration;
 
 fn kind(name: &str) -> AgentKind {
     AgentKind {

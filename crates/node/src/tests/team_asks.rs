@@ -1,5 +1,4 @@
 use super::*;
-use crate::agents::Parts;
 use crate::tags::{Part, parts};
 use crate::team::asks::Answer;
 use crate::team::board::tests::{Pair, login, repo};
@@ -8,6 +7,7 @@ use iroh::EndpointId;
 use std::time::Duration;
 #[cfg(unix)]
 use {
+    crate::agents::Parts,
     crate::{
         agents::{AgentKind, Agents, Begin},
         membership::Membership,

@@ -7,6 +7,7 @@ impl Sink for Vec<String> {
     }
 }
 
+#[cfg(unix)]
 async fn run(shell: &mut Shell, command: &str) -> (String, End) {
     let mut sent = Vec::new();
     let mut out = Output::new(&mut sent);

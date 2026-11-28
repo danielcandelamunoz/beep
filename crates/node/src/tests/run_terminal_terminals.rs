@@ -1,10 +1,13 @@
 use super::super::{pty::pty_size, screen::Screen};
 use super::*;
 use beep_proto::node::process::TaskState;
+#[cfg(unix)]
 use beep_proto::watched;
 use portable_pty::ChildKiller;
 use std::sync::Mutex;
-use tokio::{sync::mpsc, time::timeout};
+use tokio::sync::mpsc;
+#[cfg(unix)]
+use tokio::time::timeout;
 
 #[cfg(unix)]
 fn started(reply: Reply) -> TaskId {

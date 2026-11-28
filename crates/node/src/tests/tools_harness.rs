@@ -1,12 +1,14 @@
 use super::*;
-use crate::agents::Parts;
+use crate::tools::{Backend, Node, Served};
+#[cfg(unix)]
 use crate::{
-    agents::AgentKind,
-    tools::{Backend, Caller, Node, Served, peer_tools},
+    agents::{AgentKind, Parts},
+    tools::{Caller, peer_tools},
 };
 use beep_proto::SessionId;
 use beep_proto::node::tools::Tool;
 use serde_json::{Value, json};
+#[cfg(unix)]
 use std::sync::Arc;
 
 fn request(args: Value) -> Request {
@@ -18,6 +20,7 @@ fn request(args: Value) -> Request {
     }
 }
 
+#[cfg(unix)]
 fn result(reply: Reply) -> Value {
     match reply {
         Reply::Done {

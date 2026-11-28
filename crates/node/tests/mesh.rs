@@ -8,6 +8,8 @@
 //! each under a generous outer timeout; nothing sleeps. Child processes use
 //! two runtime workers so parallel tests do not start a pool per CPU.
 
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 use beep_mesh::{DeviceKind, JOIN_ALPN, JoinTicket, Key, Mesh, PEER_ALPN};
 use beep_node::agents::{AgentKind, Parts, detect};
 use beep_node::link::{

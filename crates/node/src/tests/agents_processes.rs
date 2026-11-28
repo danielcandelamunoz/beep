@@ -133,6 +133,7 @@ fn following_processes_holds_demand_until_dropped() {
 
 /// Processes of this test's parent, watched by a poll task of their own.
 /// The sender keeps the session alive.
+#[cfg(target_os = "linux")]
 fn watched(
     id: &str,
 ) -> (
@@ -148,6 +149,7 @@ fn watched(
     (processes, task, session)
 }
 
+#[cfg(target_os = "linux")]
 fn listening(rows: &[RunningProcess], port: u16) -> bool {
     rows.iter()
         .any(|row| row.pid == std::process::id() && row.ports.contains(&port))

@@ -9,8 +9,10 @@ fn started(reply: Reply) -> TaskId {
 }
 
 /// Ends the tasks of a test on every exit path, a failed assert included.
+#[cfg(unix)]
 struct KillOnDrop(Tasks);
 
+#[cfg(unix)]
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
         self.0.kill_all();

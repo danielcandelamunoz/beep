@@ -1,6 +1,8 @@
+#[cfg(unix)]
+use super::client::Client;
 use super::{
     Language,
-    client::{Client, encode_frame, file_uri, parse_locations, read_frame, server_request_reply},
+    client::{encode_frame, file_uri, parse_locations, read_frame, server_request_reply},
     find_server, language_for,
 };
 use serde_json::json;

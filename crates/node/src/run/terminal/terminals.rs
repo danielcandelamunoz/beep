@@ -120,7 +120,7 @@ impl Terminals {
     }
 
     /// The list, woken whenever a terminal starts, ends or leaves.
-    #[cfg(any(test, all(unix, feature = "cli")))]
+    #[cfg(all(unix, any(test, feature = "cli")))]
     pub(super) fn subscribe(&self) -> watch::Receiver<Vec<Arc<Term>>> {
         self.list.subscribe()
     }

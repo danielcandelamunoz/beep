@@ -111,6 +111,7 @@ async fn a_mesh_follow_reports_open_and_close_without_polling() {
         .unwrap();
 }
 
+#[cfg(unix)]
 async fn ask(agents: &Arc<Agents>, request: SessionsRequest) -> SessionsReply {
     let link = beep_proto::node::local_link();
     let (mut client_tx, mut client_rx) = link.caller;

@@ -101,6 +101,7 @@ impl Fake {
             .insert(real, pid);
     }
 
+    #[cfg(unix)]
     fn release(&self, file: &Path) {
         let real = fs::canonicalize(file).unwrap();
 

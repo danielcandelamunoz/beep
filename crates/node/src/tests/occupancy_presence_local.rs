@@ -1,6 +1,6 @@
 use super::*;
-use beep_proto::node::agent::Presence;
-use beep_proto::watched;
+#[cfg(unix)]
+use beep_proto::{node::agent::Presence, watched};
 
 #[test]
 fn an_old_listener_leaves_a_replacement_locator_alone() {

@@ -2,6 +2,8 @@
 //! this process, reached the way the desktop reaches the node on its own
 //! Mac, and answers the requests the apps used to send through the server.
 
+#![cfg_attr(windows, allow(unused_imports))]
+
 use beep_mesh::{
     DeviceKind, JOIN_ALPN, Mesh, PEER_ALPN, PeerClient, PeerStream,
     machine::{
@@ -355,6 +357,7 @@ async fn a_files_diff_tree_and_edits_work_with_no_server() {
     assert!(!repo.path().join("drafts").exists());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_terminal_opens_and_echoes_with_no_server() {
     let node = machine(true).await;
