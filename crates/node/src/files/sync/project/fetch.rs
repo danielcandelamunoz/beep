@@ -85,15 +85,20 @@ pub(super) struct Fetcher {
     pub(super) parts: Parts,
     /// The connections to the peers, and the dials that make them.
     dials: Dials,
-    /// Tags on what fetches got so far, from the moment one starts: without
-    /// one, the store's collector deletes it between rounds, or after a fetch
-    /// dropped on a pause, and the file starts over.
-    unfinished: Mutex<HashMap<Hash, TempTag>>,
+    /// What fetches got so far, from the moment one starts: the tag, without
+    /// which the store's collector deletes it between rounds, or after a fetch
+    /// dropped on a pause, and the file starts over; and the bytes the running
+    /// fetch got, for the file a round waits on.
+    unfinished: Mutex<HashMap<Hash, Unfinished>>,
     /// The bytes fetches have received since the node started, for the
     /// progress of a round while one large file comes.
     received: AtomicU64,
-    /// The bytes each running fetch got so far, for the file a round waits on.
-    coming: Mutex<HashMap<Hash, u64>>,
+}
+
+/// A blob some fetch started and none finished.
+struct Unfinished {
+    tag: TempTag,
+    bytes: u64,
 }
 
 impl Fetcher {
@@ -104,7 +109,6 @@ impl Fetcher {
             dials: Dials::default(),
             unfinished: Mutex::default(),
             received: AtomicU64::new(0),
-            coming: Mutex::default(),
         }
     }
 
@@ -115,13 +119,12 @@ impl Fetcher {
 
     /// The bytes of `hash` a running fetch got so far.
     pub(super) fn coming(&self, hash: &Hash) -> u64 {
-        lock(&self.coming).get(hash).copied().unwrap_or(0)
+        lock(&self.unfinished).get(hash).map_or(0, |it| it.bytes)
     }
 
     /// Forgets what came of the blobs the list no longer wants.
     pub(super) fn keep_only(&self, wanted: &HashSet<Hash>) {
         lock(&self.unfinished).retain(|hash, _| wanted.contains(hash));
-        lock(&self.coming).retain(|hash, _| wanted.contains(hash));
     }
 
     /// Makes sure the store holds `file`'s blob.
@@ -157,15 +160,12 @@ impl Fetcher {
 
         if !lock(&self.unfinished).contains_key(&content.hash) {
             let tag = self.parts.store.tags().temp_tag(content).await?;
-            lock(&self.unfinished).insert(content.hash, tag);
-            lock(&self.coming).insert(content.hash, 0);
+            lock(&self.unfinished).insert(content.hash, Unfinished { tag, bytes: 0 });
         }
 
         let peers = {
-            let now = Instant::now();
-            watched::read_sent(&self.shared.peers, |peers| {
-                self.dials.down(|down| peers_to_ask(peers, down, now))
-            })
+            let (down, now) = (self.dials.failed(), Instant::now());
+            watched::read_sent(&self.shared.peers, |peers| peers_to_ask(peers, &down, now))
         };
         let mut last = None;
 
@@ -188,8 +188,8 @@ impl Fetcher {
                     let more = bytes.saturating_sub(counted);
                     counted = counted.max(bytes);
                     self.received.fetch_add(more, Ordering::Relaxed);
-                    if let Some(seen) = lock(&self.coming).get_mut(&content.hash) {
-                        *seen = counted;
+                    if let Some(it) = lock(&self.unfinished).get_mut(&content.hash) {
+                        it.bytes = counted;
                     }
                 },
             )
@@ -197,10 +197,9 @@ impl Fetcher {
 
             match fetched {
                 Ok(()) if self.parts.store.blobs().has(content.hash).await? => {
-                    lock(&self.coming).remove(&content.hash);
-                    let tag = lock(&self.unfinished).remove(&content.hash);
+                    let done = lock(&self.unfinished).remove(&content.hash);
                     return Ok(Fetched {
-                        _tag: tag.context("the file stopped being wanted")?,
+                        _tag: done.context("the file stopped being wanted")?.tag,
                         _room: room,
                     });
                 }
@@ -267,27 +266,30 @@ impl Fetcher {
     }
 }
 
-/// One peer's connection: open, or being dialled by the fetches that wait
-/// for it together.
+/// One peer's connection: open, being dialled by the fetches that wait for
+/// it together, or when the last dial failed.
 enum Dial {
     Open(Connection),
     Dialing(SharedFuture<BoxFuture<'static, Result<Connection, Arc<anyhow::Error>>>>),
+    Failed(Instant),
 }
 
 /// The peers' blob connections, and when a dial to a peer last failed. No
 /// lock is held while a dial runs: the fetches that want the same peer wait
 /// on one dial, and those that want another go on.
 #[derive(Default)]
-pub(super) struct Dials {
-    open: Mutex<HashMap<EndpointId, Dial>>,
-    /// When a dial to a peer last failed, until one succeeds.
-    down: Mutex<HashMap<EndpointId, Instant>>,
-}
+pub(super) struct Dials(Mutex<HashMap<EndpointId, Dial>>);
 
 impl Dials {
-    /// `f` of the peers that could not be dialled, and when.
-    pub(super) fn down<R>(&self, f: impl FnOnce(&HashMap<EndpointId, Instant>) -> R) -> R {
-        f(&lock(&self.down))
+    /// The peers that could not be dialled, and when, until a dial succeeds.
+    pub(super) fn failed(&self) -> HashMap<EndpointId, Instant> {
+        lock(&self.0)
+            .iter()
+            .filter_map(|(peer, dial)| match dial {
+                Dial::Failed(at) => Some((*peer, *at)),
+                Dial::Open(_) | Dial::Dialing(_) => None,
+            })
+            .collect()
     }
 
     /// The connection to `peer`: the open one, the dial `dial` makes, or the
@@ -301,45 +303,42 @@ impl Dials {
         Dialing: Future<Output = Result<Connection>> + Send + 'static,
     {
         let dialing = {
-            let mut open = lock(&self.open);
+            let mut peers = lock(&self.0);
 
-            match open.get(&peer.id) {
+            match peers.get(&peer.id) {
                 Some(Dial::Open(connection)) if connection.close_reason().is_none() => {
                     return Ok(connection.clone());
                 }
                 Some(Dial::Dialing(dialing)) => dialing.clone(),
-                _ => {
-                    let now = Instant::now();
-                    let failed = lock(&self.down).get(&peer.id).copied();
-
-                    if failed.is_some_and(|at| now.saturating_duration_since(at) < RETRY) {
+                other => {
+                    if let Some(Dial::Failed(at)) = other
+                        && Instant::now().saturating_duration_since(*at) < RETRY
+                    {
                         bail!("{} did not answer a moment ago", peer.id);
                     }
 
                     let dialing = dial().map_err(Arc::new).boxed().shared();
-                    open.insert(peer.id, Dial::Dialing(dialing.clone()));
+                    peers.insert(peer.id, Dial::Dialing(dialing.clone()));
                     dialing
                 }
             }
         };
         let dialled = dialing.await;
-        let mut open = lock(&self.open);
+        let mut peers = lock(&self.0);
         // The first fetch back settles the dial for all of them.
-        let settles = matches!(open.get(&peer.id), Some(Dial::Dialing(_)));
+        let settles = matches!(peers.get(&peer.id), Some(Dial::Dialing(_)));
 
         match dialled {
             Ok(connection) => {
                 if settles {
-                    open.insert(peer.id, Dial::Open(connection.clone()));
-                    lock(&self.down).remove(&peer.id);
+                    peers.insert(peer.id, Dial::Open(connection.clone()));
                 }
 
                 Ok(connection)
             }
             Err(e) => {
                 if settles {
-                    open.remove(&peer.id);
-                    lock(&self.down).insert(peer.id, Instant::now());
+                    peers.insert(peer.id, Dial::Failed(Instant::now()));
                 }
 
                 Err(anyhow!("{e:#}"))
@@ -347,18 +346,22 @@ impl Dials {
         }
     }
 
-    /// Forgets the connection to `peer`.
+    /// Forgets the connection to `peer`, but not that its dial failed.
     pub(super) fn forget(&self, peer: &EndpointId) {
-        lock(&self.open).remove(peer);
+        let mut peers = lock(&self.0);
+
+        if !matches!(peers.get(peer), Some(Dial::Failed(_))) {
+            peers.remove(peer);
+        }
     }
 
     /// Stops using `connection`, and closes it for the fetches still on it.
     pub(super) fn drop_connection(&self, peer: &EndpointId, connection: &Connection) {
-        let mut open = lock(&self.open);
+        let mut peers = lock(&self.0);
 
-        if matches!(open.get(peer), Some(Dial::Open(open)) if open.stable_id() == connection.stable_id())
+        if matches!(peers.get(peer), Some(Dial::Open(open)) if open.stable_id() == connection.stable_id())
         {
-            open.remove(peer);
+            peers.remove(peer);
         }
 
         connection.close(0u32.into(), b"fetch failed");
