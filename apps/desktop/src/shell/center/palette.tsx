@@ -43,6 +43,7 @@ export interface PaletteDeps {
   project(name: string): void;
   projects?(): void;
   terminals?(): void;
+  timeline?(): void;
   newSession?(): void;
   newTerminal?(): void;
   /// The Add a project sheet, which lists the folders agents worked in.
@@ -283,6 +284,7 @@ function pick(hit: Hit) {
       if (hit.id === "home") return go("home");
       if (hit.id === "projects") return deps!.projects ? deps!.projects() : project("");
       if (hit.id === "terminals") return deps!.terminals?.();
+      if (hit.id === "timeline") return deps!.timeline?.();
       if (hit.id === "add_project") return addProject();
       if (hit.id === "join_team") return deps!.joinTeam?.();
       if (hit.id === "add_machine") return deps!.addMachine?.();

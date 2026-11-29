@@ -122,6 +122,7 @@ export function drawSide() {
   ];
   const terms = allTerms.list(ALL);
   if (home?.machines && terms) links.push({ svg: IC.term, label: "Terminals", count: terms.length, current: location === "terminals", open: () => go("terminals") });
+  if (home?.machines && !onPhone() && !isMobile()) links.push({ svg: IC.timeline, label: "Timeline", count: 0, current: location === "timeline", open: () => go("timeline") });
   const side: ReactNode[] = [];
 
   for (const [name, g] of [...groups].sort((a, b) => a[1].order - b[1].order)) {

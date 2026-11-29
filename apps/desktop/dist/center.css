@@ -1235,3 +1235,156 @@ html[data-move=next]::view-transition-new(page) { animation: .2s cubic-bezier(.2
 .bd-projects .pl > .pl-row { margin: 6px 6px 0 }
 /* A repository's card shows six of its items and part of the next, and scrolls the rest. */
 .bd-projects .pl-body { max-height: 196px; overflow-y: auto }
+
+/* Timeline: horizontal PR, CI, and agent Gantt screen (desktop only). */
+.tlg-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--ink); overflow: hidden }
+body.mobile .tlg-screen { display: none }
+.tlg-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--border); background: var(--surface); overflow-x: auto; scrollbar-width: none }
+@container (max-width: 960px) { .tlg-dist { display: none } }
+.tlg-pill { display: inline-flex; align-items: center; gap: 6px; height: var(--ctl-h); padding: 0 9px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-fill); box-shadow: inset 0 1px 0 var(--lit-edge); font: inherit; font-size: 12px; color: var(--fg); white-space: nowrap; flex: none; cursor: default }
+button.tlg-pill:hover { background: var(--card-fill-hi); border-color: var(--border-hi) }
+button.tlg-pill.active { border-color: color-mix(in srgb, var(--warn) 65%, var(--border)); background: color-mix(in srgb, var(--warn) 14%, transparent) }
+.tlg-pill .tlg-num { font-variant-numeric: tabular-nums; font-weight: 600 }
+.tlg-pill .tlg-num.ship { color: var(--link) }
+.tlg-pill .tlg-sub { color: var(--muted); font-size: 11.5px }
+.tlg-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted) }
+.tlg-dot.warn { background: var(--warn) }
+.tlg-dot.ok { background: var(--ok) }
+.tlg-dot.err { background: var(--err) }
+.tlg-dot.ship { background: var(--link) }
+.tlg-dist { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl-h); padding: 0 9px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-fill); font-size: 11.5px; color: var(--muted); white-space: nowrap; flex: none }
+.tlg-dist-bar { display: inline-flex; width: 54px; height: 5px; border-radius: 99px; overflow: hidden; gap: 1px; background: var(--elev) }
+.tlg-dist-bar > i { display: block; height: 100% }
+.tlg-dist-bar > i.ok { background: var(--ok) }
+.tlg-dist-bar > i.ship { background: var(--link) }
+.tlg-dist-bar > i.run { background: var(--muted) }
+.tlg-dist-bar > i.work { background: var(--accent) }
+.tlg-dist-bar > i.err { background: var(--err) }
+.tlg-spacer { flex: 1; min-width: 8px }
+.tlg-ctls { display: inline-flex; align-items: center; gap: 4px; flex: none }
+.tlg-asof { font-family: var(--mono); font-size: 11px; color: var(--muted); padding-left: 4px; white-space: nowrap }
+
+.tlg-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden }
+.tlg-wrap { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; background: var(--ink) }
+.tlg-grid { display: grid; grid-template-columns: 344px var(--tlg-canvas-w, 1000px); min-height: 100%; position: relative; align-content: start }
+.tlg-bg { position: absolute; top: 34px; bottom: 0; left: 344px; width: var(--tlg-canvas-w, 1000px); pointer-events: none; z-index: 1 }
+.tlg-gridv { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--border) 55%, transparent) }
+.tlg-nowline { position: absolute; top: 0; bottom: 0; width: 1px; z-index: 6; background: color-mix(in srgb, var(--fg) 42%, transparent) }
+
+.tlg-corner { position: sticky; top: 0; left: 0; z-index: 18; height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: var(--ink); border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+.tlg-ruler { position: sticky; top: 0; z-index: 14; height: 34px; background: var(--ink); border-bottom: 1px solid var(--border); overflow: hidden }
+.tlg-tick { position: absolute; bottom: 7px; transform: translateX(-50%); font-family: var(--mono); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums }
+.tlg-pin { position: absolute; top: 4px; width: 7px; height: 7px; border-radius: 50%; transform: translateX(-50%); background: var(--link); opacity: .85 }
+.tlg-nowpill { position: absolute; bottom: 5px; transform: translateX(-50%); background: var(--fg); color: var(--ink); font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: var(--radius-sm); z-index: 16; font-variant-numeric: tabular-nums }
+
+.tlg-grp-l { position: sticky; left: 0; z-index: 10; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-top: 1px solid var(--border); border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-right: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 90%, var(--ink)); color: var(--fg); font: inherit; text-align: left; cursor: default }
+.tlg-grp-l:hover { background: var(--elev) }
+.tlg-grp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted) }
+.tlg-grp-dot.ship { background: var(--link) }
+.tlg-grp-dot.err { background: var(--err) }
+.tlg-grp-dot.warn { background: var(--warn) }
+.tlg-grp-dot.ok { background: var(--ok) }
+.tlg-grp-dot.queue { background: var(--accent) }
+.tlg-grp-title { font-size: 12px; font-weight: 600 }
+.tlg-grp-cnt { font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums }
+.tlg-grp-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tlg-grp-chev { margin-left: auto; color: var(--muted); display: inline-flex; transition: transform .14s var(--ease); transform: rotate(90deg) }
+.tlg-grp-l.collapsed .tlg-grp-chev { transform: rotate(0deg) }
+.tlg-grp-r { height: 32px; z-index: 2; background: color-mix(in srgb, var(--surface) 35%, transparent); border-top: 1px solid var(--border); border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent) }
+
+.tlg-row-l { position: sticky; left: 0; z-index: 8; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 52px; padding: 6px 12px; background: var(--ink); border-right: 1px solid var(--border); border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); cursor: default }
+.tlg-row-l.compact { min-height: 36px; padding: 4px 12px }
+.tlg-row-l:hover, .tlg-row-l.selected { background: color-mix(in srgb, var(--elev) 75%, var(--ink)) }
+.tlg-row-l.selected { box-shadow: inset 2px 0 0 var(--accent) }
+.tlg-row-ic { display: grid; place-items: center; color: var(--muted) }
+.tlg-row-main { min-width: 0; display: flex; flex-direction: column; gap: 3px }
+.tlg-row-title { font-size: 12.5px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.tlg-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden }
+.tlg-proj { display: inline-flex; align-items: center; gap: 4px; flex: none }
+.tlg-proj > i { width: 6px; height: 6px; border-radius: 2px; display: inline-block }
+.tlg-ag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 5px; height: 16px; border-radius: var(--radius-sm); background: var(--card-fill-hi); border: 1px solid var(--border); font-size: 10px; color: color-mix(in srgb, var(--fg) 88%, transparent) }
+.tlg-ag > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tlg-ag-ic { width: 11px; height: 11px; display: inline-grid; place-items: center; flex: none }
+.tlg-ag-ic svg { width: 10px; height: 10px }
+.tlg-ag.none { background: transparent; border-color: transparent; color: var(--dim); padding: 0 }
+.tlg-row-st { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-family: var(--mono); font-size: 10.5px; white-space: nowrap }
+.tlg-st { font-weight: 600; font-size: 11px }
+.tlg-st.ship { color: var(--link) }
+.tlg-st.queue { color: var(--accent) }
+.tlg-st.ok { color: var(--ok) }
+.tlg-st.err { color: var(--err) }
+.tlg-st.warn { color: var(--warn) }
+.tlg-st.muted { color: var(--muted) }
+.tlg-st-sub { color: var(--muted); font-size: 10px }
+.tlg-prog { width: 44px; height: 3px; border-radius: 99px; background: var(--elev); overflow: hidden }
+.tlg-prog > i { display: block; height: 100%; background: var(--ok) }
+
+.tlg-row-r { position: relative; min-height: 52px; z-index: 3; border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent) }
+.tlg-row-r.compact { min-height: 36px }
+.tlg-row-r:hover, .tlg-row-r.selected { background: color-mix(in srgb, var(--fg) 3%, transparent) }
+.tlg-seg { position: absolute; top: 9px; height: 18px; border-radius: var(--radius-sm); display: flex; align-items: center; padding: 0 6px; font-family: var(--mono); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.tlg-seg.clamped { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-style: dashed }
+.tlg-seg:hover { filter: brightness(1.16); z-index: 9 }
+.tlg-seg.ci-pass { background: color-mix(in srgb, var(--muted) 22%, var(--surface)); border: 1px solid color-mix(in srgb, var(--muted) 34%, transparent); color: color-mix(in srgb, var(--fg) 84%, transparent) }
+.tlg-seg.ci-run { background: color-mix(in srgb, var(--muted) 30%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fg) 26%, transparent); color: var(--fg) }
+.tlg-seg.ci-fail { background: color-mix(in srgb, var(--err) 20%, var(--ink)); border: 1px solid color-mix(in srgb, var(--err) 70%, transparent); color: color-mix(in srgb, var(--err) 90%, var(--fg)) }
+.tlg-seg.ready { background: color-mix(in srgb, var(--ok) 18%, var(--ink)); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); color: color-mix(in srgb, var(--ok) 92%, var(--fg)) }
+.tlg-seg.queue { background: color-mix(in srgb, var(--accent) 26%, var(--ink)); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); color: color-mix(in srgb, var(--link) 92%, var(--fg)) }
+.tlg-seg.deploy { background: color-mix(in srgb, var(--link) 22%, var(--ink)); border: 1px solid color-mix(in srgb, var(--link) 62%, transparent); color: var(--fg) }
+.tlg-seg.review { background: color-mix(in srgb, var(--warn) 15%, var(--ink)); border: 1px solid color-mix(in srgb, var(--warn) 48%, transparent); color: color-mix(in srgb, var(--warn) 92%, var(--fg)) }
+.tlg-seg.idle { background: color-mix(in srgb, var(--fg) 5%, transparent); border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); color: var(--muted) }
+.tlg-seg.eta { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--link) 14%, transparent) 0 4px, transparent 4px 8px); border: 1px dashed color-mix(in srgb, var(--link) 60%, transparent); color: var(--link) }
+.tlg-seg.eta-ci { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--muted) 12%, transparent) 0 4px, transparent 4px 8px); border: 1px dashed color-mix(in srgb, var(--muted) 52%, transparent); color: var(--muted) }
+.tlg-mdot { position: absolute; top: 15px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); transform: translateX(-50%) }
+.tlg-mdot.ship { background: var(--link); width: 7px; height: 7px; top: 14.5px }
+.tlg-callout { position: absolute; top: 11px; font-family: var(--mono); font-size: 11px; white-space: nowrap; pointer-events: none }
+.tlg-callout.ship { color: var(--link) }
+.tlg-callout.ok { color: var(--ok) }
+.tlg-callout.err { color: var(--err) }
+.tlg-callout.warn { color: var(--warn) }
+.tlg-callout.muted { color: var(--muted) }
+
+.tlg-subtrack { position: absolute; top: 34px; left: 0; right: 0; height: 12px }
+.tlg-grid.no-agents .tlg-subtrack { display: none }
+.tlg-aspan { position: absolute; top: 4px; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 54%, transparent) }
+.tlg-aspan:hover { height: 5px; top: 3px; z-index: 10 }
+.tlg-aspan.live { background: var(--ok) }
+.tlg-aspan.asking { background: var(--warn); height: 4px; top: 3.5px }
+
+/* Inspector slide-over drawer */
+.tlg-drawer { width: 368px; flex: none; border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; min-height: 0 }
+.tlg-dhead { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border) }
+.tlg-dtitle { min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.tlg-dref { font-family: var(--mono); font-size: 10.5px; color: var(--muted) }
+.tlg-dtitle h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--fg); line-height: 1.35 }
+.tlg-dbody { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px }
+.tlg-card { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-fill); box-shadow: inset 0 1px 0 var(--lit-edge) }
+.tlg-card h4 { margin: 0 0 8px; font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 500 }
+.tlg-kv { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 5px 8px; font-size: 12px }
+.tlg-kv > span:nth-child(odd) { color: var(--muted); font-family: var(--mono); font-size: 11px }
+.tlg-kv .mono { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis }
+.tlg-turn { padding: 7px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--ink) }
+.tlg-turn.asking { border-color: color-mix(in srgb, var(--warn) 65%, transparent) }
+.tlg-tmeta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-bottom: 3px }
+.tlg-ttext { font-size: 12px; line-height: 1.4; color: var(--fg) }
+.tlg-jobs { display: flex; flex-direction: column; gap: 5px }
+.tlg-job { display: flex; align-items: center; gap: 7px; font-size: 12px }
+.tlg-jname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tlg-jstate { font-family: var(--mono); font-size: 10.5px; color: var(--muted) }
+.tlg-logbox { margin-top: 8px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border)); background: var(--ink); overflow: hidden }
+.tlg-loghead { padding: 5px 8px; font-family: var(--mono); font-size: 10.5px; color: var(--err); border-bottom: 1px solid var(--border) }
+.tlg-logbox pre { margin: 0; padding: 8px; max-height: 180px; overflow: auto; font-family: var(--mono); font-size: 10.5px; color: var(--fg); white-space: pre-wrap }
+.tlg-dmuted { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
+.tlg-derr { font-size: 12px; color: var(--err) }
+.tlg-dfoot { flex: none; display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border) }
+.tlg-dfoot > button { flex: 1 }
+
+/* Hover popover with glass blur on ::before */
+.tlg-pop { position: fixed; z-index: 60; width: 276px; padding: 9px 11px; border-radius: var(--radius); border: 1px solid var(--border-hi); pointer-events: none; overflow: hidden; box-shadow: 0 12px 28px color-mix(in srgb, var(--shade) 42%, transparent), inset 0 1px 0 var(--lit-edge) }
+.tlg-pop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--elev) max(86%, var(--glass-solid)), transparent); backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass) }
+.tlg-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px }
+.tlg-pop-head b { font-size: 12px; font-weight: 600; color: var(--fg) }
+.tlg-pop-head span { font-family: var(--mono); font-size: 10.5px; color: var(--muted) }
+.tlg-pop-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; margin-bottom: 7px }
+.tlg-pop-grid { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 3px 8px; padding-top: 6px; border-top: 1px solid var(--border); font-family: var(--mono); font-size: 10.5px; color: var(--fg) }
+.tlg-pop-grid > span:nth-child(odd) { color: var(--muted) }

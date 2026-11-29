@@ -134,5 +134,6 @@ export function takeGit(items: Pushed<GitItemsView | null>) {
     state.gitError = null;
   }
 
-  if (currentLocation()?.view === "home") homeDataChanged.notify();
+  const view = currentLocation()?.view;
+  if (view === "home" || view === "timeline") homeDataChanged.notify();
 }

@@ -27,6 +27,10 @@ body.cbody
             span.sidebar-icon style(display)
               svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
             span.tt "Terminals"
+          button.cc-si [aria-label="Timeline" title="Timeline" type="button"]
+            span.sidebar-icon style(display)
+              svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+            span.tt "Timeline"
         div.cc-grp.projects
           h3
             button.cc-gt [type="button"] "Projects"
@@ -229,6 +233,7 @@ body.cbody
             h4 "Chats"
             button.dbtn.small [type="button"] "New chat"
         div.cc-grip [aria-label="Resize the chats" aria-orientation="vertical" aria-valuemax="560" aria-valuemin="200" aria-valuenow="300" role="separator" tabindex="0"]
+      div.cc-box [hidden]
       div.cc-box [hidden]
       div.cc-box [hidden]
       div.cc-box [hidden]

@@ -124,6 +124,8 @@ pub struct RunRow {
     started_at: Option<u64>,
     finished_at: Option<u64>,
     progress: Option<ProgressRow>,
+    /// The pull requests it ran for, where the host says.
+    pull_requests: Vec<u64>,
     /// The host it ran on; `None` on an opened run, which names its host apart.
     host: Option<String>,
 }
@@ -144,6 +146,7 @@ impl From<WorkflowRun> for RunRow {
             started_at: ms(r.started_at),
             finished_at: ms(r.finished_at),
             progress: r.progress.map(Into::into),
+            pull_requests: r.pull_requests,
         }
     }
 }
@@ -161,6 +164,7 @@ impl From<HostedRun> for RunRow {
 pub struct ChecksRow {
     number: u64,
     state: &'static str,
+    run_id: u64,
     progress: Option<ProgressRow>,
     /// As in `RunRow`.
     host: Option<String>,
@@ -172,6 +176,7 @@ impl From<PrChecks> for ChecksRow {
             host: None,
             number: c.number,
             state: c.state.into(),
+            run_id: c.run_id,
             progress: c.progress.map(Into::into),
         }
     }

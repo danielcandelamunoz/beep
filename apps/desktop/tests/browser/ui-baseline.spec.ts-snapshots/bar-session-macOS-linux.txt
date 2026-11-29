@@ -70,7 +70,7 @@ body
                     div.agspace [hidden] style(height)
                   div.dcard.dcoder [data-log-part="card"]
                     div.q
-                      b "Run cargo test?"
+                      b.qtext [title="Show all"] "Run cargo test?"
                       code "cargo test"
                       div.dups
                         button.dbtn.pri [data-agallow="true" data-agopt="0" data-agquestion="[\"build-box\",\"claude\",\"asks\",1,\"Run cargo test?\",\"cargo test\",[[\"allow\",\"Allow\",true]]]" type="button"] "Allow"

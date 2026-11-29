@@ -72,6 +72,7 @@ fn the_assistants_pages_are_not_found() {
         "Home",
         "Projects",
         "Terminals",
+        "Timeline",
         "Add project",
         "Join team",
         "Add machine",

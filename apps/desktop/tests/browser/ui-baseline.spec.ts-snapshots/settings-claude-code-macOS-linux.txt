@@ -27,6 +27,10 @@ body.cbody
             span.sidebar-icon style(display)
               svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
             span.tt "Terminals"
+          button.cc-si [aria-label="Timeline" title="Timeline" type="button"]
+            span.sidebar-icon style(display)
+              svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+            span.tt "Timeline"
         div.cc-grp.projects
           h3
             button.cc-gt [type="button"] "Projects"
@@ -142,6 +146,7 @@ body.cbody
       div#pane-box.cc-box [hidden]
         div#bar.dbar [aria-label="Session" data-mode="window" data-view="waiting"]
         div.asst-list.pj-list [hidden]
+      div.cc-box [hidden]
       div.cc-box [hidden]
       div.cc-box [hidden]
       div.cc-box [hidden]
@@ -275,9 +280,6 @@ body.cbody
                     span.crowded.hv-pick
                       span.hv-seg [aria-label="Machine" role="group"]
                         button [aria-pressed="true" title="build-box" type="button"] "build-box"
-                      button#<id>.dbtn.dropdown-trigger.hv-sel.quiet.small [aria-expanded="false" aria-haspopup="true" aria-label="Machine runtime settings build-box" data-rac data-react-aria-pressable="true" tabindex="0" type="button"]
-                        span "build-box"
-                        svg [fill="none" height="16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="16"]
                     span.sp
                     button.dbtn.quiet [title="Check the versions again" type="button"] "Check for updates"
                     button.dbtn [disabled title="Everything is up to date" type="button"] "Update all"

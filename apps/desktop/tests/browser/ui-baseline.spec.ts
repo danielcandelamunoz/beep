@@ -606,6 +606,38 @@ test("terminals", async ({ page }) => {
   await baseline(page, "terminals");
 });
 
+test("timeline", async ({ page }) => {
+  const min = 60_000;
+  const git_items = {
+    hosts: [{ host: "github.com", kind: "github", account: "example", error: null }],
+    items: [
+      { host: "github.com", repo: projectName, number: 12, kind: "pull_request", title: "Fix redirect cookie read", url: `https://example.test/${projectName}/pull/12`, updated_at: NOW - 5 * min, opened_at: NOW - 65 * min, authored: true, assigned: false, review_requested: false, draft: false, review: "none", checks_failing: true },
+      { host: "github.com", repo: projectName, number: 13, kind: "pull_request", title: "Keep query string on redirect", url: `https://example.test/${projectName}/pull/13`, updated_at: NOW - 15 * min, opened_at: NOW - 50 * min, authored: true, assigned: false, review_requested: false, draft: false, review: "approved", checks_failing: false },
+    ],
+  };
+  const center_project_runs = {
+    synced_at: NOW, error: null, rate_limited_until: null,
+    hosts: [{ host: "github.com", kind: "github", repo: projectName, primary: true, synced_at: NOW, error: null, rate_limited_until: null }],
+    checks: [{ number: 12, state: "failed", run_id: 101, progress: null, host: "github.com" }, { number: 13, state: "passed", run_id: 102, progress: null, host: "github.com" }],
+    runs: [
+      { id: 101, number: 101, workflow: "clippy", title: "Fix redirect cookie read", branch: "fix/redirect", event: "pull_request", actor: "example", state: "failed", url: `https://example.test/${projectName}/actions/runs/101`, started_at: NOW - 25 * min, finished_at: NOW - 15 * min, progress: null, pull_requests: [12], host: "github.com" },
+      { id: 102, number: 102, workflow: "ci", title: "Keep query string on redirect", branch: "feat/query", event: "pull_request", actor: "example", state: "passed", url: `https://example.test/${projectName}/actions/runs/102`, started_at: NOW - 45 * min, finished_at: NOW - 35 * min, progress: null, pull_requests: [13], host: "github.com" },
+    ],
+  };
+  await openDesktop(page, false, {
+    center_home: home,
+    git_items,
+    center_project_runs,
+    center_project_lists: { prs: [], prs_error: null, issues: [], issues_error: null },
+    agent_sessions: running.map(r => ({ ...r, assistant: false, persona: null })),
+    agent_places: { kind: "found", places: [] },
+    center_find_prompts: [],
+  });
+  await page.evaluate(() => window.__navigation.open("timeline"));
+  await expect(page.locator(".tlg-screen").getByText("Fix redirect cookie read")).toBeVisible();
+  await baseline(page, "timeline");
+});
+
 const settingsResponses = { settings: { name: machineId, version: "0.9.0", autostart: false, agent_notices: false, forge_notices: false, developer: false }, list_machines: [], list_credentials: [], list_github_accounts: [], skill_sync_get: true, project_sync_get: true, docker_containers_get: true, dictation_settings_get: { enabled: true, model: null } };
 test("settings machines", async ({ page }) => {
   const tool = (name: string, version: string) => ({ name, version, path: `/usr/bin/${name}` });

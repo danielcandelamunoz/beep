@@ -1,7 +1,7 @@
 // UI timings kept in memory as fixed-bucket histograms until the next flush (#571).
 // Every sample carries only a fixed view name and kind: never content, ids, paths or names.
 
-const PERF_VIEWS = ["home", "session", "new", "project", "diff", "picker", "settings", "bar", "terminals", "list", "other"] as const;
+const PERF_VIEWS = ["home", "session", "new", "project", "diff", "picker", "settings", "bar", "terminals", "timeline", "list", "other"] as const;
 export type PerfView = typeof PERF_VIEWS[number];
 type PerfWindow = "main" | "bar" | "phone";
 /// What a sample measures: input to next paint, a long task, a long animation frame,
@@ -47,6 +47,7 @@ export function perfViewOf(page: string): PerfView {
     case "agentnew": return "new";
     case "projects": return "project";
     case "terminals": return "terminals";
+    case "timeline": return "timeline";
     case "settings": return "settings";
     case "agents": return "list";
     default: return "other";

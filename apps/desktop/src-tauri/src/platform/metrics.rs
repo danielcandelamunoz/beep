@@ -182,6 +182,7 @@ enum UiView {
     Settings,
     Bar,
     Terminals,
+    Timeline,
     List,
     Other,
 }

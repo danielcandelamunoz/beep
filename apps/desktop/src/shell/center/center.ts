@@ -145,7 +145,7 @@ initPalette({
     sessionsChanged.follow(project => { if (project === null || project === aloneProject()) redraw(); });
   },
   settings: openSettings, providers: () => go("providers"),
-  project: openProjects, projects: () => void openProjects(null), terminals: () => void go("terminals"),
+  project: openProjects, projects: () => void openProjects(null), terminals: () => void go("terminals"), timeline: () => void go("timeline"),
   newSession: newAgentHere, newTerminal: openProjectTerminal,
   addProject, joinTeam: onPhone() ? undefined : () => void import("../../screens/project/teamjoin.tsx").then(t => t.openTeamJoin(null)),
   addMachine: openAddMachine, shortcuts: showShortcuts, report: showReport,

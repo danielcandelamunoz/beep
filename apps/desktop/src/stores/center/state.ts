@@ -23,6 +23,7 @@ interface ViewArgs {
   providers: ProvidersArg | null;
   instructions: InstructionsArg | null;
   terminals: null;
+  timeline: null;
 }
 
 interface ProvidersArg { agent: string | null; settings: boolean }
