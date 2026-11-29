@@ -110,6 +110,7 @@ function phoneTabs(ids: string[]) {
 
 /// A tab picked in the phone's strip.
 export function pickPhoneTab(id: string) {
+  if (id !== "log" && document.activeElement instanceof HTMLElement && document.activeElement.closest("#agconv")) document.activeElement.blur();
   paneModel.setState({ log: id === "log" });
   if (id !== "log") setOn("bottom", id);
   draw();

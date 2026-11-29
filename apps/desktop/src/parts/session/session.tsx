@@ -258,8 +258,13 @@ export function drawAgentFrame(inPlace = false, kept: ChatBody | null = null) {
 
   b.oncontextmenu = e => fileLinkMenu(e, { machineId: s.machine_id, root: s.cwd }, s.id, openLinked, (ref, beside) => { void openSessionLink(ref, beside); });
   drawAgentBody();
-  // On a touch layout a focused composer raises the keyboard and lays the page out for it.
-  if (!document.body.classList.contains("mobile") && agentMessage.current && document.activeElement !== agentMessage.current) agentMessage.current.focus();
+  // On a touch layout a focused composer raises the keyboard and lays the page out for it;
+  // switching conversations puts the previous conversation's keyboard away.
+  if (document.body.classList.contains("mobile")) {
+    if (!inPlace && document.activeElement instanceof HTMLElement && document.activeElement.matches("textarea, input")) document.activeElement.blur();
+  } else if (agentMessage.current && document.activeElement !== agentMessage.current) {
+    agentMessage.current.focus();
+  }
   bar.onclick = agentClick;
 }
 

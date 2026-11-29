@@ -164,6 +164,8 @@ function swipeBack() {
 const TEXT_FIELD = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], [contenteditable=true]";
 /// The buttons that send or start what a composer's field holds.
 const SEND = "#agsend, .cc-pjc button[type=submit], .cc-comp button[type=submit], .nt-rep .dbtn.pri";
+/// Session controls whose first tap acts at once instead of only dismissing the keyboard.
+const SESSION_TAP = ".dbody :is(button, a[href], summary, [role=button], code.fref), .agpane :is(button, a[href], [role=button])";
 
 /// The soft keyboard takes the tab bar's place instead of squeezing the page, and the window
 /// shrinks to what the keyboard leaves visible, so the composer sits right on top of it.
@@ -233,11 +235,11 @@ function keyboard() {
   document.addEventListener("focusin", follow);
   document.addEventListener("focusout", follow);
 
-  // A tap on a send button, or any button in the field, keeps the field focused. Losing focus would
-  // put the keyboard away and move the button before the click lands, so the first tap only hid the keyboard.
-  // WebKit moves focus on mousedown even when pointerdown was prevented.
+  // A tap on a send button, a button in the field, or an interactive control in the session keeps
+  // the field focused until the click lands. Losing focus on mousedown puts the keyboard away and
+  // shifts the log before mouseup, so the first tap misses the control.
   document.addEventListener("mousedown", e => {
-    if (document.body.classList.contains("mobile") && typing() && e.target instanceof Element && e.target.closest(`${SEND}, .dinput button`)) e.preventDefault();
+    if (document.body.classList.contains("mobile") && typing() && e.target instanceof Element && e.target.closest(`${SEND}, .dinput button, ${SESSION_TAP}`)) e.preventDefault();
   }, true);
 
   document.addEventListener("focusin", e => {

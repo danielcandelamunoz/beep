@@ -39,10 +39,11 @@ export function startPane(s: PaneSession, drawNow = true) {
   P.session = s;
   readingFrom.machine = s.machine_name;
   memory.released = true;
+  const showPhoneLog = !!paneModel.getState().phone && !paneModel.getState().log;
   const key = viewKey(s.machine_id, s.id);
   const saved = savedPane(key);
   const layout = saved && typeof saved === "object" && "layout" in saved ? readLayout(JSON.stringify(saved.layout)) : loadLayout();
-  paneModel.setState({ on: { right: FILES, bottom: FILES }, layout: inBar(layout), zoom: null, wideFolded: null, phoneShown: false, subs: [], subCount: 0 });
+  paneModel.setState({ on: { right: FILES, bottom: FILES }, layout: inBar(layout), zoom: null, wideFolded: null, log: true, phoneShown: false, subs: [], subCount: 0 });
   P.moved.clear();
   P.rightRequested = false;
   const el = shell();
@@ -86,8 +87,9 @@ export function startPane(s: PaneSession, drawNow = true) {
     if ("zoom" in saved && (saved.zoom === "right" || saved.zoom === "bottom")) paneModel.setState({ zoom: saved.zoom });
   }
   // Each tab reopened above took the phone's screen; a session still opens on its chat.
-  paneModel.setState({ phoneShown: false });
+  paneModel.setState({ log: true, phoneShown: false });
   if (drawNow) draw();
+  else if (showPhoneLog) drawPaneNow();
   memory.released = false;
   rememberPane();
 }

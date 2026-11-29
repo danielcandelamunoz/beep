@@ -69,7 +69,7 @@ export function drawAgentBody(keep?: string, polled = false, older: boolean | "p
   const stopping = stoppingNow();
   if (older !== "page" && p.entries.some(subCall)) {
     modelsOn(s.machine_id, s.agent, () => {
-      if (AG.page?.session.id === s.id && AG.page.session.machine_id === s.machine_id) drawAgentBody();
+      if (AG.page?.session.id === s.id && AG.page.session.machine_id === s.machine_id) drawAgentBody(undefined, true);
     });
   }
 
@@ -147,12 +147,16 @@ function showLog(b: HTMLElement, shell: Parameters<typeof showLogShell>[1], unit
   const sel = getSelection(), held: Node[] = [];
   const focused = document.activeElement;
   if (polled && focused && b.contains(focused)) held.push(focused);
+  if (polled && pressed !== null && b.contains(pressed)) held.push(pressed);
   if (polled && sel && (!sel.isCollapsed || (pressed !== null && b.contains(pressed)))) {
     if (sel.anchorNode) held.push(sel.anchorNode);
     if (sel.focusNode) held.push(sel.focusNode);
   }
   const prepared = units?.map(unit => ({ ...unit, rows: () => preparedRows(unit.rows()) })) ?? null;
-  return showLogShell(b, shell, prepared, held);
+  const shown = showLogShell(b, shell, prepared, held);
+  if (shown) heldByPress = false;
+  else if (pressed !== null && b.contains(pressed)) heldByPress = true;
+  return shown;
 }
 
 /// A turn's rows as drawn, worked out once for rows a turn kept (`turnUnits`).
@@ -221,11 +225,24 @@ export function syncJump(b: ChatBody) {
 /// Where a pointer is held down. Matching `:active` on every delta would force
 /// a style recalculation of the whole page.
 let pressed: Node | null = null;
+let heldByPress = false;
+
+function releasePress() {
+  if (pressed === null) return;
+  pressed = null;
+  if (!heldByPress) return;
+  requestAnimationFrame(() => {
+    if (heldByPress && pressed === null) {
+      heldByPress = false;
+      drawAgentBody(undefined, true);
+    }
+  });
+}
 
 if (typeof document !== "undefined") {
   document.addEventListener("pointerdown", e => { pressed = e.target instanceof Node ? e.target : null; }, true);
-  for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, () => { pressed = null; }, true);
-  window.addEventListener("blur", () => { pressed = null; });
+  for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, releasePress, true);
+  window.addEventListener("blur", releasePress);
 }
 
 // Elapsed clocks use when this window first saw the call running.
