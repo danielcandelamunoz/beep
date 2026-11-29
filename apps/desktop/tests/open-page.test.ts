@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { AgentPage, AgentRow } from "../src/stores/agents/agents-state.ts";
-import { appendEntry, clearQuestion, currentPage, openPage, openingPage, removeEntry, setPageSession } from "../src/stores/agents/open-page.ts";
+import { adoptKeptPage, appendEntry, clearQuestion, currentPage, openPage, openingPage, refreshUnfollowedPage, removeEntry, setPageSession } from "../src/stores/agents/open-page.ts";
 
 const session = { machine_id: "m1", machine_name: "build-box", id: "s1", agent: "codex", cwd: "/srv/project", status: "idle", external: false, question: null } as AgentRow;
 const held: AgentPage = { session, plan: [], entries: [{ kind: "agent", text: "hello" }], earlier: 0, error: null, queued: 0, queued_messages: [], turns: 0, usage: null };
@@ -69,4 +69,41 @@ test("opening discards an empty starting kept log and refreshes unfollowed statu
   assert.equal(joined.live, true);
   assert.equal(joined.held?.session.status, "working");
   assert.deepEqual(joined.held?.entries.map(en => en.text), ["first", "hello", "world"]);
+});
+
+test("adopting a disk page keeps earlier rows, preserves notice metadata, and refreshes unfollowed status", () => {
+  const olderShown: AgentPage = {
+    ...held,
+    session: { ...session, cwd: "", status: "idle" },
+    entries: [{ kind: "user", text: "first" }, { kind: "agent", text: "hello" }],
+    earlier: 0,
+  };
+  openPage(olderShown.session, olderShown);
+
+  const keptOnDisk: AgentPage = {
+    ...held,
+    session: { ...session, status: "ended" },
+    entries: [{ kind: "agent", text: "hello" }, { kind: "agent", text: "done" }],
+    earlier: 1,
+    error: "exited",
+    queued: 1,
+    queued_messages: ["stale steer"],
+  };
+  adoptKeptPage(keptOnDisk);
+  assert.equal(currentPage()?.session.status, "idle");
+  assert.equal(currentPage()?.session.cwd, "/srv/project");
+  assert.equal(currentPage()?.error, null);
+  assert.deepEqual(currentPage()?.queued_messages, []);
+  assert.deepEqual(currentPage()?.entries.map(en => en.text), ["first", "hello", "done"]);
+
+  openPage({ ...session, status: "working" }, { ...held, session: { ...session, status: "working" }, queued: 1, queued_messages: ["queued"] });
+  refreshUnfollowedPage({ ...session, status: "idle" });
+  assert.equal(currentPage()?.session.status, "idle");
+  assert.deepEqual(currentPage()?.queued_messages, []);
+
+  // A disk page saved after a stale opening row keeps the disk page's newer status.
+  const staleRow = { ...session, status: "working", last_activity: 10 };
+  openPage(staleRow, null);
+  adoptKeptPage({ ...held, session: { ...held.session, status: "idle", last_activity: 20 } });
+  assert.equal(currentPage()?.session.status, "idle");
 });

@@ -471,6 +471,15 @@ test("Stopping leaves pending steers with the node (#378)", async () => {
   await read({ ...page, session: { ...page.session, status: "idle" } });
   assert.equal(AG.stopping, null);
   assert.deepEqual(steers(), []);
+
+  // A failed cancel clears `AG.stopping` instead of leaving the stop spinner stuck (#1320).
+  const retryPage = openSession("working");
+  show({}, field());
+  refuse("agent_steer", "Machine is offline");
+  assert.equal(interruptAgent(), true);
+  assert.deepEqual(AG.stopping, { id: retryPage.session.id, turns: 0 });
+  await settle();
+  assert.equal(AG.stopping, null);
 });
 
 function agentsListDom(t: TestContext) {

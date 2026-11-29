@@ -39,16 +39,20 @@ function heldPage(held: AgentPage | null, fresh: AgentPage, replace: boolean): A
   return replace ? page : joinRuns(held, page);
 }
 
-/// Merging a newer session row onto a kept page that is no longer followed: its status, title and
-/// question come from the row, a minimal notice row keeps the kept folder and title, reviving an
-/// ended session clears its ending error, and steers held before it stopped following are gone.
+/// Merging a session row onto a kept page that is no longer followed: whichever has newer
+/// `last_activity` gives the status, title and question, a minimal notice row keeps the kept
+/// folder and title, reviving an ended session clears its ending error, and steers held before it
+/// stopped following are gone.
 function unfollowedPage(s: AgentRow, kept: AgentPage): AgentPage {
-  const session = {
-    ...kept.session, ...s,
-    cwd: s.cwd || kept.session.cwd,
-    title: s.title === undefined ? kept.session.title : s.title,
-    question: s.question === undefined ? (s.status === "asking" ? kept.session.question : null) : s.question,
-  };
+  const newerKept = !!s.last_activity && (kept.session.last_activity ?? 0) > s.last_activity;
+  const session = newerKept
+    ? { ...s, ...kept.session, cwd: kept.session.cwd || s.cwd }
+    : {
+      ...kept.session, ...s,
+      cwd: s.cwd || kept.session.cwd,
+      title: s.title === undefined ? kept.session.title : s.title,
+      question: s.question === undefined ? (s.status === "asking" ? kept.session.question : null) : s.question,
+    };
   const revived = kept.session.status === "ended" && session.status !== "ended";
 
   return { ...kept, session, ...(revived ? { error: null } : {}), queued: 0, queued_messages: [] };
@@ -84,10 +88,17 @@ export function mergePage(fresh: AgentPage, replace: boolean): AgentPage {
   return page = heldPage(page, fresh, replace);
 }
 
-/// The page kept on disk replaces the empty one, under the session row it opened with, and the
-/// steers it held went long ago.
+/// The page kept on disk replaces the empty or stale one, under the session row it opened with,
+/// keeping any contiguous earlier entries already shown, and the steers it held went long ago.
 export function adoptKeptPage(kept: AgentPage) {
-  if (page) page = { ...kept, session: page.session, queued: 0, queued_messages: [] };
+  if (!page) return;
+  const joined = page.entries.length && page.earlier < kept.earlier ? joinRuns(page, kept) : kept;
+  page = unfollowedPage(page.session, joined);
+}
+
+/// Refreshes an unfollowed open page from a newer session row, clearing stale steers and ending errors.
+export function refreshUnfollowedPage(s: AgentRow) {
+  if (page) page = unfollowedPage(s, page);
 }
 
 /// The older entries `run` read join the page.

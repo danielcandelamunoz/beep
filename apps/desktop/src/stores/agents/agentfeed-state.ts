@@ -61,6 +61,13 @@ export class AgentFeed<K, T> {
 
   live(key: K) { return !!this.reader(key)?.live; }
   version(key: K) { return this.reader(key)?.version ?? 0; }
+  /// Whether `name` has an active or opening reader.
+  has(name: string) {
+    const reader = this.readers.get(name);
+    return !!reader && !reader.ended;
+  }
+  /// Whether `name` is held for a view beside the session on screen.
+  holding(name: string) { return this.holds.has(name); }
   /// Whether `key`'s follow is opening: no read is needed until it answers or fails.
   waiting(key: K) {
     const reader = this.reader(key);

@@ -494,11 +494,18 @@ async function sendSteer(q: Waiting, back = true, o = AG.open) {
 export function interruptAgent() {
   const s = AG.page?.session;
   if (!turnRuns() && !(s?.question && !s.external)) return false;
-  AG.stopping = { id: AG.page!.session.id, turns: AG.page!.turns };
+  const stopping = { id: AG.page!.session.id, turns: AG.page!.turns };
+  AG.stopping = stopping;
   drawQueue();
   redrawAgentHints();
   logStale.notify();
-  steerAgent({ cancel: null });
+  void steerAgent({ cancel: null }).then(ok => {
+    if (!ok && AG.stopping === stopping) {
+      AG.stopping = null;
+      redrawAgentHints();
+      logStale.notify();
+    }
+  });
   agentMessage.current?.focus();
   return true;
 }

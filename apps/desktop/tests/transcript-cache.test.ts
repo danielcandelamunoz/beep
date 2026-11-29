@@ -167,3 +167,31 @@ test("a page is evicted again once nothing is pinned", () => {
   cache.receive("two", update("snapshot", 0, ["c"]));
   assert.equal(cache.peek("open"), undefined);
 });
+
+test("eviction drops unfollowed sessions before followed ones, keeps held ones, and reports evictions", () => {
+  const held = new Set<string>(["split"]);
+  const followed = new Set<string>(["live-idle"]);
+  const evicted: string[] = [];
+  const cache = new TranscriptCache<Run>(3, 1000, {
+    held: key => held.has(key),
+    followed: key => followed.has(key),
+    evicted: key => { evicted.push(key); },
+  });
+  cache.pin("open");
+  cache.receive("open", update("snapshot", 0, ["a"]));
+  cache.receive("live-idle", update("snapshot", 0, ["b"]));
+  cache.receive("visited", update("snapshot", 0, ["c"]));
+  // Adding a fourth session evicts the newer unfollowed `visited` before the older `live-idle`.
+  cache.receive("split", update("snapshot", 0, ["d"]));
+  assert.deepEqual(evicted, ["visited"]);
+  assert.ok(cache.peek("live-idle"));
+  assert.ok(cache.peek("split"));
+
+  // Once only pinned, held and followed remain, exceeding the limit evicts the followed one, never `split`.
+  followed.add("live-two");
+  cache.receive("live-two", update("snapshot", 0, ["e"]));
+  assert.deepEqual(evicted, ["visited", "live-idle"]);
+  assert.equal(cache.peek("live-idle"), undefined);
+  assert.ok(cache.peek("split"));
+  assert.ok(cache.peek("open"));
+});

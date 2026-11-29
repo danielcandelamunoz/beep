@@ -2,9 +2,12 @@ import { answers, calls } from "./dom-env.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { feed, pollAgent } from "../src/parts/session/session-follow.ts";
+import { keepLog, keptLogs } from "../src/parts/session/open-state.ts";
 import { transcripts, transcriptKey } from "../src/stores/agents/transcript-cache-state.ts";
-import { AG, type AgentPage } from "../src/stores/agents/agents-state.ts";
+import { sessionKey } from "../src/stores/agents/conversation-state.ts";
+import { AG, type AgentPage, type AgentRow } from "../src/stores/agents/agents-state.ts";
 import { setView } from "../src/stores/bar/core.ts";
+import type { ChatBody } from "../src/ui/turn.ts";
 
 const page = { session: { machine_id: "m1", machine_name: "build-box", id: "s1", agent: "codex", cwd: "/srv/project", status: "idle", external: false, question: null }, entries: [], earlier: 0, plan: [], error: null, queued: 0, turns: 0, usage: null } as AgentPage;
 const follows = () => calls.filter(c => c.cmd === "agent_follow").map(c => c.args as { after: unknown });
@@ -23,6 +26,7 @@ test("a follow goes on from a cursor only when it has a fingerprint", () => {
   feed.follow(o);
   assert.deepEqual(follows().at(-1)?.after, cursor);
   feed.clear();
+  transcripts.delete(transcriptKey(o));
 });
 
 test("pollAgent reopens a live background follow whose cached transcript was evicted", async () => {
@@ -45,7 +49,7 @@ test("pollAgent reopens a live background follow whose cached transcript was evi
     });
     assert.equal(feed.live(o), true);
 
-    // Simulate cache eviction while the background reader stays open.
+    // Simulate manual deletion while the background reader stays open.
     transcripts.delete(transcriptKey(o));
     assert.equal(feed.live(o), true);
 
@@ -66,5 +70,84 @@ test("pollAgent reopens a live background follow whose cached transcript was evi
     setView("agents");
     feed.clear();
     transcripts.delete(transcriptKey(o));
+  }
+});
+
+test("budget eviction spares followed sessions before unfollowed ones and drops reader and keptLog when forced (#1320)", () => {
+  const row = page.session as AgentRow;
+  const s1 = { ...row, id: "evict-target", status: "idle" as const };
+  const o1 = { machine_id: s1.machine_id, agent: s1.agent, session: s1.id };
+  const k1 = transcriptKey(o1);
+  calls.length = 0;
+  feed.clear();
+  keptLogs.clear();
+  answers.agent_follow = new Promise(() => {});
+
+  try {
+    feed.warm(o1, "running");
+    const first = calls.findLast(c => c.cmd === "agent_follow")?.args as { id: string; onEvent: { onmessage?: (u: unknown) => void } };
+    first.onEvent.onmessage?.({
+      kind: "snapshot",
+      page: { ...page, session: s1, entries: [{ kind: "agent", text: "finished" }] },
+      cursor: { start: 0, next: 1, fingerprint: "fp-target" },
+      resumed: false,
+      modes: null,
+      tasks: [],
+    });
+    keepLog(sessionKey(s1), document.createElement("div") as ChatBody, { ...page, session: { ...s1, status: "working" } });
+    assert.equal(feed.live(o1), true);
+    assert.equal(keptLogs.has(sessionKey(s1)), true);
+
+    const big = "x".repeat(9 * 1024 * 1024);
+    const unfollowed = { machine_id: "m1", agent: "codex", session: "unfollowed-big" };
+    transcripts.seed(transcriptKey(unfollowed), {
+      page: { ...page, session: { ...row, id: unfollowed.session }, entries: [{ kind: "agent", text: big }] },
+      cursor: { start: 0, next: 1, fingerprint: "fp-unfollowed" },
+    });
+
+    // Adding 3 heavy followed sessions (27 MiB + 9 MiB unfollowed > 32 MiB) evicts `unfollowed-big` first, sparing `evict-target`.
+    for (let i = 0; i < 3; i++) {
+      const id = `heavy-${i}`;
+      const ho = { machine_id: "m1", agent: "codex", session: id };
+      feed.warm(ho, "running");
+      const hf = calls.findLast(c => c.cmd === "agent_follow")?.args as { onEvent: { onmessage?: (u: unknown) => void } };
+      hf.onEvent.onmessage?.({
+        kind: "snapshot",
+        page: { ...page, session: { ...row, id }, entries: [{ kind: "agent", text: big }] },
+        cursor: { start: 0, next: 1, fingerprint: `fp-${id}` },
+        resumed: false,
+        modes: null,
+        tasks: [],
+      });
+    }
+    assert.equal(transcripts.peek(transcriptKey(unfollowed)), undefined);
+    assert.ok(transcripts.peek(k1));
+    assert.equal(feed.live(o1), true);
+
+    // Adding a 4th heavy followed session (36 MiB followed > 32 MiB) evicts `evict-target`, unfollowing it and clearing `keptLogs`.
+    const h3 = { machine_id: "m1", agent: "codex", session: "heavy-3" };
+    feed.warm(h3, "running");
+    const hf3 = calls.findLast(c => c.cmd === "agent_follow")?.args as { onEvent: { onmessage?: (u: unknown) => void } };
+    hf3.onEvent.onmessage?.({
+      kind: "snapshot",
+      page: { ...page, session: { ...row, id: h3.session }, entries: [{ kind: "agent", text: big }] },
+      cursor: { start: 0, next: 1, fingerprint: "fp-heavy-3" },
+      resumed: false,
+      modes: null,
+      tasks: [],
+    });
+
+    const unfollowedIds = calls.filter(c => c.cmd === "agent_unfollow").map(c => (c.args as { id: string }).id);
+    assert.equal(transcripts.peek(k1), undefined);
+    assert.equal(feed.live(o1), false);
+    assert.ok(unfollowedIds.includes(first.id));
+    assert.equal(keptLogs.has(sessionKey(s1)), false);
+  } finally {
+    delete answers.agent_follow;
+    feed.clear();
+    keptLogs.clear();
+    for (const id of ["evict-target", "unfollowed-big", "heavy-0", "heavy-1", "heavy-2", "heavy-3"]) {
+      transcripts.delete(transcriptKey({ machine_id: "m1", agent: "codex", session: id }));
+    }
   }
 });

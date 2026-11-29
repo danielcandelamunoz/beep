@@ -12,7 +12,7 @@ import { Channel, invoke, listen, logError, logInfo, recordTiming } from "../../
 import { joinRuns, newestRead, viewRead } from "../../stores/agents/older-state.ts";
 import { hasNews, LINKED, noteAfterRead, readFailed, RETRY_MS, viewError } from "../../stores/agents/reconnect-state.ts";
 import { endPage, mergePage, setPageQueued } from "../../stores/agents/open-page.ts";
-import { followStale, followsOnly, isOpen, setNote, setReadNote, openSession, staleFrame, stoppingNow } from "./open-state.ts";
+import { followStale, followsOnly, forgetLog, isOpen, setNote, setReadNote, openSession, staleFrame, stoppingNow } from "./open-state.ts";
 import { sessionBody } from "../../stores/agents/session-frame-state.ts";
 import { isNativeSession, nativeUpdate } from "../../stores/agents/native-session-state.ts";
 import { keepNativeSession, sessions, sessionsRead } from "../../stores/agents/sessions.ts";
@@ -71,6 +71,8 @@ export const feed = new AgentFeed<OpenAgent, FeedUpdate>({
       if (isOpen(open)) {
         flushDraw(true);
         void pollAgent(true);
+      } else {
+        forgetLog({ machine_id: o.machine_id, id: o.session });
       }
 
       return;
@@ -104,6 +106,15 @@ export const feed = new AgentFeed<OpenAgent, FeedUpdate>({
   },
   // A node without the follow, or one that failed to open it: the shown session is read instead.
   failed: o => { if (isOpen(o) && paneShown()) void pollAgent(false); },
+});
+
+transcripts.onEviction({
+  held: key => feed.holding(key),
+  followed: key => feed.has(key),
+  evicted: (_key, page) => {
+    dropFollow(openOf(page.session));
+    forgetLog(page.session);
+  },
 });
 
 /// What the app kept of a session, as `transcript_kept` gives it.

@@ -22,7 +22,8 @@ import { loadOlder } from "./older.ts";
 import { bindMentionMenu } from "./mentionmenu.ts";
 import { MN, activateMentions, rememberMentionImages, setAttachError } from "../../stores/agents/mentions.ts";
 import { agentBack } from "./agents-list.ts";
-import { type AgentRow, type OpenAgent, AG, sessionUsage, canTakeOver, openOf, where } from "../../stores/agents/agents-state.ts";
+import { type AgentRow, type OpenAgent, AG, AGENT_ACTIVE, sessionUsage, canTakeOver, openOf, where } from "../../stores/agents/agents-state.ts";
+import { stopPending } from "../../stores/agents/agentqueue.ts";
 import { agentKind } from "../../stores/agents/agent-kind.ts";
 import { agentAttachError, drawAgentAttached, removeLastAttachment } from "./attachments-view.tsx";
 import { sessions, sessionsRead } from "../../stores/agents/sessions.ts";
@@ -40,7 +41,7 @@ import { onShownChange, paneShown } from "../../ui/active.ts";
 import { onPhone } from "../../ui/platform.ts";
 import { readError } from "../../stores/agentpane/read-file.ts";
 
-import { adoptKeptPage, openPage, openingPage, setFirstMessage, setPageSession } from "../../stores/agents/open-page.ts";
+import { adoptKeptPage, openPage, openingPage, refreshUnfollowedPage, setFirstMessage, setPageSession } from "../../stores/agents/open-page.ts";
 import { LINKED } from "../../stores/agents/reconnect-state.ts";
 import { drawMove } from "./move.ts";
 import { moveStore, refreshMoves } from "../../stores/agents/move-store.ts";
@@ -65,24 +66,31 @@ function showSession(s: AgentRow, { why = "", back: from, adopt = false }: { why
 
   // Already open: keep its log, draft and queue.
   if (!why && sameSession(AG.open, s) && AG.page?.session.id === s.id) {
-    if (AG.page.session.status === "ended" && s.status !== "ended") {
+    const revived = AG.page.session.status === "ended" && s.status !== "ended";
+    if (revived) {
       clearTimeout(AG.timer);
       dropFollow(AG.open!);
-      setPageSession(s);
+    }
+    const stale = revived || !feed.live(AG.open!);
+    if (stale) {
+      refreshUnfollowedPage(s);
+      AG.stopping = stopPending(AG.stopping, s.id, AGENT_ACTIVE.has(s.status), AG.page.turns);
       AG.sig = "";
-      drawAgentHeading();
-      drawModelPill();
-      redrawAgentHints();
-      drawAgentBody();
     }
     if (AG.open) track.first = { open: AG.open, at: performance.now() };
     if (from !== undefined) AG.back = from;
     const shown = sessionBody();
 
     if (S.view === "agent" && shown) {
+      if (stale) {
+        drawAgentHeading();
+        drawModelPill();
+        redrawAgentHints();
+        drawAgentBody();
+      }
       restorePane();
       restoreAgentScroll(followLatest(shown));
-      return void pollAgent(true);
+      return pollFromKept(AG.open!);
     }
 
     if (from === undefined) AG.back = S.view === "agents" ? "agents" : "hide";
@@ -90,7 +98,7 @@ function showSession(s: AgentRow, { why = "", back: from, adopt = false }: { why
     Object.assign(AG, { sig: "", rest: "" });
     drawAgentFrame(false, followLatest(keptLogs.get(sessionKey(s))?.body ?? null));
     watchRead(AG.open!);
-    return void pollAgent(true);
+    return pollFromKept(AG.open!);
   }
 
   if (from === undefined) from = S.view === "agents" ? "agents" : "hide";
@@ -123,8 +131,15 @@ function showSession(s: AgentRow, { why = "", back: from, adopt = false }: { why
   // A start has no outbox and no kept page.
   if (isStarting(s.id)) return void pollAgent(true);
   void readOutbox(open);
-  if (held) return void pollAgent(true);
-  // Not held in this window: the page kept on disk draws at once, and the follow goes on from it.
+  pollFromKept(open);
+}
+
+/// Seeds `transcripts` from disk when missing so `agent_follow` resumes deltas from its cursor.
+function pollFromKept(open: OpenAgent) {
+  if (isStarting(open.session) || transcripts.peek(transcriptKey(open))) {
+    void pollAgent(true);
+    return;
+  }
   track.kept = open;
   void keptTranscript(open).then(page => {
     if (track.kept === open) track.kept = null;

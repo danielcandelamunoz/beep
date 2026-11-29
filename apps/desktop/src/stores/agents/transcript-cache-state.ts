@@ -28,6 +28,15 @@ interface Cached<T extends Run> {
   cursor: TranscriptCursor;
 }
 
+export interface TranscriptEviction<T> {
+  /// Keys shown beside the pinned session, never evicted.
+  held?: (key: string) => boolean;
+  /// Keys still followed off screen, evicted only once unfollowed ones are gone.
+  followed?: (key: string) => boolean;
+  /// Runs when `evict()` drops a page for budget or count.
+  evicted?: (key: string, page: T) => void;
+}
+
 // Retain current state across navigation and reconnects. No event history is kept.
 export class TranscriptCache<T extends Run> {
   private readonly sessions = new Map<string, Cached<T>>();
@@ -43,12 +52,15 @@ export class TranscriptCache<T extends Run> {
 
   /// The key of the session on screen, whose page is never evicted: its next update must append to it.
   private pinned: string | null = null;
+  private eviction: TranscriptEviction<T> = {};
 
   pin(key: string | null) { this.pinned = key; }
+  onEviction(eviction: TranscriptEviction<T>) { this.eviction = eviction; }
 
-  constructor(limit = 8, characters = 8 * 1024 * 1024) {
+  constructor(limit = 8, characters = 8 * 1024 * 1024, eviction: TranscriptEviction<T> = {}) {
     this.limit = limit;
     this.characters = characters;
+    this.eviction = eviction;
   }
 
   get(key: string): Cached<T> | undefined {
@@ -155,15 +167,20 @@ export class TranscriptCache<T extends Run> {
     return page;
   }
 
-  /// Drops the oldest pages past the limits, except the one on screen.
+  /// Drops the oldest pages past the limits: unfollowed ones first, never the
+  /// session on screen or one held beside it.
   private evict() {
-    const shown = this.pinned;
+    const keep = (key: string) => key === this.pinned || !!this.eviction.held?.(key);
 
     while (this.sessions.size > this.limit || this.size() > this.characters) {
-      const oldest = [...this.sessions.keys()].find(key => key !== shown);
-      // One retained window is bounded by the node even when it exceeds the shared budget.
+      const keys = [...this.sessions.keys()];
+      const oldest = keys.find(key => !keep(key) && !this.eviction.followed?.(key))
+        ?? keys.find(key => !keep(key));
+      // Retained windows on screen are bounded by the node even past the shared budget.
       if (oldest === undefined || this.sessions.size === 1) break;
+      const page = this.sessions.get(oldest)?.page;
       this.delete(oldest);
+      if (page) this.eviction.evicted?.(oldest, page);
     }
   }
 

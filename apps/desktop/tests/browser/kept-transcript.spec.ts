@@ -163,3 +163,76 @@ test("a kept log's clocks show the time at once when it comes back", async ({ pa
   await expect(page.locator("#agbody")).toContainText("Check notice-one");
   await expect(clock).not.toHaveText(before ?? "");
 });
+
+test("an evicted session drops its stale kept log, reloads from disk and resumes from its cursor", async ({ page }) => {
+  await openDesktop(page, false, { agent_sessions: [] });
+  await page.evaluate(kept => {
+    const invoke = window.__TAURI__.core.invoke;
+    const huge = "x".repeat(33 * 1024 * 1024);
+    let evicted = false;
+    window.__navigation.hold("agent_follow");
+    window.__TAURI__.core.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+      if (command === "transcript_kept" && args.session === "notice-one") {
+        if (!evicted) return null as T;
+        const base = await invoke<Record<string, unknown>>("agent_view", { session: "notice-one" });
+        return {
+          page: {
+            ...base,
+            session: { ...(base.session as object), status: "idle", last_activity: 2 },
+            entries: [{ kind: "user", text: "First question" }, { kind: "assistant", text: "Finished answer" }],
+            earlier: 0,
+          },
+          cursor: kept,
+        } as T;
+      }
+
+      if (command !== "agent_follow") return invoke<T>(command, args);
+      const channel = args.onEvent as { onmessage(value: unknown): void };
+      const base = await invoke<Record<string, unknown>>("agent_view", { session: args.session });
+
+      if (args.session === "notice-two") {
+        evicted = true;
+        channel.onmessage({
+          kind: "snapshot",
+          resumed: false,
+          cursor: { start: 0, next: 1, fingerprint: "two" },
+          page: { ...base, entries: [{ kind: "user", text: "Other session", pad: huge }], earlier: 0 },
+          modes: null,
+          tasks: [],
+        });
+        return invoke<T>(command, args);
+      }
+
+      if (!evicted) {
+        channel.onmessage({
+          kind: "snapshot",
+          resumed: false,
+          cursor: { start: 0, next: 1, fingerprint: "0" },
+          page: { ...base, session: { ...(base.session as object), status: "working" }, entries: [{ kind: "user", text: "First question" }], earlier: 0 },
+          modes: null,
+          tasks: [],
+        });
+      }
+
+      return invoke<T>(command, args);
+    };
+  }, cursor);
+
+  await page.evaluate(session => window.__navigation.open({ agent: session }), running);
+  await expect(page.locator("#agbody")).toContainText("First question");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+
+  await page.evaluate(session => window.__navigation.open({ agent: session }), { ...running, id: "notice-two" });
+  await expect(page.locator("#agbody")).toContainText("Other session");
+  await expect.poll(() => calls(page, "agent_unfollow")).toHaveLength(1);
+
+  // Reopening while the listing still says working reloads the finished disk page and resumes deltas from its cursor.
+  await page.evaluate(session => window.__navigation.open({ agent: session }), running);
+  await expect(page.locator("#agbody")).toContainText("Finished answer");
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+
+  const follows = (await calls(page, "agent_follow")).filter(args => args.session === "notice-one");
+  expect(follows).toHaveLength(2);
+  expect(follows[1].after).toEqual(cursor);
+  expect((await calls(page, "agent_view")).filter(args => "last" in args)).toHaveLength(0);
+});
