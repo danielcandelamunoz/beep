@@ -1784,11 +1784,16 @@ fn antigravity_window_keeps_native_invocation_ids_beside_beep_children() {
     })));
     live.apply(&update(json!({
         "sessionUpdate": "tool_call", "toolCallId": "call-linked",
-        "title": "mcp__beep__start_agent: title", "status": "completed"
+        "title": "Run mcp_beep_start_agent", "status": "completed",
+        "rawInput": {"harness": "agy", "machine": "build-box", "prompt": "Build it"},
+        "content": [{"type": "content", "content": {"type": "text", "text": "{\"id\":\"a1@build-box\"}"}}]
     })));
     assert_eq!(live.agy_calls(0, 2), [(0, "call-native".into())]);
     assert!(live.agy_calls(1, 1).is_empty());
-    assert!(live.transcript(2).0[1].text.starts_with("Beep: Start"));
+    assert_eq!(
+        live.transcript(2).0[1].text,
+        "Beep: Start agy agent on build-box: Build it [completed]\n{\"id\":\"a1@build-box\"}"
+    );
 }
 
 /// The next finished turn, taken as a stream does: read, then sent.

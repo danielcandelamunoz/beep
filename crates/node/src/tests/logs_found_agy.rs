@@ -193,6 +193,11 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
         name: "read_file".into(),
         args: r#"{"Path":"tests/fixtures.rs"}"#.into(),
     };
+    let beep = Call {
+        id: "call-beep".into(),
+        name: "mcp_beep_start_agent".into(),
+        args: r#"{"harness":"agy","machine":"build-box","prompt":"Audit fixtures"}"#.into(),
+    };
     let record = |conn: &Connection, index, kind, status, bytes: Vec<u8>| {
         conn.execute(
             "INSERT INTO steps VALUES (?1, ?2, ?3, ?4)",
@@ -207,7 +212,7 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
         SUCCEEDED,
         ReplyStep {
             reply: Some(Reply {
-                calls: vec![spawn.clone(), cancelled.clone(), ordinary.clone()],
+                calls: vec![spawn.clone(), cancelled.clone(), ordinary.clone(), beep],
                 ..Reply::default()
             }),
         }
@@ -278,6 +283,10 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
     assert!(page.entries[1].text.starts_with("Cancelled task [failed]"));
     assert!(!page.entries[1].text.contains("[session]"));
     assert_eq!(page.entries[2].text, "read_file: tests/fixtures.rs");
+    assert_eq!(
+        page.entries[3].text,
+        "Beep: Start agy agent on build-box: Audit fixtures"
+    );
 
     let live = stores
         .agy_child_cards(
@@ -287,8 +296,8 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
         )
         .expect("live call IDs resolve");
     assert_eq!(live, [(7, page.entries[0].text.clone())]);
-    assert_eq!(parent_page(2).earlier, 1);
-    assert!(parent_page(2).entries[0].text.starts_with("Cancelled task"));
+    assert_eq!(parent_page(3).earlier, 1);
+    assert!(parent_page(3).entries[0].text.starts_with("Cancelled task"));
 
     let native = stores
         .find(Agent::Agy, &native_id)

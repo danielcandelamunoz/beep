@@ -137,17 +137,24 @@ const GROUPS: [(Tool, &[(&str, Tool)]); 5] = [
 ];
 
 impl Tool {
-    /// The tool a Claude Code tool name calls: `mcp__beep__remote_run`.
+    /// The tool an MCP tool name calls (`mcp__beep__remote_run` or
+    /// Antigravity's `mcp_beep_remote_run`).
     pub(crate) fn of_name(name: &str) -> Option<Self> {
-        let rest = name.strip_prefix("mcp__")?;
-        let tool = rest.strip_prefix(SERVER_NAME)?.strip_prefix("__")?;
+        let rest = name.strip_prefix("mcp")?;
 
-        tool.parse().ok()
+        ["__", "_"].into_iter().find_map(|sep| {
+            rest.strip_prefix(sep)?
+                .strip_prefix(SERVER_NAME)?
+                .strip_prefix(sep)?
+                .parse()
+                .ok()
+        })
     }
 
     /// The tool an ACP tool call runs, from its `name`, Claude Code's `_meta`,
-    /// its title (`mcp__beep__remote_run`, flsh's `mcp__beep__start_agent: ...`,
-    /// Codex's `beep/remote_run`) or an input that names the server, as Codex's does.
+    /// its title (`mcp__beep__remote_run`, Antigravity's `Run mcp_beep_remote_run`,
+    /// flsh's `mcp__beep__start_agent: ...`, Codex's `beep/remote_run`) or an
+    /// input that names the server, as Codex's does.
     pub(crate) fn of_call(
         name: Option<&str>,
         title: &str,
@@ -167,8 +174,9 @@ impl Tool {
     fn of_title(title: &str) -> Option<Self> {
         let title = title.trim();
         let head = title.split_once(':').map_or(title, |(head, _)| head.trim());
+        let named = head.strip_prefix("Run ").unwrap_or(head);
 
-        if let Some(tool) = Self::of_name(head) {
+        if let Some(tool) = Self::of_name(named) {
             return Some(tool);
         }
 
