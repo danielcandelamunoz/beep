@@ -2,6 +2,18 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.35] - 2026-11-29
+
+### Changed
+
+- Node: ACP v2 support is removed; BEEP_ACP_VERSION=2 no longer has an effect and agents use ACP v1.
+
+### Fixed
+
+- Node: Antigravity calls to Beep tools are now recognized, so they show as Beep actions and their linked child agents are reported to the desktop.
+- Node: Steering an Antigravity session or delivering child agent updates now sends a follow-up prompt immediately instead of waiting for a tool call to finish and canceling running background commands and subagents.
+- Node: Resuming an ended Antigravity (`agy`) or Beep-owned session no longer reports a false terminal or IDE lock after a recent write (#1321).
+
 ## [0.8.34] - 2026-11-28
 
 ### Added

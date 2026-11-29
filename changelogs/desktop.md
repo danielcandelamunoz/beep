@@ -7,6 +7,34 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.48] - 2026-11-29
+
+### Added
+
+- Desktop: Timeline view in the sidebar showing pull requests, CI runs with duration ETAs, and active agent sessions on one horizontal clock (#781).
+
+### Changed
+
+- Desktop: ACP v2 support is removed; BEEP_ACP_VERSION=2 no longer has an effect and agents use ACP v1.
+- Desktop: Coding agent rows no longer repeat the harness name beside the icon, leaving room for the repository, worktree and machine name.
+
+### Fixed
+
+- Desktop: A project added from a folder reached through a symlink keeps its real folder, so its sessions and worktrees are found under it.
+- Desktop: Clicking a notification for a project that has its own window now opens the session, build run, or conflict in that window and leaves your current window where it is.
+- Desktop: Clicking or tapping a terminal or its touch key bar keeps focus in the terminal, including when a program tracks the mouse.
+- Desktop: Voice dictation now shows when no microphone is available, when the built-in microphone is off with the laptop lid closed, or when captured audio is fully muted, instead of appearing to listen and reporting "Nothing heard." or "Microphone blocked.".
+- Desktop: Long project names in the usage popup's project filter wrap onto new rows and truncate with an ellipsis instead of overlapping the table below.
+- Desktop: Antigravity calls to Beep tools now show as Beep actions, and linked child agents appear as cards in chat and in the Subagents panel.
+- Desktop: Reopening a session you had just resumed no longer gets stuck on "Starting the agent..." with an empty transcript (#1318).
+- Desktop: Large sessions open from the local cache instead of reloading the full history each time (#1318).
+- Desktop: A message that resumes an ended session after compaction no longer stays stuck in the queue bar (#1318).
+- Desktop: Pressing `continue` repeatedly on an ended session replaces the failed resume row in the queue bar instead of stacking duplicates (#1321).
+
+### Performance
+
+- Project pages keep unchanged rows, skip redraws when a refresh changed nothing, and read an open run once per refresh.
+
 ## [0.10.47] - 2026-11-28
 
 ### Added
