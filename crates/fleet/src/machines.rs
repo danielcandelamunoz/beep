@@ -26,6 +26,13 @@ pub enum MeshState {
     Failed(String),
 }
 
+/// What one machine said about itself, each part once it has.
+#[derive(Default)]
+struct Reported {
+    env: Option<EnvReport>,
+    offers: Option<Vec<String>>,
+}
+
 /// The mesh and the machines in it, owned by the app that hosts the session: it sets the mesh
 /// and what each machine reported, and the session reads them.
 pub struct Machines {
@@ -34,8 +41,7 @@ pub struct Machines {
     local: Option<SessionFn>,
     opened: watch::Sender<MeshState>,
     snapshots: Arc<Snapshots>,
-    env: Mutex<HashMap<EndpointId, EnvReport>>,
-    offers: Mutex<HashMap<EndpointId, Vec<String>>>,
+    reported: Mutex<HashMap<EndpointId, Reported>>,
     /// Nodes in this process that tests stand in for other machines.
     #[cfg(any(test, feature = "test-util"))]
     nodes: Mutex<HashMap<EndpointId, StandIn>>,
@@ -49,8 +55,7 @@ impl Machines {
             local,
             opened: watch::channel(MeshState::Opening).0,
             snapshots: Arc::default(),
-            env: Mutex::default(),
-            offers: Mutex::default(),
+            reported: Mutex::default(),
             #[cfg(any(test, feature = "test-util"))]
             nodes: Mutex::default(),
         }
@@ -163,46 +168,53 @@ impl Machines {
     /// What `machine` last said about itself, kept from before: its probe is slow, and an
     /// offline machine says nothing now.
     pub fn last_env(&self, machine: EndpointId) -> Option<EnvReport> {
-        self.env().get(&machine).cloned()
+        self.reported().get(&machine)?.env.clone()
     }
 
     /// The protocols `machine` last reported offering on `status/1`.
     pub fn last_offers(&self, machine: EndpointId) -> Option<Vec<String>> {
-        self.offers()
-            .get(&machine)
+        self.reported()
+            .get(&machine)?
+            .offers
+            .clone()
             .filter(|offers| !offers.is_empty())
-            .cloned()
     }
 
     /// Whether `machine` last reported offering `protocol`.
     pub fn offers_protocol(&self, machine: EndpointId, protocol: &str) -> bool {
-        self.offers()
+        self.reported()
             .get(&machine)
+            .and_then(|reported| reported.offers.as_ref())
             .is_some_and(|offers| offers.iter().any(|offer| offer == protocol))
     }
 
     /// Keeps what `machine` reported about itself; whether that is new.
     pub fn set_env(&self, machine: EndpointId, env: EnvReport) -> bool {
-        self.env().insert(machine, env.clone()) != Some(env)
+        self.reported()
+            .entry(machine)
+            .or_default()
+            .env
+            .replace(env.clone())
+            != Some(env)
     }
 
     /// Keeps the protocols `machine` reported offering; whether that is new.
     pub fn set_offers(&self, machine: EndpointId, offers: Vec<String>) -> bool {
-        self.offers().insert(machine, offers.clone()) != Some(offers)
+        self.reported()
+            .entry(machine)
+            .or_default()
+            .offers
+            .replace(offers.clone())
+            != Some(offers)
     }
 
     /// Lets go of what is kept of the machines `keep` does not hold.
     pub fn keep_only(&self, keep: impl Fn(EndpointId) -> bool) {
-        self.env().retain(|machine, _| keep(*machine));
-        self.offers().retain(|machine, _| keep(*machine));
+        self.reported().retain(|machine, _| keep(*machine));
     }
 
-    fn env(&self) -> MutexGuard<'_, HashMap<EndpointId, EnvReport>> {
-        self.env.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn offers(&self) -> MutexGuard<'_, HashMap<EndpointId, Vec<String>>> {
-        self.offers.lock().unwrap_or_else(PoisonError::into_inner)
+    fn reported(&self) -> MutexGuard<'_, HashMap<EndpointId, Reported>> {
+        self.reported.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
