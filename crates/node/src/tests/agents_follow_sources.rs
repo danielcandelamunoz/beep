@@ -12,7 +12,7 @@ fn changes_keep_every_affected_harness_until_the_batch_is_taken() {
         (Agent::Flsh, flsh),
     ];
     let mut pending = BTreeSet::new();
-    record_paths(&mut pending, &roots, &[codex.clone()], None);
+    record_paths(&mut pending, &roots, &[codex], None);
     record_paths(&mut pending, &roots, &[claude], None);
     let batch = std::mem::take(&mut pending);
     assert_eq!(batch, BTreeSet::from([Agent::Codex, Agent::Claude]));
