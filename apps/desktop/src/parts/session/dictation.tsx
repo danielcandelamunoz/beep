@@ -11,7 +11,7 @@ import { reason } from "../../ui/format.ts";
 import { APPLE, onPhone } from "../../ui/platform.ts";
 import { motionAllowed } from "../../ui/motion.ts";
 import { Icon } from "../../ui/icons.tsx";
-import { applyTranscript, classifyMicError, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, micButtonNote, nextTurn, parseEvent, parseMicStatus, pausePlayingMedia, pcmChunks, reanchorDraft, Resampler, resumePausedMedia, startDraft, type DictationDraft, type MicStatus, type Turn } from "../../stores/chat/dictation-state.ts";
+import { applyTranscript, classifyMicError, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, MIC_AVAILABLE, micButtonNote, nextTurn, parseEvent, parseMicStatus, pausePlayingMedia, pcmChunks, reanchorDraft, Resampler, resumePausedMedia, startDraft, type DictationDraft, type MicStatus, type Turn } from "../../stores/chat/dictation-state.ts";
 
 /// The shared setting, read once per window.
 export const dictationSettings = createDictationSettings(invoke, () => new Channel<unknown>());
@@ -85,9 +85,14 @@ const ACTIVE = new Set<Turn["phase"]>(["starting", "listening", "thinking"]);
 function Dictation({ field, host }: Props) {
   const micStatus = useStore(dictationSettings.state, state => state.micStatus);
   const [turn, setTurn] = useState<Turn>(IDLE);
+  const prevMicKind = useRef(micStatus.kind);
   useEffect(() => {
-    if (micStatus.kind === "available") setTurn(cur => (cur.phase === "error" ? IDLE : cur));
-  }, [micStatus]);
+    const was = prevMicKind.current;
+    prevMicKind.current = micStatus.kind;
+    if (was !== "available" && micStatus.kind === "available") {
+      setTurn(cur => (cur.phase === "error" ? IDLE : cur));
+    }
+  }, [micStatus.kind]);
   const [now, setNow] = useState(0);
   const run = useRef<Run | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -235,7 +240,7 @@ function Dictation({ field, host }: Props) {
       return;
     }
     if (dictationSettings.state.getState().micStatus.kind === "no_device") {
-      dictationSettings.setMicStatus({ kind: "available" });
+      dictationSettings.setMicStatus(MIC_AVAILABLE);
     }
     if (run.current !== r) {
       if (!r.micReleased) void closeMic(mic);

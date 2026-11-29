@@ -365,7 +365,7 @@ bool beep_macos_input_state(BeepMacInputState *out) {
     AudioObjectID dev = default_device(kAudioHardwarePropertyDefaultInputDevice);
     if (dev == kAudioObjectUnknown) return true;
 
-    copy_device_uid(dev, out->uid, sizeof(out->uid));
+    if (!copy_device_uid(dev, out->uid, sizeof(out->uid)) || out->uid[0] == '\0') return false;
     copy_device_name(dev, out->name, sizeof(out->name));
 
     UInt32 transport = 0;

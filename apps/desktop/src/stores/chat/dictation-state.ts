@@ -109,6 +109,11 @@ export type MicStatus =
 
 export const MIC_AVAILABLE: MicStatus = { kind: "available" };
 
+function sameMicStatus(a: MicStatus, b: MicStatus): boolean {
+  if (a.kind !== b.kind) return false;
+  return a.kind !== "lid_closed" || b.kind !== "lid_closed" || a.hasExternal === b.hasExternal;
+}
+
 export function parseMicStatus(value: unknown): MicStatus {
   if (typeof value !== "object" || value === null || !("kind" in value)) return MIC_AVAILABLE;
 
@@ -329,14 +334,14 @@ export function createDictationSettings(call: Call, makeChannel: () => DownloadC
     },
     async refreshMic(): Promise<void> {
       try {
-        const raw = await call<unknown>("dictation_mic_status");
-        state.setState({ micStatus: parseMicStatus(raw) });
+        const next = parseMicStatus(await call<unknown>("dictation_mic_status"));
+        if (!sameMicStatus(state.getState().micStatus, next)) state.setState({ micStatus: next });
       } catch {
         // Leave the last known microphone status in place if the native read fails.
       }
     },
     setMicStatus(micStatus: MicStatus) {
-      state.setState({ micStatus });
+      if (!sameMicStatus(state.getState().micStatus, micStatus)) state.setState({ micStatus });
     },
     setEnabled(enabled: boolean) { const saved = state.getState().saved; if (saved) void save({ ...saved, enabled }); },
     setModel(model: string | null) { const saved = state.getState().saved; if (saved) void save({ ...saved, model }); },

@@ -357,6 +357,35 @@ fn parses_pactl_inputs_and_flags_closed_lid_builtin_mic() {
     assert!(empty.default_uid.is_empty());
     assert!(empty.devices.is_empty());
 
+    // When PulseAudio/PipeWire sets `default_source` to a sink `.monitor` on a mic-less host,
+    // we must still report `NoDevice` rather than treating the output monitor as a microphone.
+    let monitor_default = parse_pactl_input_state(
+        "alsa_output.pci.monitor\n",
+        "51\talsa_output.pci.monitor\tPipeWire\ts32le 2ch 48000Hz\tIDLE\n",
+    );
+    assert!(monitor_default.default_uid.is_empty());
+    assert!(monitor_default.devices.is_empty());
+    assert_eq!(
+        MicStatus::from_input(Some(&monitor_default)),
+        MicStatus::NoDevice
+    );
+
+    // Conversely, when `default_source` is `@DEFAULT_SOURCE@`, a `.monitor`, or a stale unplugged
+    // source while a real non-monitor input exists, fall back to the first real input so dictation
+    // is not falsely blocked.
+    for symbolic_or_stale in [
+        "@DEFAULT_SOURCE@\n",
+        "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor\n",
+        "alsa_input.unplugged-usb-mic\n",
+    ] {
+        let fallback = parse_pactl_input_state(symbolic_or_stale, sources);
+        assert_eq!(
+            fallback.default_uid,
+            "alsa_input.pci-0000_00_1f.3.analog-stereo"
+        );
+        assert_eq!(MicStatus::from_input(Some(&fallback)), MicStatus::Available);
+    }
+
     let mut mac_builtin = InputState {
         default_uid: "BuiltInMicrophoneDevice".into(),
         default_name: "Built-in Microphone".into(),

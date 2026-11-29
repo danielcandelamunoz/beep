@@ -649,6 +649,7 @@ pub(crate) fn parse_pactl_input_state(default_source: &str, sources_short: &str)
     let target = default_source.trim();
     let mut devices = Vec::new();
     let mut matched: Option<(String, u32, u16)> = None;
+    let mut fallback: Option<(String, u32, u16)> = None;
 
     for line in sources_short.lines() {
         let mut cols = line.split('\t');
@@ -659,22 +660,22 @@ pub(crate) fn parse_pactl_input_state(default_source: &str, sources_short: &str)
             continue;
         };
         let name = raw_name.trim();
-        if name.is_empty() {
+        if name.is_empty() || name.ends_with(".monitor") {
             continue;
         }
-        let is_monitor = name.ends_with(".monitor");
         let _driver = cols.next();
         let spec = cols.next().unwrap_or("");
         let (rate, channels) = parse_sample_spec(spec);
-        if !is_monitor {
-            devices.push(name.to_owned());
+        devices.push(name.to_owned());
+        if fallback.is_none() {
+            fallback = Some((name.to_owned(), rate, channels));
         }
-        if name == target || (target.is_empty() && !is_monitor && matched.is_none()) {
+        if name == target {
             matched = Some((name.to_owned(), rate, channels));
         }
     }
 
-    let (default_uid, sample_rate, channels) = matched.unwrap_or_default();
+    let (default_uid, sample_rate, channels) = matched.or(fallback).unwrap_or_default();
     let built_in = default_uid.starts_with("alsa_input.");
     InputState {
         default_name: default_uid.clone(),
@@ -1406,7 +1407,7 @@ mod platform {
                             devices: Vec::new(),
                         });
                     };
-                    let default_uid = device_id_string(&capture).unwrap_or_default();
+                    let default_uid = device_id_string(&capture)?;
                     let mut sample_rate = 0u32;
                     let mut channels = 0u16;
                     if let Ok(client) = capture.Activate::<IAudioClient>(CLSCTX_ALL, None)
