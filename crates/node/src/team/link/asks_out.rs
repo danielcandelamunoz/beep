@@ -31,7 +31,7 @@ impl TeamLink {
         };
         let seen = self.seen(&ask.repo, card, None);
         let (member, msg, id, answering) =
-            self.both(|teams, asks| outgoing(teams, asks, &seen, ask, now))?;
+            self.both(|rosters, asks| outgoing(rosters, asks, &seen, ask, now))?;
 
         if let Err(e) = self.reach(&member, &msg).await {
             // An answer not sent still waits; an ask not sent waits for nothing.
@@ -126,7 +126,7 @@ impl TeamLink {
 /// `ask` made a message to a teammate: the member it goes to, the message,
 /// its id, and the ask it answers, taken off what waits.
 fn outgoing(
-    teams: &Rosters,
+    rosters: &Rosters,
     asks: &mut Asks,
     seen: &Seen,
     ask: Outgoing,
@@ -146,7 +146,7 @@ fn outgoing(
 
     asks.expire(now);
     let own = seen.own;
-    let record = teams.get(&repo).ok_or("This project has no team")?;
+    let record = rosters.get(&repo).ok_or("This project has no team")?;
     let mut others = record
         .members
         .iter()

@@ -176,7 +176,7 @@ impl Pair {
         let team = TeamRecord::new(repo(), vec![alice.clone(), bob.clone()]);
 
         for link in [&gateway, &laptop] {
-            link.with(|teams| teams.refresh([(repo(), team.clone())].into()));
+            link.with(|rosters| rosters.refresh([(repo(), team.clone())].into()));
             link.edit_home(|home| home.mesh = Some(alice.mesh));
         }
 
@@ -237,7 +237,7 @@ async fn a_teammate_follows_the_board_until_removed() {
 
     // Once bob is off the team, the next change ends his subscription.
     pair.gateway
-        .with(|teams| teams.remove_member(&repo(), &pair.bob.login));
+        .with(|rosters| rosters.remove_member(&repo(), &pair.bob.login));
     pair.set(vec![working]);
     assert!(matches!(next(&mut heard).await, Heard::Gone));
 }

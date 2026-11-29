@@ -327,7 +327,7 @@ impl Gateway {
     /// The teams of the mesh's projects and the home they are in.
     fn snapshot(&self) -> (Vec<Team>, Home) {
         let home = self.link.home(Home::clone);
-        let teams = self.link.with(|link| membership::teams(&home, link));
+        let teams = self.link.with(|rosters| membership::teams(&home, rosters));
 
         (teams, home)
     }
@@ -677,7 +677,7 @@ impl Cards {
         let mut on = BTreeSet::new();
 
         for team in teams {
-            let record = link.with(|link| link.written(&team.repo).cloned());
+            let record = link.with(|rosters| rosters.written(&team.repo).cloned());
 
             match record.filter(|record| record.pickup) {
                 Some(record) => {

@@ -162,8 +162,8 @@ async fn here(link: &TeamLink, args: TeamAppArgs) -> Outcome {
         TeamAppArgs::Leave { repo } => {
             let own = link.home(|home| home.mesh);
             let login = link
-                .with(|teams| {
-                    let mut members = teams.get(&repo)?.members.iter();
+                .with(|rosters| {
+                    let mut members = rosters.get(&repo)?.members.iter();
                     members
                         .find(|member| Some(member.mesh) == own)
                         .map(|member| member.login.clone())
@@ -207,8 +207,8 @@ fn cards_here(link: &TeamLink, repo: &TeamRepo) -> TeamCards {
             cards.into_iter().filter(queued).collect(),
         )
     });
-    let (online, needs_you) = link.both(|teams, asks| {
-        let members = teams.get(repo).map(|record| record.members.iter());
+    let (online, needs_you) = link.both(|rosters, asks| {
+        let members = rosters.get(repo).map(|record| record.members.iter());
         let online = members
             .into_iter()
             .flatten()
@@ -238,7 +238,7 @@ pub(crate) fn cards_of(link: &TeamLink, project: &str) -> Option<TeamCards> {
             .map(|(repo, _)| repo.clone())
     })?;
     let acts = link.served(|served| served.gateways.get(&repo) == Some(&link.me()));
-    let team = link.with(|teams| teams.get(&repo).is_some());
+    let team = link.with(|rosters| rosters.get(&repo).is_some());
 
     (acts && team).then(|| cards_here(link, &repo))
 }
@@ -248,8 +248,8 @@ pub(crate) fn cards_of(link: &TeamLink, project: &str) -> Option<TeamCards> {
 fn tell(link: &TeamLink, repo: &TeamRepo, msg: TeamMsg) -> Outcome {
     let own = link.home(|home| home.mesh);
     let others = link
-        .with(|teams| {
-            let members = teams.get(repo)?.members.iter();
+        .with(|rosters| {
+            let members = rosters.get(repo)?.members.iter();
             let others = members.filter(|member| Some(member.mesh) != own);
             Some(others.cloned().collect())
         })

@@ -38,7 +38,8 @@ impl TeamLink {
             Target::Person { .. } => None,
         };
         let seen = self.seen(repo, Some(&from.card), to_card);
-        let taken = self.both(|teams, asks| take(teams, asks, &seen, peer, ask, SystemTime::now()));
+        let taken =
+            self.both(|rosters, asks| take(rosters, asks, &seen, peer, ask, SystemTime::now()));
         let (repo, card) = match taken {
             Ok(Some(taken)) => taken,
             // A Needs you card for the person's apps.
@@ -65,10 +66,10 @@ impl TeamLink {
 
     /// Takes `peer`'s answer to an ask this mesh sent, into the asking session.
     pub(super) fn answered(&self, peer: EndpointId, id: &str, text: &str) -> Answer {
-        let sent = self.both(|teams, asks| {
+        let sent = self.both(|rosters, asks| {
             asks.expire(SystemTime::now());
             let sent = asks.sent.get(id).ok_or(NOT_WAITING)?;
-            let from = teams.get(&sent.repo).and_then(|record| {
+            let from = rosters.get(&sent.repo).and_then(|record| {
                 let mut members = record.members.iter();
                 members.find(|member| member.devices.iter().any(|device| device.id == peer))
             });
@@ -118,7 +119,7 @@ impl TeamLink {
 /// Checks `ask` from `peer` and keeps it: its repository and the card of the
 /// session to hand it to, `None` once it is a Needs you card, or the refusal.
 fn take(
-    teams: &Rosters,
+    rosters: &Rosters,
     asks: &mut Asks,
     seen: &Seen,
     peer: EndpointId,
@@ -137,7 +138,7 @@ fn take(
         return Ok(None);
     };
     let own = seen.own;
-    let record = teams
+    let record = rosters
         .get(repo)
         .filter(|_| seen.serves)
         .ok_or_else(|| not_served(repo))?;

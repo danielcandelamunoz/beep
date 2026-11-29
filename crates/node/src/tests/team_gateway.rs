@@ -168,8 +168,8 @@ fn a_pending_announcement_moves_no_election() {
     let bob = member("bob", SecretKey::generate().public());
     let written = TeamRecord::new(repo(), vec![alice.clone(), bob]);
     let machine = |me: EndpointId| {
-        let mut teams = Rosters::default();
-        teams.refresh([(repo(), written.clone())].into());
+        let mut rosters = Rosters::default();
+        rosters.refresh([(repo(), written.clone())].into());
         let mut home = Home {
             mesh: Some(alice.mesh),
             ..Home::default()
@@ -180,7 +180,7 @@ fn a_pending_announcement_moves_no_election() {
             devices: vec![EndpointAddr::new(added), EndpointAddr::new(old)],
         };
         home.projects.insert(repo(), project);
-        (me, teams, home)
+        (me, rosters, home)
     };
     let (mut on_old, on_added) = (machine(old), machine(added));
     // The old gateway announced the added machine; no desktop wrote it yet.
@@ -441,7 +441,7 @@ async fn teammates_are_heard_while_the_machines_are_followed() {
     let alice = member("alice", me);
     let bob = member("bob", SecretKey::generate().public());
     let team = TeamRecord::new(repo(), vec![alice.clone(), bob.clone()]);
-    link.with(|teams| teams.refresh([(repo(), team)].into()));
+    link.with(|rosters| rosters.refresh([(repo(), team)].into()));
     link.edit_home(|home| {
         home.mesh = Some(alice.mesh);
         let project = Project {
@@ -498,7 +498,7 @@ async fn the_gateway_elects_when_the_home_changes() {
     let gateway = gateway_of(&mesh, me, link.clone(), heard, dir.path());
     let alice = member("alice", me);
     let team = TeamRecord::new(repo(), vec![alice.clone()]);
-    link.with(|teams| teams.refresh([(repo(), team)].into()));
+    link.with(|rosters| rosters.refresh([(repo(), team)].into()));
     tokio::time::pause();
     let mut running = Box::pin(gateway.drive(hearing));
     assert!(futures::poll!(&mut running).is_pending());
@@ -558,7 +558,7 @@ async fn the_gateway_elects_when_a_roster_is_edited() {
     assert!(link.served(|served| served.gateways.is_empty()));
 
     let team = TeamRecord::new(repo(), vec![alice.clone()]);
-    link.with(|teams| teams.refresh([(repo(), team)].into()));
+    link.with(|rosters| rosters.refresh([(repo(), team)].into()));
     link.roster_edited();
     assert!(futures::poll!(&mut running).is_pending());
 

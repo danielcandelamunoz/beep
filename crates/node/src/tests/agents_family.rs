@@ -2195,7 +2195,7 @@ async fn a_teammate_reaches_only_a_team_session_through_its_gateway() {
     let mut record = TeamRecord::new(repo(), Vec::new());
     record.asks = false;
     let folder = rig.dir.path().to_owned();
-    link.with(|teams| teams.refresh([(repo(), record)].into()));
+    link.with(|rosters| rosters.refresh([(repo(), record)].into()));
     link.publish(|served| {
         served.gateways.insert(repo(), elected);
     });

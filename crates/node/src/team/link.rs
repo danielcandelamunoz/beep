@@ -152,9 +152,9 @@ impl TeamLink {
     /// Reads or changes the rosters and the asks together, for what checks one
     /// against the other. Rosters are locked first, always.
     pub(crate) fn both<R>(&self, f: impl FnOnce(&mut Rosters, &mut Asks) -> R) -> R {
-        let mut teams = crate::lock(&self.inner.rosters);
+        let mut rosters = crate::lock(&self.inner.rosters);
 
-        f(&mut teams, &mut crate::lock(&self.inner.asks))
+        f(&mut rosters, &mut crate::lock(&self.inner.asks))
     }
 
     /// `f` of this mesh as the mesh says it. Not inside another watch read.
@@ -398,10 +398,10 @@ impl TeamLink {
                 }
 
                 sleep(RESEND).await;
-                unreached = link.with(|teams| {
+                unreached = link.with(|rosters| {
                     let owed = missed
                         .into_iter()
-                        .filter(|member| owes(teams, member, &msg));
+                        .filter(|member| owes(rosters, member, &msg));
                     owed.collect()
                 });
             }
@@ -419,7 +419,7 @@ impl TeamLink {
 
     /// Whether `peer` is on `repo`'s team, which this device serves the board of.
     pub(crate) fn serves(&self, peer: EndpointId, repo: &TeamRepo) -> bool {
-        self.with(|teams| teams.allows(peer, repo))
+        self.with(|rosters| rosters.allows(peer, repo))
             && self.served(|served| served.boards.serves(repo))
     }
 
@@ -435,7 +435,7 @@ impl TeamLink {
         }
 
         let own = self.home(|home| home.mesh);
-        let applied = match self.with(|teams| teams.apply(peer, own, msg)) {
+        let applied = match self.with(|rosters| rosters.apply(peer, own, msg)) {
             Ok(applied) => applied,
             Err(refusal) => return refused(refusal.to_string()),
         };
@@ -450,7 +450,7 @@ impl TeamLink {
                     return refused(reason);
                 }
 
-                match self.with(|teams| teams.add(repo, peer, own, newcomer)) {
+                match self.with(|rosters| rosters.add(repo, peer, own, newcomer)) {
                     Ok(Some(_)) => self.wake(),
                     Ok(None) => {}
                     Err(refusal) => return refused(refusal.to_string()),
@@ -544,12 +544,12 @@ impl TeamLink {
 /// or are the one it removed, and its login is removed here and held by no
 /// member. A readmission ends it, so that it never takes off the member let
 /// back in.
-fn owes(teams: &Rosters, member: &Member, msg: &TeamMsg) -> bool {
+fn owes(rosters: &Rosters, member: &Member, msg: &TeamMsg) -> bool {
     let TeamMsg::Remove { repo, login } = msg else {
         return false;
     };
 
-    teams.get(repo).is_some_and(|record| {
+    rosters.get(repo).is_some_and(|record| {
         let removed = |gone: &Removed| gone.login == *login;
         let on = record.members.iter().any(|on| on.mesh == member.mesh);
         let them = record

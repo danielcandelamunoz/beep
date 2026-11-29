@@ -1,5 +1,5 @@
 //! Where the machine's Syncthing listens and which folders it keeps in step,
-//! as its `config.xml` and its REST API say .
+//! as its `config.xml` and its REST API say.
 
 use crate::fs::paths;
 use anyhow::{Context, Result, bail};

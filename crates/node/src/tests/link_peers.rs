@@ -661,8 +661,8 @@ async fn leaving_the_mesh_forgets_the_teams() {
         admitted_by: None,
         proof: None,
     };
-    peers.inner.team.with(|teams| {
-        teams.refresh([(repo.clone(), TeamRecord::new(repo.clone(), vec![alice]))].into());
+    peers.inner.team.with(|rosters| {
+        rosters.refresh([(repo.clone(), TeamRecord::new(repo.clone(), vec![alice]))].into());
     });
     peers.inner.team.publish(|served| {
         served.boards.set(&repo, Vec::new());
@@ -674,7 +674,7 @@ async fn leaving_the_mesh_forgets_the_teams() {
     peers
         .inner
         .team
-        .with(|teams| assert!(teams.get(&repo).is_none()));
+        .with(|rosters| assert!(rosters.get(&repo).is_none()));
     assert!(
         !peers
             .inner

@@ -45,7 +45,7 @@ enum Keep {
 impl OpenSession {
     /// How deep in a chain of starts the session is; 0 for a root.
     pub(super) fn depth(&self) -> u8 {
-        self.parent.as_ref().map_or(0, |link| link.depth)
+        self.parent.as_ref().map_or(0, |rosters| rosters.depth)
     }
 }
 
@@ -321,7 +321,7 @@ impl Starter {
         let follows = open
             .parent
             .as_ref()
-            .and_then(|link| self.family.parent_live_of(link));
+            .and_then(|rosters| self.family.parent_live_of(rosters));
         let session = self
             .start(
                 &kind,

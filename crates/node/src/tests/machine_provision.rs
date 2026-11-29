@@ -65,13 +65,13 @@ async fn installs_of_different_tools_overlap_and_of_one_tool_take_turns() {
     use futures::FutureExt;
 
     let dir = tempfile::tempdir().unwrap();
-    let installs = Provision::new(dir.path());
-    let gh = installs.installing(Tool::Gh).await;
+    let provision = Provision::new(dir.path());
+    let gh = provision.installing(Tool::Gh).await;
 
-    assert!(installs.installing(Tool::Teacli).now_or_never().is_some());
-    assert!(installs.installing(Need::Node).now_or_never().is_some());
+    assert!(provision.installing(Tool::Teacli).now_or_never().is_some());
+    assert!(provision.installing(Need::Node).now_or_never().is_some());
 
-    let mut second = Box::pin(installs.installing(Tool::Gh));
+    let mut second = Box::pin(provision.installing(Tool::Gh));
     assert!(second.as_mut().now_or_never().is_none());
     drop(gh);
     assert!(second.now_or_never().is_some());

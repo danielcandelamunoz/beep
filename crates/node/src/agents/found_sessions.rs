@@ -904,7 +904,7 @@ impl Starter {
         let follows = info
             .parent
             .as_ref()
-            .and_then(|link| self.family.parent_live_of(link));
+            .and_then(|rosters| self.family.parent_live_of(rosters));
         Begin {
             resume: Some(id.clone()),
             title: info.title,

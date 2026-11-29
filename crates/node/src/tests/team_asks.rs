@@ -472,10 +472,10 @@ async fn a_reply_that_did_not_reach_the_asking_session_can_be_sent_again() {
 #[tokio::test]
 async fn asks_are_refused_when_switched_off_or_too_long() {
     let pair = served().await;
-    pair.gateway.with(|teams| {
-        let mut record = teams.get(&repo()).unwrap().clone();
+    pair.gateway.with(|rosters| {
+        let mut record = rosters.get(&repo()).unwrap().clone();
         record.asks = false;
-        teams.refresh([(repo(), record)].into());
+        rosters.refresh([(repo(), record)].into());
     });
     let to = Target::Person {
         login: login("alice"),
@@ -490,10 +490,10 @@ async fn asks_are_refused_when_switched_off_or_too_long() {
         Err("alice does not take messages from teammates' agents".to_owned())
     );
 
-    pair.gateway.with(|teams| {
-        let mut record = teams.get(&repo()).unwrap().clone();
+    pair.gateway.with(|rosters| {
+        let mut record = rosters.get(&repo()).unwrap().clone();
         record.asks = true;
-        teams.refresh([(repo(), record)].into());
+        rosters.refresh([(repo(), record)].into());
     });
     let long = "x".repeat(MAX_TEXT + 1);
     let refused = pair
@@ -609,11 +609,11 @@ async fn an_ask_for_the_person_is_answered_from_any_session_and_its_card_goes() 
     bob.devices = vec![pair.bob_link.endpoint().addr()];
     let team = TeamRecord::new(repo(), vec![pair.alice.clone(), bob.clone()]);
     pair.gateway
-        .with(|teams| teams.refresh([(repo(), team.clone())].into()));
+        .with(|rosters| rosters.refresh([(repo(), team.clone())].into()));
     let alice = pair.alice.clone();
     pair.bob_link.edit_home(|home| home.mesh = Some(bob.mesh));
     pair.bob_link
-        .with(|teams| teams.refresh([(repo(), team)].into()));
+        .with(|rosters| rosters.refresh([(repo(), team)].into()));
     pair.bob_link.asks(|asks| {
         let sent = Sent {
             repo: repo(),

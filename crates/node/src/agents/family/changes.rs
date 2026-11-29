@@ -26,7 +26,11 @@ const MAX_TEXT: usize = 300;
 /// A child the user sees as a thread of its parent's chat: no reviewer and
 /// no background agent.
 pub(super) fn is_thread(info: &SessionInfo) -> bool {
-    !info.reviewer && info.parent.as_ref().is_some_and(|link| !link.background)
+    !info.reviewer
+        && info
+            .parent
+            .as_ref()
+            .is_some_and(|rosters| !rosters.background)
 }
 
 /// What a session's relatives came to, and how each stood when that was
@@ -93,8 +97,8 @@ impl Family {
         let main = session
             .info()
             .parent
-            .filter(|link| link.machine == me.machine)
-            .and_then(|link| self.sessions.get(&link.session));
+            .filter(|rosters| rosters.machine == me.machine)
+            .and_then(|rosters| self.sessions.get(&rosters.session));
         let mut lines = Vec::new();
         let mut seen = Vec::new();
 

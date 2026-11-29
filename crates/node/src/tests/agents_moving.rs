@@ -288,7 +288,10 @@ fn a_thread_that_moves_with_its_chat_stays_its_chats() {
     let kept = kept_here(&thread, Path::new("/work/.beep/assistant/ab12/pricing"), me)
         .expect("what the source saved stays");
     assert_eq!(kept.info.cwd, "/work/.beep/assistant/ab12/pricing");
-    assert_eq!(kept.info.parent.and_then(|link| link.machine), Some(me));
+    assert_eq!(
+        kept.info.parent.and_then(|rosters| rosters.machine),
+        Some(me)
+    );
 
     // A parent on a third machine stays where it is.
     let remote = Arrival {
@@ -299,7 +302,7 @@ fn a_thread_that_moves_with_its_chat_stays_its_chats() {
         ..thread
     };
     let parent = remote.begin("moved".into(), "brief".into(), me).parent;
-    assert_eq!(parent.and_then(|link| link.machine), Some(elsewhere));
+    assert_eq!(parent.and_then(|rosters| rosters.machine), Some(elsewhere));
 
     // A project's session leaves the one that started it behind.
     let project = Arrival {

@@ -39,19 +39,19 @@ pub(super) struct Team {
 }
 
 /// The teams of this mesh's projects whose record the mesh holds.
-pub(super) fn teams(home: &Home, teams: &Rosters) -> Vec<Team> {
+pub(super) fn teams(home: &Home, rosters: &Rosters) -> Vec<Team> {
     let own = home.mesh;
 
     home.projects
         .iter()
         .filter_map(|(repo, project)| {
-            let mine = teams
+            let mine = rosters
                 .written(repo)?
                 .members
                 .iter()
                 .find(|member| Some(member.mesh) == own)?
                 .clone();
-            let others = teams
+            let others = rosters
                 .get(repo)?
                 .members
                 .iter()
@@ -282,7 +282,7 @@ fn take(link: &TeamLink, team: &Team, entry: &Member) {
         return;
     };
 
-    match link.with(|link| link.apply(from.id, own, &roster)) {
+    match link.with(|rosters| rosters.apply(from.id, own, &roster)) {
         Ok(applied) if applied.changed.is_some() => link.wake(),
         Ok(_) => {}
         Err(refusal) => log::info!(
@@ -353,7 +353,7 @@ fn remove(link: &TeamLink, team: &Team, login: &ForgeLogin) {
     }
 
     if link
-        .with(|link| link.remove_member(&repo, &login))
+        .with(|rosters| rosters.remove_member(&repo, &login))
         .is_some()
     {
         link.wake();

@@ -59,7 +59,7 @@ impl Family {
     pub(crate) fn link_for(&self, parent: &Session, who: &Who) -> Result<ParentLink, String> {
         let info = parent.info();
         let above = info.parent.as_ref();
-        let depth = above.map_or(0, |link| link.depth).saturating_add(1);
+        let depth = above.map_or(0, |rosters| rosters.depth).saturating_add(1);
 
         if depth > MAX_DEPTH {
             return Err(too_deep());

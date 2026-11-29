@@ -108,7 +108,7 @@ pub(super) async fn resume(
     let follows = begin
         .parent
         .as_ref()
-        .and_then(|link| env.family.parent_live_of(link));
+        .and_then(|rosters| env.family.parent_live_of(rosters));
     let session = env
         .starter
         .start(kind, Some(&cwd), Begin { follows, ..begin })
