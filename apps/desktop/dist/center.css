@@ -817,7 +817,8 @@ body:not(.mobile) .pl-row:is(.it, .repo):is(:hover, :focus-within) .age { displa
 .us-seg { display: flex; gap: 2px; padding: 2px; margin-bottom: 12px; border-radius: var(--radius-sm); background: var(--ctl-fill) }
 .us-seg.us-filter { flex-wrap: wrap }
 .us-seg.us-filter + .us-seg.us-filter { margin-top: -6px }
-.us-seg button { flex: 1; border: 0; background: transparent; color: var(--muted); font: 11.5px var(--mono); height: calc(var(--ctl-h) - 4px); border-radius: var(--radius-sm); cursor: default }
+.us-seg button { flex: 1; min-width: 0; padding: 0 8px; border: 0; background: transparent; color: var(--muted); font: 11.5px var(--mono); height: calc(var(--ctl-h) - 4px); border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default }
+.us-seg.us-filter button { flex-basis: auto; max-width: 100% }
 .us-seg button:hover { color: var(--fg) }
 .us-seg button.on { background: var(--ctl-fill-hi); color: var(--fg) }
 .us-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }

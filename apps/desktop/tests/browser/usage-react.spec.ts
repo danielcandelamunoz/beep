@@ -217,3 +217,72 @@ test("the usage popup narrows spend to a harness or a project", async ({ page })
   await expect(project.getByRole("button", { name: "acme/widget" })).toHaveCount(0);
   await expect(pop.getByRole("table", { name: "By project" })).toHaveCount(0);
 });
+
+test("long project filter labels wrap rows and truncate without overflowing into the table", async ({ page }) => {
+  const longA = "acme-labs/acme-labs-platform";
+  const longB = "acme-labs/desktop-client";
+  const overwide = "acme-labs/shared-observability-pipeline-worker-runtime-service";
+  const cells = [
+    { project: longA, agent: "agy", model: "gemini-pro", subscription: true, cost_usd: 0, tokens: 484_500_000 },
+    { project: longB, agent: "claude", model: "claude-sonnet", subscription: true, cost_usd: 0, tokens: 218_800_000 },
+    { project: overwide, agent: "claude", model: "claude-sonnet", subscription: true, cost_usd: 0, tokens: 12_000_000 },
+  ];
+  const daily = cells.map(c => ({ first: "2026-03-06", last: "2026-03-06", project: c.project, agent: null, cost_usd: 0, tokens: c.tokens }));
+  const period = {
+    total: { cost_usd: 0 }, tokens: 715_300_000, projects: [], cells, daily,
+    harnesses: [
+      { agent: "agy", subscription: true, cost_usd: 0, tokens: 484_500_000, models: [{ name: "gemini-pro", tokens: 484_500_000 }] },
+      { agent: "claude", subscription: true, cost_usd: 0, tokens: 230_800_000, models: [{ name: "claude-sonnet", tokens: 230_800_000 }] },
+    ],
+  };
+
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await openDesktop(page, false, { usage_get: { limits: [], today: period, week: period, month: period } });
+    await page.getByRole("button", { name: /^Cost today:/ }).click();
+    const pop = page.getByRole("dialog", { name: "Plan usage and cost" });
+    const project = pop.getByRole("group", { name: "Project" });
+    const table = pop.getByRole("table", { name: "Daily usage" });
+    await expect(project.getByRole("button", { name: overwide })).toHaveAttribute("title", overwide);
+
+    const layout = await pop.evaluate(popEl => {
+      const group = popEl.querySelector<HTMLElement>('[role="group"][aria-label="Project"]');
+      const tableEl = popEl.querySelector<HTMLElement>(".us-table");
+      if (!group || !tableEl) return null;
+      const groupRect = group.getBoundingClientRect();
+      const tableRect = tableEl.getBoundingClientRect();
+      const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")].map(btn => {
+        const rect = btn.getBoundingClientRect();
+        return {
+          text: btn.textContent,
+          scrollHeight: btn.scrollHeight,
+          clientHeight: btn.clientHeight,
+          scrollWidth: btn.scrollWidth,
+          clientWidth: btn.clientWidth,
+          outsideBottom: rect.bottom - groupRect.bottom,
+          outsideRight: rect.right - groupRect.right,
+        };
+      });
+      return {
+        popOverflowX: popEl.scrollWidth > popEl.clientWidth,
+        groupHeight: groupRect.height,
+        buttonHeight: buttons[0]?.clientHeight ?? 0,
+        gapToTable: tableRect.top - groupRect.bottom,
+        buttons,
+      };
+    });
+
+    expect(layout).not.toBeNull();
+    expect(layout?.popOverflowX).toBe(false);
+    expect(layout?.groupHeight).toBeGreaterThan((layout?.buttonHeight ?? 0) * 2);
+    expect(layout?.gapToTable).toBeGreaterThanOrEqual(8);
+    for (const btn of layout?.buttons ?? []) {
+      expect(btn.scrollHeight).toBeLessThanOrEqual(btn.clientHeight);
+      expect(btn.outsideBottom).toBeLessThanOrEqual(0.5);
+      expect(btn.outsideRight).toBeLessThanOrEqual(0.5);
+    }
+    const widest = layout?.buttons.find(btn => btn.text === overwide);
+    expect(widest?.scrollWidth).toBeGreaterThan(widest?.clientWidth ?? 0);
+    await expect(table).toBeVisible();
+  }
+});

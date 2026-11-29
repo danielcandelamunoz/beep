@@ -67,7 +67,7 @@ function Choices({ label, all, options, value, pick }: { label: string; all: str
   if (options.length < 2) return null;
   return <div className="us-seg us-filter" role="group" aria-label={label}>
     <Button look="plain" className={value === null ? "on" : ""} aria-pressed={value === null} onClick={() => pick(null)}>{all}</Button>
-    {options.map(o => <Button look="plain" key={o.id} className={o.id === value ? "on" : ""} aria-pressed={o.id === value} onClick={() => pick(o.id)}>{o.label}</Button>)}
+    {options.map(o => <Button look="plain" key={o.id} title={o.label} className={o.id === value ? "on" : ""} aria-pressed={o.id === value} onClick={() => pick(o.id)}>{o.label}</Button>)}
   </div>;
 }
 
