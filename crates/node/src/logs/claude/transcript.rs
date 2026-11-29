@@ -11,7 +11,7 @@ use crate::{
     fs::fsat::{self, FileId},
     logs::{
         found::unix_millis,
-        picture::{Picture, block_picture},
+        picture::{Picture, block_picture, image_line},
         window::{Excerpt, content_text, finish_tool_call, window},
     },
     tags::{self, Part},
@@ -284,7 +284,7 @@ impl Digest {
                 if let Some(pictures) = &mut self.pictures {
                     for picture in blocks.iter().filter_map(block_picture) {
                         lines.push('\n');
-                        lines.push_str(&picture.line());
+                        lines.push_str(&image_line(&picture.data));
                         pictures.push(picture);
                     }
                 }
@@ -552,7 +552,7 @@ impl Digest {
 
         for picture in blocks.iter().filter_map(block_picture) {
             entry.text.push('\n');
-            entry.text.push_str(&picture.line());
+            entry.text.push_str(&image_line(&picture.data));
             pictures.push(picture);
         }
     }

@@ -13,7 +13,7 @@ use crate::agents::{
     compaction::{CLAUDE_CONTINUATION, COMPACTED_ENTRY, MAX_SUMMARY, summary_note},
     image_files,
 };
-use crate::logs::picture::Picture;
+use crate::logs::picture::{Picture, image_line};
 use agent_client_protocol::{
     schema::MaybeUndefined,
     v1::schema::{
@@ -293,7 +293,7 @@ impl Live {
 
     /// An image the agent replays with a prompt, on its own line.
     fn user_image(&mut self, picture: Picture) {
-        let line = picture.line();
+        let line = image_line(&picture.data);
         self.keep(picture);
         let joined = match self.transcript.back() {
             Some(last)
@@ -310,7 +310,7 @@ impl Live {
 
     /// An image the agent shows in its message, on its own line.
     fn agent_image(&mut self, picture: Picture) {
-        let line = picture.line();
+        let line = image_line(&picture.data);
         self.keep(picture);
         // Whole, and not in the last message the caller is told.
         if self.in_message
@@ -336,7 +336,7 @@ impl Live {
                 return;
             }
 
-            let line = picture.line();
+            let line = image_line(&picture.data);
 
             if picture.data.len() > image_files::MAX_FILE || self.turn_images.contains(&line) {
                 continue;
@@ -513,7 +513,7 @@ impl Live {
         let mut lines = String::new();
 
         for picture in pictures {
-            let line = picture.line();
+            let line = image_line(&picture.data);
             self.keep(picture);
             let shown = self.turn_images.contains(&line)
                 || entry

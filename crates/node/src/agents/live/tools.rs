@@ -9,7 +9,7 @@ use super::{
 use crate::agents::{acp::wire_name, tool_diff::diff_text};
 use crate::calls::Tool as BeepTool;
 use crate::logs::found::{agy::SPAWN_TOOL, folder_place::call_folder};
-use crate::logs::picture::{Picture, picture_of};
+use crate::logs::picture::{Picture, image_line, picture_of};
 use crate::logs::subagent::{Activity, Conversation, Run, Subagent};
 use crate::logs::tool_details;
 use agent_client_protocol::v1::schema::{
@@ -464,7 +464,11 @@ impl Live {
     fn tool_output(&mut self, tool: &mut ToolCall, content: &[ToolCallContent]) -> Vec<Picture> {
         let shown = output(content, Path::new(&self.info.cwd));
         tool.output = shown.text;
-        tool.pictures = shown.pictures.iter().map(Picture::line).collect();
+        tool.pictures = shown
+            .pictures
+            .iter()
+            .map(|picture| image_line(&picture.data))
+            .collect();
 
         for picture in &shown.pictures {
             self.keep(picture.clone());

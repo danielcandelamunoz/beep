@@ -8,19 +8,7 @@ use std::ops::ControlFlow;
 /// The longest session file line read when looking for a picture.
 pub(crate) const MAX_LINE: usize = 64 * 1024 * 1024;
 
-/// An image's bytes and type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Picture {
-    pub(crate) mime: String,
-    pub(crate) data: Vec<u8>,
-}
-
-impl Picture {
-    /// The transcript line that shows it.
-    pub(crate) fn line(&self) -> String {
-        image_line(&self.data)
-    }
-}
+pub(crate) use beep_mesh::machine::thumb::Picture;
 
 /// How a transcript shows an image: by its bytes' key, which the apps ask
 /// the node for.

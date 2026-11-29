@@ -1,7 +1,7 @@
 //! Reading what the agent sends: pictures, cut text and thoughts.
 
 use super::limits::MAX_LINE;
-use crate::logs::picture::{Picture, data_url, picture_of};
+use crate::logs::picture::{Picture, data_url, image_line, picture_of};
 pub(crate) use crate::text::cut;
 pub(super) use crate::text::push_cut;
 use agent_client_protocol::v1::schema::{ImageContent, ToolCallId};
@@ -46,7 +46,7 @@ pub(super) fn replayed(text: &str, found: &mut Vec<Picture>) -> String {
                 if !out.ends_with('\n') {
                     out.push('\n');
                 }
-                out.push_str(&picture.line());
+                out.push_str(&image_line(&picture.data));
                 found.push(picture);
                 if !rest[end..].starts_with('\n') {
                     out.push('\n');
