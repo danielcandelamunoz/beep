@@ -119,11 +119,14 @@ pub(crate) async fn run_for(
         Reply::Started { id } => id,
         other => return other,
     };
-    let done = tasks.entry(id).map(|entry| entry.done.clone());
-    if let Some(mut done) = done
-        && timeout(limit, watched::wait_for(&mut done, |done| *done))
-            .await
-            .is_err()
+    let state = tasks.entry(id).map(|entry| entry.state.clone());
+    if let Some(mut state) = state
+        && timeout(
+            limit,
+            watched::wait_for(&mut state, |state| !state.is_running()),
+        )
+        .await
+        .is_err()
     {
         return tasks.stop(id).await;
     }
@@ -197,8 +200,8 @@ struct Entry {
     shared: Arc<Mutex<Shared>>,
     /// Asks the task to stop.
     stop: CancellationToken,
-    /// Turns true once the task ended.
-    done: watch::Receiver<bool>,
+    /// What the task is doing, set once it ended after its lines are kept.
+    state: watch::Receiver<TaskState>,
     /// The task's process group, for `kill_all` at exit.
     group: Option<Group>,
     /// Dropping the entry ends its task, and the group with it.
@@ -206,7 +209,6 @@ struct Entry {
 }
 
 struct Shared {
-    state: TaskState,
     lines: VecDeque<String>,
     earlier: bool,
 }
@@ -215,11 +217,13 @@ impl Tasks {
     async fn answer(&self, request: Request) -> Reply {
         match request {
             Request::Start { command, cwd } => self.start_limited(command, cwd, None).await,
-            Request::List {} => Reply::Tasks {
-                tasks: watched::read_sent(&self.list, |list| {
-                    list.iter().map(|entry| entry.task()).collect()
-                }),
-            },
+            Request::List {} => {
+                // Out of the list's read: each task reads its own state.
+                let entries = watched::read_sent(&self.list, Clone::clone);
+                Reply::Tasks {
+                    tasks: entries.iter().map(|entry| entry.task()).collect(),
+                }
+            }
             Request::Status { id } => self.status(id),
             Request::Stop { id } => self.stop(id).await,
             other => Reply::Error {
@@ -286,19 +290,18 @@ impl Tasks {
 
         let id = TaskId(self.last.fetch_add(1, Ordering::SeqCst).wrapping_add(1));
         let shared = Arc::new(Mutex::new(Shared {
-            state: TaskState::Running,
             lines: VecDeque::new(),
             earlier: false,
         }));
         let stop = CancellationToken::new();
-        let (done_tx, done_rx) = watch::channel(false);
+        let (state_tx, state_rx) = watch::channel(TaskState::Running);
         let group = leader.group();
         let task = tokio::spawn(follow(
             leader,
             stdout,
             shared.clone(),
             stop.clone(),
-            done_tx,
+            state_tx,
             limit.map(|limit| Instant::now() + limit),
         ));
         let entry = Arc::new(Entry {
@@ -306,7 +309,7 @@ impl Tasks {
             command,
             shared,
             stop,
-            done: done_rx,
+            state: state_rx,
             group,
             _task: AbortOnDropHandle::new(task),
         });
@@ -346,7 +349,7 @@ impl Tasks {
             // Room comes from the oldest finished task.
             let Some(oldest) = list
                 .iter()
-                .position(|entry| watched::read(&entry.done, |done| *done))
+                .position(|entry| !watched::read(&entry.state, |state| state.is_running()))
             else {
                 return false;
             };
@@ -388,7 +391,7 @@ impl Tasks {
             // A finished task's leader is reaped, so its group id may be
             // someone else's now.
             if let Some(group) = entry.group.as_ref()
-                && !watched::read(&entry.done, |done| *done)
+                && watched::read(&entry.state, |state| state.is_running())
             {
                 group.kill();
             }
@@ -401,11 +404,11 @@ impl Tasks {
         };
         // A task that already ended is not listening.
         entry.stop.cancel();
-        let mut done = entry.done.clone();
+        let mut state = entry.state.clone();
 
         if timeout(
             STOP_GRACE + STOP_WAIT,
-            watched::wait_for(&mut done, |done| *done),
+            watched::wait_for(&mut state, |state| !state.is_running()),
         )
         .await
         .is_err()
@@ -422,17 +425,19 @@ impl Entry {
         Task {
             id: self.id,
             command: self.command.clone(),
-            state: lock(&self.shared).state,
+            state: watched::read(&self.state, |state| *state),
         }
     }
 
     fn status(&self) -> Reply {
+        // Before the lines: the final state is set after the last of them.
+        let state = watched::read(&self.state, |state| *state);
         let shared = lock(&self.shared);
         Reply::Status {
             task: Task {
                 id: self.id,
                 command: self.command.clone(),
-                state: shared.state,
+                state,
             },
             lines: shared.lines.iter().cloned().collect(),
             earlier: shared.earlier,
@@ -474,7 +479,7 @@ async fn follow(
     stdout: ChildStdout,
     shared: Arc<Mutex<Shared>>,
     stop: CancellationToken,
-    done: watch::Sender<bool>,
+    state_tx: watch::Sender<TaskState>,
     deadline: Option<Instant>,
 ) {
     let deadline = async {
@@ -540,8 +545,7 @@ async fn follow(
             },
         }
     };
-    lock(&shared).state = state;
-    done.send_replace(true);
+    state_tx.send_replace(state);
     crate::events::system().changed(beep_proto::node::events::Topic::new("processes"));
 }
 

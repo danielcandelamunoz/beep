@@ -20,10 +20,10 @@ impl Drop for KillOnDrop {
 }
 
 async fn wait_done(tasks: &Tasks, id: TaskId) -> Reply {
-    let mut done = tasks.entry(id).expect("the task is kept").done.clone();
+    let mut state = tasks.entry(id).expect("the task is kept").state.clone();
     timeout(
         Duration::from_secs(20),
-        watched::wait_for(&mut done, |done| *done),
+        watched::wait_for(&mut state, |state| !state.is_running()),
     )
     .await
     .expect("the task ends")
