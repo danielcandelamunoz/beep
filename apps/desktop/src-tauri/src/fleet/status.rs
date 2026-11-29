@@ -330,14 +330,13 @@ impl Status {
         self.shared.connect_all();
         settle_later(self.shared.clone());
         let (stop, stopped) = oneshot::channel();
-        let follower = Follower {
-            me: self.shared.machines.me(),
-            session: self.session.clone(),
-            shared: self.shared.clone(),
+        let task = tokio::spawn(follow_mesh(
+            self.shared.clone(),
+            self.session.clone(),
+            self.seen_file.clone(),
             mesh,
-            seen_file: self.seen_file.clone(),
-        };
-        let task = tokio::spawn(follower.run(stopped));
+            stopped,
+        ));
         *self.watching.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(Watching { stop, task });
     }
@@ -605,97 +604,93 @@ fn agent_host(
     })
 }
 
-/// What keeps the follows of one mesh going.
-struct Follower {
-    me: EndpointId,
-    session: Option<SessionFn>,
+/// Keeps one follow per online member of `mesh` until `stopped`, and lets
+/// go of the mesh once every follow has ended.
+async fn follow_mesh(
     shared: Arc<Shared>,
-    mesh: Mesh,
+    session: Option<SessionFn>,
     seen_file: PathBuf,
-}
+    mesh: Mesh,
+    mut stopped: oneshot::Receiver<()>,
+) {
+    let me = shared.machines.me();
+    let mut updates = mesh.updates();
+    let mut follows = JoinSet::new();
+    let mut running: BTreeMap<EndpointId, AbortHandle> = BTreeMap::new();
+    // When each follow that ended last did, so it is not started again
+    // on every change of the mesh.
+    let mut ended: BTreeMap<EndpointId, Instant> = BTreeMap::new();
+    let mut remembered = BTreeMap::new();
 
-impl Follower {
-    /// Keeps one follow per online member until `stopped`, and lets go of
-    /// the mesh once every follow has ended.
-    async fn run(self, mut stopped: oneshot::Receiver<()>) {
-        let mut updates = self.mesh.updates();
-        let mut follows = JoinSet::new();
-        let mut running: BTreeMap<EndpointId, AbortHandle> = BTreeMap::new();
-        // When each follow that ended last did, so it is not started again
-        // on every change of the mesh.
-        let mut ended: BTreeMap<EndpointId, Instant> = BTreeMap::new();
-        let mut remembered = BTreeMap::new();
-
-        loop {
-            watched::read_and_update(&mut updates, |_| ());
-            if self.shared.refresh(&self.mesh) {
-                settle_later(self.shared.clone());
-            }
-
-            // A machine coming or going is a mesh update: the times are written then. One that
-            // stays on is written at its next change or when the mesh closes.
-            let (kept, stands) = self.shared.seen_state();
-            if stands != remembered {
-                write_seen(self.seen_file.clone(), &kept);
-                remembered = stands;
-            }
-
-            while follows.try_join_next().is_some() {}
-            running.retain(|id, follow| {
-                let finished = follow.is_finished();
-                if finished {
-                    ended.insert(*id, Instant::now());
-                }
-                !finished
-            });
-            ended.retain(|id, _| self.shared.peers().contains_key(id));
-            // The soonest a follow that ended to an online machine is tried again.
-            let mut retry: Option<Instant> = None;
-
-            for status in self.mesh.code_hosts().into_iter().filter(|s| s.online) {
-                let id = status.device.id;
-
-                if running.contains_key(&id) {
-                    continue;
-                }
-
-                if let Some(at) = ended.get(&id).copied()
-                    && !retry_due(at)
-                {
-                    let next = at + RETRY;
-                    retry = Some(retry.map_or(next, |soonest| soonest.min(next)));
-                    continue;
-                }
-
-                let client = match (&self.session, id == self.me) {
-                    (Some(session), true) => PeerClient::local(session.clone()),
-                    // A phone never follows itself.
-                    (None, true) => continue,
-                    (_, false) => PeerClient::over(self.mesh.clone(), id),
-                };
-                let follow = follows.spawn(follow(client, id, self.shared.clone()));
-                running.insert(id, follow);
-            }
-
-            select! {
-                changed = updates.changed() => {
-                    if changed.is_err() {
-                        break;
-                    }
-                }
-                // A follow ended: it is tried again after `RETRY`.
-                Some(_) = follows.join_next() => {}
-                // Only while a follow waits to start again; an offline
-                // machine coming back is a mesh update.
-                () = sleep_until(retry.map_or_else(TokioInstant::now, TokioInstant::from_std)), if retry.is_some() => {}
-                // Sent, or the status is gone.
-                _ = &mut stopped => break,
-            }
+    loop {
+        watched::read_and_update(&mut updates, |_| ());
+        if shared.refresh(&mesh) {
+            settle_later(shared.clone());
         }
 
-        write_seen(self.seen_file.clone(), &self.shared.seen_times());
-        follows.shutdown().await;
+        // A machine coming or going is a mesh update: the times are written then. One that
+        // stays on is written at its next change or when the mesh closes.
+        let (kept, stands) = shared.seen_state();
+        if stands != remembered {
+            write_seen(seen_file.clone(), &kept);
+            remembered = stands;
+        }
+
+        while follows.try_join_next().is_some() {}
+        running.retain(|id, follow| {
+            let finished = follow.is_finished();
+            if finished {
+                ended.insert(*id, Instant::now());
+            }
+            !finished
+        });
+        ended.retain(|id, _| shared.peers().contains_key(id));
+        // The soonest a follow that ended to an online machine is tried again.
+        let mut retry: Option<Instant> = None;
+
+        for status in mesh.code_hosts().into_iter().filter(|s| s.online) {
+            let id = status.device.id;
+
+            if running.contains_key(&id) {
+                continue;
+            }
+
+            if let Some(at) = ended.get(&id).copied()
+                && !retry_due(at)
+            {
+                let next = at + RETRY;
+                retry = Some(retry.map_or(next, |soonest| soonest.min(next)));
+                continue;
+            }
+
+            let client = match (&session, id == me) {
+                (Some(session), true) => PeerClient::local(session.clone()),
+                // A phone never follows itself.
+                (None, true) => continue,
+                (_, false) => PeerClient::over(mesh.clone(), id),
+            };
+            let follow = follows.spawn(follow(client, id, shared.clone()));
+            running.insert(id, follow);
+        }
+
+        select! {
+            changed = updates.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+            }
+            // A follow ended: it is tried again after `RETRY`.
+            Some(_) = follows.join_next() => {}
+            // Only while a follow waits to start again; an offline
+            // machine coming back is a mesh update.
+            () = sleep_until(retry.map_or_else(TokioInstant::now, TokioInstant::from_std)), if retry.is_some() => {}
+            // Sent, or the status is gone.
+            _ = &mut stopped => break,
+        }
     }
+
+    write_seen(seen_file.clone(), &shared.seen_times());
+    follows.shutdown().await;
 }
 
 /// Counts the machines as changed once `CONNECT_WAIT` passed, so a reader

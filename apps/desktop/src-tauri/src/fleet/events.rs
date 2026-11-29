@@ -32,8 +32,8 @@ mod commands;
 mod subscriptions;
 #[cfg(test)]
 use commands::Registered;
-use commands::{Call, CommandWorker, Commands};
-use subscriptions::{SubscriptionWorker, TOOL_UPDATES};
+use commands::{Call, Commands, command_stream};
+use subscriptions::{TOOL_UPDATES, subscription_stream};
 
 #[derive(Default)]
 pub(crate) struct Events {
@@ -424,29 +424,19 @@ async fn run(
 
             command_workers.entry(machine).or_insert_with(|| {
                 app.state::<WindowOutbox>().clear_node(machine);
-                workers.spawn(
-                    CommandWorker {
-                        fleet: fleet.clone(),
-                        machine,
-                        commands: commands.clone(),
-                    }
-                    .run(),
-                )
+                workers.spawn(command_stream(fleet.clone(), machine, commands.clone()))
             });
 
             for topic in topics {
                 subscriptions
                     .entry((machine, topic.clone()))
                     .or_insert_with(|| {
-                        workers.spawn(
-                            SubscriptionWorker {
-                                app: app.clone(),
-                                fleet: fleet.clone(),
-                                machine,
-                                topic,
-                            }
-                            .run(),
-                        )
+                        workers.spawn(subscription_stream(
+                            app.clone(),
+                            fleet.clone(),
+                            machine,
+                            topic,
+                        ))
                     });
             }
         }

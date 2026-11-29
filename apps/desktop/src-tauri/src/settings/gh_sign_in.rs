@@ -30,12 +30,7 @@ const REASON_CHARS: usize = 200;
 
 /// The sign-in under way, if any: one at a time.
 #[derive(Default)]
-pub struct GhSignIn(Mutex<Slot>);
-
-#[derive(Default)]
-struct Slot {
-    running: Option<Running>,
-}
+pub struct GhSignIn(Mutex<Option<Running>>);
 
 /// Stops one sign-in, and tells when it has stopped.
 struct Running {
@@ -56,7 +51,7 @@ impl GhSignIn {
     fn start(&self) -> Result<Started> {
         let mut slot = lock(&self.0);
 
-        if let Some(running) = &slot.running {
+        if let Some(running) = &*slot {
             return Err(refused(if running.cancel.is_some() {
                 "A GitHub sign-in is already under way"
             } else {
@@ -66,7 +61,7 @@ impl GhSignIn {
 
         let (cancel, cancelled) = oneshot::channel();
         let (ended_tx, ended) = oneshot::channel();
-        slot.running = Some(Running {
+        *slot = Some(Running {
             cancel: Some(cancel),
             ended: Some(ended),
         });
@@ -78,7 +73,7 @@ impl GhSignIn {
 
     /// Clears the slot once gh is gone.
     fn finish(&self) {
-        lock(&self.0).running = None;
+        *lock(&self.0) = None;
     }
 
     /// Tells the sign-in under way to stop, which kills gh. The slot stays
@@ -101,7 +96,7 @@ impl GhSignIn {
 
     fn stop(&self, take_ended: bool) -> Option<oneshot::Receiver<()>> {
         let mut slot = lock(&self.0);
-        let running = slot.running.as_mut()?;
+        let running = slot.as_mut()?;
         // An error means the sign-in had just ended on its own.
         if let Some(cancel) = running.cancel.take()
             && cancel.send(()).is_err()

@@ -21,7 +21,7 @@ apps/desktop/src-tauri/src/fleet/session_lists.rs | follow | sleep#1 | pace | wa
 apps/desktop/src-tauri/src/fleet/session_mirror.rs | expire_scans | sleep#1 | deadline | rescans a machine when a waiting row's shown time runs out
 apps/desktop/src-tauri/src/fleet/session_mirror.rs | keep | sleep#1 | pace | saves session rows at most once per KEEP_EVERY
 apps/desktop/src-tauri/src/fleet/session_mirror.rs | list | sleep#1 | retry | asks again for a session list that did not answer, with growing pause
-apps/desktop/src-tauri/src/fleet/status.rs | run | sleep_until#1 | retry | waits RETRY before following the machine status again
+apps/desktop/src-tauri/src/fleet/status.rs | follow_mesh | sleep_until#1 | retry | waits RETRY before following the machine status again
 apps/desktop/src-tauri/src/fleet/status.rs | settle_later | sleep#1 | deadline | after CONNECT_WAIT, counts unreached machines as offline
 apps/desktop/src-tauri/src/lib.rs | setup | sleep#1 | pace | sweeps the open-file and chat-file caches every SWEEP_EVERY
 apps/desktop/src-tauri/src/lib.rs | setup | sleep#2 | ui | builds the hidden bar window after Home has drawn
