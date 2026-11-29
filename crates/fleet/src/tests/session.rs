@@ -139,3 +139,20 @@ fn an_expired_read_is_stale_and_the_others_are_not() {
     assert_eq!(cache.get(&1, hour), Some((10, true)));
     assert_eq!(cache.get(&2, hour), Some((20, false)));
 }
+
+#[test]
+fn a_run_is_the_same_unless_its_state_or_times_differ() {
+    let held = detail(RunState::Passed {}).run;
+    let mut listed = held.clone();
+    listed.pull_requests = vec![7];
+    listed.title = "other".into();
+    assert!(
+        same_run(&listed, &held),
+        "what the two endpoints word differently is no change"
+    );
+    listed.state = RunState::Failed {};
+    assert!(!same_run(&listed, &held));
+    listed.state = RunState::Passed {};
+    listed.started_at = Some(SystemTime::now());
+    assert!(!same_run(&listed, &held), "a re-run starts again");
+}

@@ -14,6 +14,7 @@ use crate::{usage::freshest, usage_cache::PlanFollow};
 use beep_proto::watched;
 use beep_proto::{
     HostedRuns, LabeledProjectLists, PlanLimits, ProjectRunDetail, SpendPeriod, SpendReport,
+    WorkflowRun,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -227,6 +228,12 @@ fn keep_lists(
             read: ProjectRead::Lists(read),
         });
     }
+}
+
+/// Whether two reads of a run say it is the same run in the same state: the list and the
+/// detail may differ in progress and pull requests, which do not mean the run changed.
+fn same_run(a: &WorkflowRun, b: &WorkflowRun) -> bool {
+    a.state == b.state && a.started_at == b.started_at && a.finished_at == b.finished_at
 }
 
 /// What a session is set up with; the default is what the app uses.
@@ -545,7 +552,7 @@ impl Session {
                 && read.runs.iter().any(|listed| {
                     listed.run.id == *id
                         && host.as_ref().is_none_or(|h| h == &listed.host)
-                        && listed.run != held.run
+                        && !same_run(&listed.run, &held.run)
                 })
         });
         self.runs.put(project, read.clone());

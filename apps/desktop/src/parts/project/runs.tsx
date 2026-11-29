@@ -318,7 +318,7 @@ export function makeRuns(deps: RunDeps) {
     s.loading = true;
     tried.set(id, Date.now());
     const before = pushes.get(id);
-    const was = JSON.stringify([s.data, s.error]), hostsWere = JSON.stringify(s.data?.hosts ?? []);
+    const was = JSON.stringify([unsynced(s.data), s.error]), hostsWere = JSON.stringify(unsynced(s.data)?.hosts ?? []);
 
     try {
       const data = await invoke<RunsRow>("center_project_runs", { projectId: id, refresh });
