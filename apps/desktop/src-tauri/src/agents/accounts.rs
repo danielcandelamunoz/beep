@@ -28,7 +28,7 @@ use std::{
     path::Path,
     process::Stdio,
     str::FromStr,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tauri::{AppHandle, Manager, State};
@@ -270,45 +270,33 @@ pub async fn codex_login_cancel(fleet: Machines<'_>, machine_id: String, task: u
     direct::codex_login_cancel(&fleet, fleet.machine(&machine_id)?, task).await
 }
 
-/// The Claude Code sign-in under way, if any: one at a time.
+/// The Claude Code sign-in under way, if any: one at a time. The sender stays
+/// until the next sign-in; the sign-in is under way while its task holds the
+/// receiver.
 #[derive(Default)]
-pub struct ClaudeSignIn(Arc<Mutex<Option<watch::Sender<bool>>>>);
-
-/// Owns the slot until the process task finishes. Only this attempt can free it.
-struct SignInAttempt {
-    sign_in: ClaudeSignIn,
-    cancelled: watch::Receiver<bool>,
-}
-
-impl Drop for SignInAttempt {
-    fn drop(&mut self) {
-        *self.sign_in.lock() = None;
-    }
-}
+pub struct ClaudeSignIn(Mutex<Option<watch::Sender<bool>>>);
 
 impl ClaudeSignIn {
-    fn lock(&self) -> MutexGuard<'_, Option<watch::Sender<bool>>> {
-        lock(&self.0)
-    }
+    /// Takes the slot; the receiver goes to the process task, which frees the
+    /// slot by dropping it.
+    fn start(&self) -> Result<watch::Receiver<bool>> {
+        let mut slot = lock(&self.0);
 
-    fn start(&self) -> Result<SignInAttempt> {
-        let mut slot = self.lock();
-
-        if slot.is_some() {
+        if slot
+            .as_ref()
+            .is_some_and(|cancel| cancel.receiver_count() > 0)
+        {
             return Err(refused("A Claude Code sign-in is already under way"));
         }
 
         let (cancel, cancelled) = watch::channel(false);
         *slot = Some(cancel);
-        Ok(SignInAttempt {
-            sign_in: Self(self.0.clone()),
-            cancelled,
-        })
+        Ok(cancelled)
     }
 
     /// Asks the sign-in to stop and gives callers a way to await teardown.
     fn stop(&self) -> Option<watch::Sender<bool>> {
-        let cancel = self.lock().as_ref()?.clone();
+        let cancel = lock(&self.0).as_ref()?.clone();
         let _ = cancel.send(true);
         Some(cancel)
     }
@@ -342,11 +330,11 @@ pub async fn claude_sign_in(
     let claude = find_tool("claude").ok_or_else(|| {
         refused("Claude Code is not installed on this computer. Install it in Coding agents, or paste a token.")
     })?;
-    let attempt = sign_in.start()?;
+    let cancelled = sign_in.start()?;
     let token = tauri::async_runtime::spawn(async move {
         // A command cancelled by its window must leave the child with an owner.
-        let mut attempt = attempt;
-        setup_token(&claude, &mut attempt.cancelled).await
+        let mut cancelled = cancelled;
+        setup_token(&claude, &mut cancelled).await
     })
     .await
     .map_err(anyhow::Error::from)??;
