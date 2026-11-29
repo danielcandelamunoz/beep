@@ -423,6 +423,41 @@ async fn fetches_for_a_peer_that_is_off_share_one_dial_and_other_peers_go_on() {
     assert!(dials.failed().contains_key(&off.id));
 }
 
+#[tokio::test]
+async fn a_peer_whose_dial_failed_stays_last_during_the_retry() {
+    let dials = Dials::default();
+    let off = EndpointAddr::new(SecretKey::from_bytes(&[1; 32]).public());
+    let on = EndpointAddr::new(SecretKey::from_bytes(&[2; 32]).public());
+
+    assert!(
+        dials
+            .to(&off, || async { anyhow::bail!("refused") })
+            .await
+            .is_err()
+    );
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+
+    // The retry hangs; the earlier failure still orders the peer.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let held = release.clone();
+    let retry = {
+        let (off, dials) = (off.clone(), &dials);
+        tokio::time::timeout(
+            Duration::from_millis(10),
+            dials.to(&off, || async move {
+                held.notified().await;
+                anyhow::bail!("refused")
+            }),
+        )
+        .await
+    };
+    assert!(retry.is_err(), "the retry is still dialling");
+    let ids = |ask: Vec<EndpointAddr>| ask.iter().map(|peer| peer.id).collect::<Vec<_>>();
+    let ask = peers_to_ask(&[off.clone(), on.clone()], &dials.failed(), Instant::now());
+    assert_eq!(ids(ask), [on.id, off.id]);
+}
+
 /// What the store's collector keeps, apart from named tags.
 async fn temp_roots(project: &Project) -> Vec<Hash> {
     let tags = project.task.parts.store.tags();

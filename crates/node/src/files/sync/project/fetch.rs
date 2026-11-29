@@ -270,7 +270,11 @@ impl Fetcher {
 /// it together, or when the last dial failed.
 enum Dial {
     Open(Connection),
-    Dialing(SharedFuture<BoxFuture<'static, Result<Connection, Arc<anyhow::Error>>>>),
+    Dialing {
+        dial: SharedFuture<BoxFuture<'static, Result<Connection, Arc<anyhow::Error>>>>,
+        /// When the dial before this one failed, which still counts.
+        failed: Option<Instant>,
+    },
     Failed(Instant),
 }
 
@@ -286,8 +290,11 @@ impl Dials {
         lock(&self.0)
             .iter()
             .filter_map(|(peer, dial)| match dial {
-                Dial::Failed(at) => Some((*peer, *at)),
-                Dial::Open(_) | Dial::Dialing(_) => None,
+                Dial::Failed(at)
+                | Dial::Dialing {
+                    failed: Some(at), ..
+                } => Some((*peer, *at)),
+                Dial::Open(_) | Dial::Dialing { failed: None, .. } => None,
             })
             .collect()
     }
@@ -309,16 +316,26 @@ impl Dials {
                 Some(Dial::Open(connection)) if connection.close_reason().is_none() => {
                     return Ok(connection.clone());
                 }
-                Some(Dial::Dialing(dialing)) => dialing.clone(),
+                Some(Dial::Dialing { dial, .. }) => dial.clone(),
                 other => {
-                    if let Some(Dial::Failed(at)) = other
-                        && Instant::now().saturating_duration_since(*at) < RETRY
+                    let failed = match other {
+                        Some(Dial::Failed(at)) => Some(*at),
+                        _ => None,
+                    };
+
+                    if failed.is_some_and(|at| Instant::now().saturating_duration_since(at) < RETRY)
                     {
                         bail!("{} did not answer a moment ago", peer.id);
                     }
 
                     let dialing = dial().map_err(Arc::new).boxed().shared();
-                    peers.insert(peer.id, Dial::Dialing(dialing.clone()));
+                    peers.insert(
+                        peer.id,
+                        Dial::Dialing {
+                            dial: dialing.clone(),
+                            failed,
+                        },
+                    );
                     dialing
                 }
             }
@@ -326,7 +343,7 @@ impl Dials {
         let dialled = dialing.await;
         let mut peers = lock(&self.0);
         // The first fetch back settles the dial for all of them.
-        let settles = matches!(peers.get(&peer.id), Some(Dial::Dialing(_)));
+        let settles = matches!(peers.get(&peer.id), Some(Dial::Dialing { .. }));
 
         match dialled {
             Ok(connection) => {
@@ -349,9 +366,16 @@ impl Dials {
     /// Forgets the connection to `peer`, but not that its dial failed.
     pub(super) fn forget(&self, peer: &EndpointId) {
         let mut peers = lock(&self.0);
+        let failed = match peers.get(peer) {
+            Some(Dial::Failed(_)) => return,
+            Some(Dial::Dialing { failed, .. }) => *failed,
+            Some(Dial::Open(_)) | None => None,
+        };
 
-        if !matches!(peers.get(peer), Some(Dial::Failed(_))) {
-            peers.remove(peer);
+        peers.remove(peer);
+
+        if let Some(at) = failed {
+            peers.insert(*peer, Dial::Failed(at));
         }
     }
 
