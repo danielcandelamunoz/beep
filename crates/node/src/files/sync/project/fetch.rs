@@ -118,6 +118,19 @@ impl Fetcher {
         lock(&self.coming).get(hash).copied().unwrap_or(0)
     }
 
+    /// Starts counting the bytes of a wanted `hash`.
+    pub(super) fn start_progress(&self, hash: Hash) {
+        lock(&self.coming).insert(hash, 0);
+    }
+
+    /// Records `bytes` for a hash still wanted. A fetch that outlives
+    /// `keep_only` must not bring its entry back.
+    pub(super) fn note_progress(&self, hash: Hash, bytes: u64) {
+        if let Some(seen) = lock(&self.coming).get_mut(&hash) {
+            *seen = bytes;
+        }
+    }
+
     /// Forgets what came of the blobs the list no longer wants.
     pub(super) fn keep_only(&self, wanted: &HashSet<Hash>) {
         lock(&self.unfinished).retain(|hash, _| wanted.contains(hash));
@@ -158,6 +171,7 @@ impl Fetcher {
         if !lock(&self.unfinished).contains_key(&content.hash) {
             let tag = self.parts.store.tags().temp_tag(content).await?;
             lock(&self.unfinished).insert(content.hash, tag);
+            self.start_progress(content.hash);
         }
 
         let peers = {
@@ -187,7 +201,7 @@ impl Fetcher {
                     let more = bytes.saturating_sub(counted);
                     counted = counted.max(bytes);
                     self.received.fetch_add(more, Ordering::Relaxed);
-                    lock(&self.coming).insert(content.hash, counted);
+                    self.note_progress(content.hash, counted);
                 },
             )
             .await;

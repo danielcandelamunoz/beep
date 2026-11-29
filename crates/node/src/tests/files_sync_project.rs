@@ -451,6 +451,21 @@ async fn a_failed_fetch_keeps_what_came_until_the_file_is_not_wanted() {
 }
 
 #[tokio::test]
+async fn progress_after_the_file_is_not_wanted_leaves_nothing_behind() {
+    let project = Project::new(&["notes.txt"]).await;
+    let fetcher = &project.task.fetcher;
+    let hash = Hash::new("dropped");
+    fetcher.start_progress(hash);
+    fetcher.note_progress(hash, 10);
+    assert_eq!(fetcher.coming(&hash), 10);
+
+    fetcher.keep_only(&Default::default());
+    fetcher.note_progress(hash, 20);
+    assert_eq!(fetcher.coming(&hash), 0);
+    project.stop().await;
+}
+
+#[tokio::test]
 async fn a_fetch_that_gets_no_data_gives_up() {
     let project = Project::new(&["notes.txt"]).await;
     let silent = Endpoint::builder(presets::Minimal).bind().await.unwrap();
