@@ -377,7 +377,7 @@ impl Desk {
         };
         let host = host_of_url(url.as_ref())?;
 
-        if !self.hosts.gates.is_paused(self.local, &host) {
+        if !self.hosts.gates.is_paused(self.local(), &host) {
             return None;
         }
 

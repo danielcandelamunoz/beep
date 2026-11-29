@@ -57,15 +57,15 @@ impl Desk {
         let store = DeskProject::of(&self.mesh, name)?;
         let gates = &self.hosts.gates;
         let local_answers = store.host.as_ref().is_none_or(|host| {
-            !gates.is_paused(self.local, host)
+            !gates.is_paused(self.local(), host)
                 && gates
                     .preferred(host)
-                    .is_none_or(|machine| machine == self.local)
+                    .is_none_or(|machine| machine == self.local())
         });
 
         if local_only
             && local_answers
-            && store.is_on(self.local)
+            && store.is_on(self.local())
             && let Some(local) = self.local_machine().await
         {
             return Ok((store, DeskMachines::of(&[local], gates), true));

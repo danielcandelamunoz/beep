@@ -82,7 +82,7 @@ impl Desk {
             return Ok(());
         }
 
-        let marker = Key::SkillLibraryChecker(self.local.to_string());
+        let marker = Key::SkillLibraryChecker(self.local().to_string());
         if self.mesh.get(&marker).is_none() {
             self.mesh.set_if_new(marker, Vec::new()).await?;
             // Give other controllers a pass to learn who can check, including on older meshes.
@@ -140,7 +140,7 @@ impl Desk {
                     .is_some()
             })
             .min_by_key(|id| (self.mesh.is_observer(*id), *id))
-            == Some(self.local)
+            == Some(self.local())
     }
 
     async fn refresh_library(&self, name: &str, before: &SkillLibrary) -> Result<()> {
@@ -213,7 +213,7 @@ impl Desk {
             online.retain(|id| *id == reader);
         }
 
-        online.sort_by_key(|id| (Some(*id) != previous, *id != self.local, *id));
+        online.sort_by_key(|id| (Some(*id) != previous, *id != self.local(), *id));
         let request = Request::Inspect {
             url: url.to_owned(),
         };

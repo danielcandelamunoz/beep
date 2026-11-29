@@ -47,8 +47,6 @@ pub struct Desk {
     pub(crate) machines: Arc<Machines>,
     pub(crate) mesh: Mesh,
     pub(crate) hosts: DesktopHosts,
-    /// This Mac's own node, which answers at once.
-    pub(crate) local: EndpointId,
     /// How long a usage read waits on a quiet node.
     pub(crate) settle: Duration,
     /// Where GitHub's API is, when it is not github.com.
@@ -66,13 +64,17 @@ impl Desk {
     pub(crate) async fn with(machines: Arc<Machines>, hosts: DesktopHosts) -> Result<Self> {
         let mesh = machines.mesh().await?;
         Ok(Self {
-            local: machines.me(),
             machines,
             mesh,
             hosts,
             settle: crate::usage_cache::SETTLE,
             github_api: None,
         })
+    }
+
+    /// This Mac's own node, which answers at once.
+    pub(crate) fn local(&self) -> EndpointId {
+        self.machines.me()
     }
 
     /// The mesh's id: what other meshes know it by.
@@ -102,7 +104,7 @@ impl Desk {
 
     /// Only this Mac's own machine, without asking the others anything.
     pub(crate) async fn local_machine(&self) -> Option<Machine> {
-        Some(self.seen_one(self.local).await?.machine)
+        Some(self.seen_one(self.local()).await?.machine)
     }
 
     /// One machine of the mesh with what it said about itself, without asking the others.

@@ -195,7 +195,7 @@ impl Desk {
 
         let mut machines: Vec<_> = stored.places.keys().copied().collect();
         crate::nearest_first(&self.mesh, &mut machines, |machine| *machine);
-        machines.sort_by_key(|machine| *machine != self.local);
+        machines.sort_by_key(|machine| *machine != self.local());
         if scope == RemoteScope::Nearest {
             machines.truncate(REMOTES_ASKED);
         }
@@ -302,7 +302,7 @@ impl Desk {
             .mesh
             .code_hosts()
             .into_iter()
-            .filter(|status| status.online && status.device.id != self.local)
+            .filter(|status| status.online && status.device.id != self.local())
             .map(|status| status.device.id)
             .collect();
         crate::nearest_first(&self.mesh, &mut machines, |id| *id);

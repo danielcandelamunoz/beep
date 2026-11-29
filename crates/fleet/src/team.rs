@@ -300,7 +300,7 @@ impl Desk {
     /// The contacts' invites to their teams that wait on this desktop.
     pub async fn team_invites(&self) -> Result<Vec<TeamInviteArgs>> {
         let text = self
-            .call(self.local, Tool::TeamApp, &TeamAppArgs::Invites, WITHIN)
+            .call(self.local(), Tool::TeamApp, &TeamAppArgs::Invites, WITHIN)
             .await?;
 
         Ok(serde_json::from_str(&text).map_err(anyhow::Error::from)?)
@@ -309,7 +309,7 @@ impl Desk {
     /// Drops a contact's invite, accepted or declined.
     pub async fn team_invite_drop(&self, invite: TeamInviteArgs) -> Result<()> {
         let drop = TeamAppArgs::DropInvite { invite };
-        self.call(self.local, Tool::TeamApp, &drop, WITHIN).await?;
+        self.call(self.local(), Tool::TeamApp, &drop, WITHIN).await?;
 
         Ok(())
     }
@@ -401,7 +401,7 @@ impl Desk {
             .mesh
             .devices()
             .into_iter()
-            .filter(|status| status.online || status.device.id == self.local)
+            .filter(|status| status.online || status.device.id == self.local())
             .map(|status| status.device.id)
             .collect();
         let mut machines: Vec<EndpointId> = stored
@@ -424,7 +424,7 @@ impl Desk {
             .mesh
             .code_hosts()
             .into_iter()
-            .filter(|status| status.online || status.device.id == self.local)
+            .filter(|status| status.online || status.device.id == self.local())
             .map(|status| status.device.id)
             .collect();
         nearest_first(&self.mesh, &mut nodes, |node| *node);
