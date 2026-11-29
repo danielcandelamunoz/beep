@@ -4,7 +4,12 @@ use super::forge_notices::{Found, Marked};
 use crate::{
     beep::epoch_ms,
     error::Result,
-    fleet::{Fleet, outbox::WindowOutbox, projects::FleetState, view_signal::View as ViewUpdate},
+    fleet::{
+        Fleet,
+        outbox::WindowOutbox,
+        projects::{FleetState, desk},
+        view_signal::View as ViewUpdate,
+    },
     store::{
         cache_view,
         view_cache::{View, ViewCache},
@@ -139,12 +144,13 @@ pub async fn git_items(
     fleet: FleetState<'_>,
     cache: State<'_, Arc<ViewCache>>,
 ) -> Result<Option<GitItemsView>> {
+    let desk = desk(&fleet).await?;
     let kept = cache.get(View::GitItems).and_then(|saved| {
         serde_json::from_value::<GitKept>(saved)
             .map_err(|e| log::info!("the kept open items are unreadable: {e}"))
             .ok()
     });
-    let done = fleet.git_items_with(kept, None).await?;
+    let done = desk.git_items_with(kept, None).await?;
     cache_view(&cache, View::GitItems, &done.kept);
     Ok(Some(done.items.into()))
 }

@@ -8,11 +8,9 @@ use crate::{
     changed::{Changed, ProjectRead},
     desk::{Desk, DesktopHosts},
     error::{FleetError, Result},
-    git_board::{GitKept, GitUpdate},
     machines::Machines,
 };
 use crate::{usage::freshest, usage_cache::PlanFollow};
-use beep_projects::git_items::board::OpenedItems;
 use beep_proto::watched;
 use beep_proto::{
     HostedRuns, LabeledProjectLists, PlanLimits, ProjectRunDetail, SpendPeriod, SpendReport,
@@ -32,7 +30,7 @@ use std::{
 use tokio::{
     sync::{
         Semaphore,
-        mpsc::{self, Sender, UnboundedReceiver, UnboundedSender},
+        mpsc::{self, UnboundedReceiver, UnboundedSender},
         watch,
     },
     task::JoinSet,
@@ -414,44 +412,6 @@ impl Session {
         }
 
         Ok(read)
-    }
-
-    /// Home's open items. The lists it read for each project are kept as the project page's, so
-    /// the page does not read them again.
-    pub async fn git_items_with(
-        &self,
-        kept: Option<GitKept>,
-        progress: Option<&Sender<OpenedItems>>,
-    ) -> Result<GitUpdate> {
-        let started = self.epoch.load(Ordering::Relaxed);
-        let done = self.desk().await?.git_items_with(kept, progress).await?;
-
-        if started == self.epoch.load(Ordering::Relaxed) {
-            for (project, read) in &done.read {
-                keep_lists(&self.lists, &self.changes, project.clone(), read.clone());
-            }
-        }
-
-        Ok(done)
-    }
-
-    /// Reads the lists unless a read younger than `age` is held, and tells of a change, so what
-    /// Home read a moment ago is not read again.
-    pub async fn lists_within(self: &Arc<Self>, project: &str, age: Duration) -> Result<()> {
-        let key = project.to_owned();
-
-        if self.lists.get(&key, age).is_some_and(|(_, stale)| !stale) {
-            return Ok(());
-        }
-
-        let started = self.epoch.load(Ordering::Relaxed);
-        let read = self.project_lists(project).await?;
-
-        if started == self.epoch.load(Ordering::Relaxed) {
-            keep_lists(&self.lists, &self.changes, key, read);
-        }
-
-        Ok(())
     }
 
     async fn project_lists(&self, project: &str) -> Result<LabeledProjectLists> {

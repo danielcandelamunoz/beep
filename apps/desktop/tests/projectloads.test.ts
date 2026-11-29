@@ -80,3 +80,20 @@ test("a pushed update of the runs leaves the lists as they were, and a lists pus
   assert.equal(thr.issues("p1")?.[0], issues?.[0]);
   assert.equal(thr.issues("p1")?.[1]?.title, "renamed");
 });
+
+test("a pushed detail that changed draws even when the runs list did not", () => {
+  const invoke = (() => new Promise(() => {})) as unknown as ThreadDeps["invoke"];
+  let redraws = 0;
+  const runs = makeRuns({ invoke, redraw() { redraws++; } } as unknown as Parameters<typeof makeRuns>[0]);
+  const run = { id: 1, number: 1, workflow: "CI", title: "t", branch: "main", event: "push", actor: "kim", state: "running" as const, url: "", started_at: 1, finished_at: null, progress: null, host: "github.com" };
+  const list = { value: { runs: [run], checks: [], synced_at: 1, error: null, rate_limited_until: null } };
+  const detail = (title: string) => () => ({ value: { run: { ...run, title }, jobs: [], log: null, error: null, rate_limited_until: null } });
+  runs.take("p1", list, () => null);
+  runs.show("p1", 1, "github.com");
+  runs.take("p1", list, detail("a"));
+  const first = redraws;
+  runs.take("p1", list, detail("a"));
+  assert.equal(redraws, first, "nothing changed, nothing drawn");
+  runs.take("p1", list, detail("b"));
+  assert.equal(redraws, first + 1, "the detail changed under an unchanged list");
+});

@@ -324,22 +324,21 @@ export function makeRuns(deps: RunDeps) {
   }
 
   /// After the list changed: reads ahead, and draws when it differs from `was`.
-  function settle(id: string, s: ProjectRuns, was: string, hostsWere: string) {
+  function settle(id: string, s: ProjectRuns, was: string, hostsWere: string, drawn = false) {
     if (s.data) readAhead(id, s.data);
     // A read that changed nothing draws nothing.
-    if (JSON.stringify([s.data, s.error]) !== was) redraw();
+    if (drawn || JSON.stringify([s.data, s.error]) !== was) redraw();
     if (JSON.stringify(s.data?.hosts ?? []) !== hostsWere) deps.hostsChanged?.();
   }
 
   /// Takes the runs, and the opened run's details, that a project update pushed, as the newest.
   function take(id: string, runs: Pushed<RunsRow> | null, detail: (run: Pick<RunRow, "id" | "host">) => Pushed<RunDetail> | null) {
     const s = of(id), open = s.openRun, pushed = open && detail(open);
+    let changed = false;
 
     if (open && pushed) {
       const key = detailOf(id, open);
       const prior = details.get(key)?.data, priorError = detailErrors.get(key);
-      let changed = false;
-
       if ("error" in pushed) {
         changed = priorError !== pushed.error;
         detailErrors.set(key, pushed.error);
@@ -359,7 +358,7 @@ export function makeRuns(deps: RunDeps) {
     if ("error" in runs) failList(s, runs.error);
     else keepList(id, s, runs.value);
 
-    settle(id, s, was, hostsWere);
+    settle(id, s, was, hostsWere, changed);
   }
 
   /// Reads run `run` from the host it ran on and keeps it; `refresh` reads
