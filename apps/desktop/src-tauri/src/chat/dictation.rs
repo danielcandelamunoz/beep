@@ -60,26 +60,32 @@ pub struct Dictations {
 }
 
 impl Dictations {
+    /// Starts a session for `window`, stopping its others. `spawn` runs under
+    /// the lock, so a task that ends at once waits in `finish` for the entry.
+    pub(crate) fn start(
+        &self,
+        id: Uuid,
+        window: String,
+        audio: mpsc::Sender<AudioCommand>,
+        spawn: impl FnOnce() -> tauri::async_runtime::JoinHandle<()>,
+    ) {
+        let mut sessions = lock(&self.sessions);
+        stop_window(&mut sessions, &window);
+        let task = spawn();
+        sessions.insert(
+            id,
+            Running {
+                window,
+                audio,
+                task,
+            },
+        );
+    }
+
     /// Stops every session owned by `window`.
     pub fn clear(&self, window: &str) {
         let mut sessions = lock(&self.sessions);
-        let ids: Vec<Uuid> = sessions
-            .iter()
-            .filter(|(_, running)| running.window == window)
-            .map(|(&id, _)| id)
-            .collect();
-
-        for id in ids {
-            if let Some(running) = sessions.remove(&id) {
-                running.task.abort();
-            }
-        }
-    }
-
-    fn insert(&self, id: Uuid, running: Running) {
-        self.clear(&running.window);
-        let mut sessions = lock(&self.sessions);
-        sessions.insert(id, running);
+        stop_window(&mut sessions, window);
     }
 
     fn sender(&self, id: Uuid) -> Option<mpsc::Sender<AudioCommand>> {
@@ -99,10 +105,20 @@ impl Dictations {
         }
     }
 
-    fn finish(&self, id: Uuid) {
+    pub(crate) fn finish(&self, id: Uuid) {
         let mut sessions = lock(&self.sessions);
         sessions.remove(&id);
     }
+}
+
+fn stop_window(sessions: &mut HashMap<Uuid, Running>, window: &str) {
+    sessions.retain(|_, running| {
+        let owned = running.window == window;
+        if owned {
+            running.task.abort();
+        }
+        !owned
+    });
 }
 
 #[tauri::command]
@@ -141,29 +157,22 @@ pub async fn dictation_start(
     let app = window.app_handle().clone();
     let local_state = local.inner().clone();
 
-    let task = tauri::async_runtime::spawn(async move {
-        run_dictation(
-            target,
-            credential,
-            local_state,
-            audio_rx,
-            move |event| {
-                let _ = on_event.send(event);
-            },
-            Urls::production(),
-        )
-        .await;
-        app.state::<Dictations>().finish(id);
+    dictations.start(id, label, audio_tx, || {
+        tauri::async_runtime::spawn(async move {
+            run_dictation(
+                target,
+                credential,
+                local_state,
+                audio_rx,
+                move |event| {
+                    let _ = on_event.send(event);
+                },
+                Urls::production(),
+            )
+            .await;
+            app.state::<Dictations>().finish(id);
+        })
     });
-
-    dictations.insert(
-        id,
-        Running {
-            window: label,
-            audio: audio_tx,
-            task,
-        },
-    );
     Ok(id)
 }
 
