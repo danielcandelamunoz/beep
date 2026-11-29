@@ -445,7 +445,7 @@ fn head(database: &Path, allow_empty: bool) -> rusqlite::Result<Option<Seen>> {
         started_at: started,
         last_activity: started,
         title: None,
-        file: None,
+        file: Some(database.to_owned()),
     }))
 }
 

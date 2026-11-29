@@ -1712,3 +1712,36 @@ async fn a_resumed_message_settles_when_compaction_replays_fewer_entries_than_be
         assert!(outbox.read(|held| held.rows(&active)).is_empty());
     }
 }
+
+#[tokio::test]
+async fn repeated_bare_resumes_replace_failed_rows_and_coalesce_while_in_flight() {
+    let (_dir, _, outbox) = outbox();
+    let s1 = key("s1");
+
+    // Pressing continue repeatedly while waiting coalesces into a single bare resume.
+    let (first_id, _) = outbox.with(|held| held.push(&s1, resuming("")));
+    let (second_id, _) = outbox.with(|held| held.push(&s1, resuming("")));
+    assert_eq!(first_id, second_id);
+    assert_eq!(outbox.read(|held| held.rows(&s1)).len(), 1);
+
+    // Repeated refused bare resumes replace the previous failed bare row instead of stacking.
+    for _ in 0..4 {
+        outbox.with(|held| held.push(&s1, resuming("")));
+        let mut link = Fake {
+            resumes: VecDeque::from([Err(DesktopError::BadRequest("Could not resume".into()))]),
+            ..Fake::default()
+        };
+        flush(&outbox, &s1, &mut link).await;
+    }
+
+    let rows = outbox.read(|held| held.rows(&s1));
+    assert_eq!(rows.len(), 1, "only the latest failed bare resume stays");
+    assert_eq!(rows[0].state, "failed");
+
+    // Sending a message with words drops the empty failed bare row and resumes cleanly.
+    outbox.with(|held| held.push(&s1, resuming("continue work")));
+    assert_eq!(outbox.read(|held| held.rows(&s1)).len(), 1);
+    let mut link = Fake::default();
+    flush(&outbox, &s1, &mut link).await;
+    assert_eq!(link.events, ["resume", "msg:continue work"]);
+}

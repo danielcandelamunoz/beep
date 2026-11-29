@@ -516,6 +516,41 @@ impl Held {
     /// at once: it waits too.
     pub(crate) fn push(&mut self, key: &SessionKey, draft: Draft) -> (u64, bool) {
         let resolved = self.resolve(key);
+        let bare = draft.text.is_empty()
+            && draft.images.is_empty()
+            && draft.files.is_empty()
+            && draft.mentions.is_empty()
+            && draft.reading.is_none();
+
+        if bare {
+            if let Some(existing) = self.messages.iter().find(|m| {
+                m.key() == resolved
+                    && !matches!(m.state, Stage::Failed { .. })
+                    && m.resume.is_some()
+            }) {
+                return (existing.id, self.flushing.insert(resolved));
+            }
+            if resolved != *key {
+                let fallback = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|m| m.key() == resolved)
+                    .map_or(self.next, |m| m.id);
+                return (fallback, false);
+            }
+        }
+
+        let stale_bare: Vec<u64> = self
+            .messages
+            .iter()
+            .filter(|m| m.key() == resolved && m.bare() && matches!(m.state, Stage::Failed { .. }))
+            .map(|m| m.id)
+            .collect();
+        for id in stale_bare {
+            self.remove(id);
+        }
+
         // One resume however many messages wait: a message behind another
         // that resumes, or to a session already resumed, never does.
         let resume = draft

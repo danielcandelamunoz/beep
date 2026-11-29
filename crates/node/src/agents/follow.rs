@@ -1023,7 +1023,7 @@ async fn paths(
         if request.session.as_ref().starts_with("subagent:claude:") {
             paths.push(file.with_extension("meta.json"));
         }
-        if matches!(request.agent.as_ref(), "flsh" | "opencode") {
+        if matches!(request.agent.as_ref(), "flsh" | "opencode" | "agy") {
             paths.push(crate::logs::found::wal_path(&file));
         }
 

@@ -180,3 +180,38 @@ async fn a_session_in_a_symlink_that_leaves_the_folder_still_refuses_it() {
 
     assert!(refusal(refused).contains("external session is running"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_ended_session_held_only_by_this_node_settles_to_stopped() {
+    let (codex, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let sessions = codex.path().join("sessions/2026/11/01");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let rollout = sessions.join("rollout-self.jsonl");
+    std::fs::write(
+        &rollout,
+        format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"self-held\",\"cwd\":{},\"source\":\"cli\"}}}}\n",
+            serde_json::to_string(&folder.path().to_string_lossy()).unwrap()
+        ),
+    )
+    .unwrap();
+    // Simulate beep-node itself holding the session file open for a transcript read.
+    let _own_reader = std::fs::File::open(&rollout).unwrap();
+    let stores = Stores::at(Some(codex.path()), None, None);
+    let found = stores
+        .find(
+            crate::logs::found::Agent::Codex,
+            &SessionId::from("self-held"),
+        )
+        .expect("session is found");
+    assert_eq!(found.presence, Presence::Recent);
+
+    let occupancy = Occupancy::over(Store::default(), stores);
+    assert_eq!(
+        occupancy
+            .presence_of(crate::logs::found::Agent::Codex, &found)
+            .await,
+        Presence::Stopped
+    );
+}

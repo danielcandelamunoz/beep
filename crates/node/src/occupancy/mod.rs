@@ -257,7 +257,11 @@ impl Occupancy {
         files
             .into_iter()
             .map(|(file, id)| {
-                let holding = open.get(&file).copied().unwrap_or(Holding::Unknown);
+                let holding = match open.get(&file).copied() {
+                    Some(Holding::Open(pid)) if pid == std::process::id() => Holding::Closed,
+                    Some(holding) => holding,
+                    None => Holding::Unknown,
+                };
                 (id, holding)
             })
             .collect()

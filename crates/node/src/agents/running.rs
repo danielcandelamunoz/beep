@@ -258,6 +258,7 @@ impl Starter {
         let session = Arc::new(session);
         let how = if resumed { "took over" } else { "started" };
         log::info!("{how} {} session {id} in {}", kind.name, cwd.display());
+        let occupancy = self.occupancy.clone();
         let events = self.events.clone();
         let mut updates = session.live.clone();
         session.keep(tokio::spawn(async move {
@@ -265,9 +266,15 @@ impl Starter {
             let mut saved = None;
 
             loop {
-                let (info, effort, fast) = watched::read_and_update(&mut updates, |live| {
-                    (live.info.clone(), live.effort, live.fast)
-                });
+                let (info, agent_session, effort, fast) =
+                    watched::read_and_update(&mut updates, |live| {
+                        (
+                            live.info.clone(),
+                            live.agent_session.clone(),
+                            live.effort,
+                            live.fast,
+                        )
+                    });
 
                 // What the saved session keeps, noted as it changes.
                 let keeps = (
@@ -304,6 +311,12 @@ impl Starter {
                         .as_ref()
                         .is_none_or(|(_, status, ..)| ended(*status) != ended(info.state.status))
                     {
+                        if ended(info.state.status) {
+                            occupancy.note_closed(&info.id);
+                            if let Some(agent_id) = &agent_session {
+                                occupancy.note_closed(agent_id);
+                            }
+                        }
                         events.changed(beep_proto::node::events::Topic::new("processes"));
                     }
 

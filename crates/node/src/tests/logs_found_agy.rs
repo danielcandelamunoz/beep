@@ -62,8 +62,19 @@ fn lists_conversations_with_titles_and_skips_subagents() {
     assert_eq!(found[0].title.as_deref(), Some("Port the tests"));
     assert_eq!(found[0].cwd, Path::new("/srv/project/sub"));
     assert_eq!(found[0].started_at, 200);
+    assert_eq!(found[0].file, Some(root.join("prompted.db")));
     assert_eq!(found[1].title.as_deref(), Some("Fix the build"));
     assert_eq!(found[1].agent, Agent::Agy);
+    assert_eq!(found[1].file, Some(root.join("titled.db")));
+
+    let stores = super::super::Stores {
+        agy: Some(root.clone()),
+        ..Default::default()
+    };
+    assert_eq!(
+        stores.file(Some(Agent::Agy), &SessionId::from("titled")),
+        Some(root.join("titled.db"))
+    );
 }
 
 #[test]
