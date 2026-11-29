@@ -1641,3 +1641,74 @@ fn a_file_over_the_limit_is_named_and_a_file_within_it_is_not() {
     let reason = too_big(&[small, big], 11).expect("refused");
     assert!(reason.starts_with("big.bin is larger than"));
 }
+
+#[tokio::test]
+async fn a_resumed_message_settles_when_compaction_replays_fewer_entries_than_before() {
+    for target in ["s1", "s2"] {
+        let (_dir, _, outbox) = outbox();
+        let s1 = key("s1");
+        outbox.with(|held| {
+            held.settled(&s1, &log(&[], 500, &[agent("before compaction")]));
+            held.push(
+                &s1,
+                Draft {
+                    images: vec![image("shot.png")],
+                    seen: Some(Seen {
+                        entries: 500,
+                        queued: Vec::new(),
+                    }),
+                    ..resuming("fix click crash")
+                },
+            );
+        });
+
+        struct SameOrNew<'a>(&'a str, Fake);
+        impl Link for SameOrNew<'_> {
+            async fn resume(&mut self, _: &Message) -> Result<Resumed> {
+                self.1.resumed += 1;
+                Ok(Resumed {
+                    session: self.0.into(),
+                    row: None,
+                })
+            }
+            async fn configure(&mut self, m: &Message, p: &Pick) -> Result<()> {
+                self.1.configure(m, p).await
+            }
+            async fn upload(&mut self, m: &Message) -> Result<Vec<String>> {
+                self.1.upload(m).await
+            }
+            async fn send(&mut self, m: &Message) -> Result<Vec<String>> {
+                self.1.send(m).await
+            }
+            async fn order(&mut self, o: &Order) -> Result<()> {
+                self.1.order(o).await
+            }
+            async fn took(&mut self, m: &Message) -> Result<bool> {
+                self.1.took(m).await
+            }
+            async fn reachable(&mut self) {
+                self.1.reachable().await
+            }
+            fn changed(&mut self, c: Changed) {
+                self.1.changed(c);
+            }
+        }
+
+        let mut link = SameOrNew(target, Fake::default());
+        flush(&outbox, &s1, &mut link).await;
+
+        let active = key(target);
+        assert_eq!(outbox.read(|held| held.rows(&active))[0].state, "sent");
+
+        // Replayed after compaction at index 405 (< 500), followed by tool output.
+        let replayed = [
+            user("fix click crash\n[image: image-0123456789abcdef]"),
+            agent("fixed"),
+        ];
+        let changed = outbox
+            .with(|held| held.settled(&active, &log(&[], 405, &replayed)))
+            .expect("the sent row settles despite the lower post-compaction index");
+        assert!(changed.rows.is_empty());
+        assert!(outbox.read(|held| held.rows(&active)).is_empty());
+    }
+}

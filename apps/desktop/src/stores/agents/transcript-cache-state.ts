@@ -211,5 +211,7 @@ export class TranscriptCache<T extends Run> {
 export const transcriptKey = (session: OpenAgent) =>
   conversationKey({ machine_id: session.machine_id, agent: session.agent, id: session.session });
 
+export const TRANSCRIPT_CACHE_CHARS = 32 * 1024 * 1024;
+
 // Room for the open session, those followed off screen and a few recent.
-export const transcripts = new TranscriptCache<AgentPage>(BACKGROUND_FOLLOWS + 4);
+export const transcripts = new TranscriptCache<AgentPage>(BACKGROUND_FOLLOWS + 4, TRANSCRIPT_CACHE_CHARS);

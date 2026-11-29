@@ -278,6 +278,8 @@ export async function pollAgent(readNow = false) {
 
   if (pollAgain?.open === o) pollAgain = null;
 
+  // If the cache dropped this session while a background reader stayed open, reopen from scratch.
+  if (feed.live(o) && !transcripts.peek(transcriptKey(o))) dropFollow(o);
   // A start has no stream: this device answers its reads.
   if (paneShown() && !isStarting(o.session)) feed.follow(o);
   else feed.leave();

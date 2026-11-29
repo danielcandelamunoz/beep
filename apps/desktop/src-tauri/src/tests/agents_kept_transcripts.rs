@@ -48,14 +48,33 @@ fn a_kept_page_comes_back_and_goes_with_its_session() {
 }
 
 #[test]
-fn a_page_over_the_limit_is_refused() {
+fn a_five_megabyte_json_window_fits_and_a_page_over_the_limit_is_refused() {
     let kept = store();
+    let expanded = KeptTranscript {
+        page: json!({"entries": [{"kind": "tool", "text": "x".repeat(5 * 1024 * 1024)}], "earlier": 12}),
+        cursor: Some(SessionCursor {
+            start: 12,
+            next: 13,
+            fingerprint: "expanded".into(),
+            prefix_next: 12,
+            prefix_fingerprint: String::new(),
+        }),
+    };
+    kept.write(&key("expanded"), &expanded).unwrap();
+    assert_eq!(
+        kept.read(&key("expanded"))
+            .and_then(|back| back.cursor)
+            .map(|c| c.fingerprint),
+        Some("expanded".into())
+    );
+
     let big = KeptTranscript {
         page: json!("x".repeat(MAX_ONE)),
         cursor: None,
     };
     assert!(kept.write(&key("s1"), &big).is_err());
     assert!(kept.read(&key("s1")).is_none());
+    let _ = fs::remove_dir_all(&kept.dir);
 }
 
 #[test]

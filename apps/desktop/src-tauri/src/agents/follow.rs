@@ -586,15 +586,30 @@ pub async fn agent_follow(
             view.entries = machine::entries_for(snapshot.entries, true);
             view.earlier = u32::try_from(snapshot.earlier).unwrap_or(u32::MAX);
 
-            // What the outbox showed as sent goes once this push lists it.
+            // What the outbox showed as sent goes once this push lists it. A patch's
+            // `view.entries` holds only the changed tail, so check the full retained
+            // window when a sent row is waiting on an entry from an earlier frame.
             if !view.session.external {
-                super::outbox::settled(
-                    &app,
-                    &followed,
-                    &view.queued_messages,
-                    snapshot.earlier,
-                    &view.entries,
-                );
+                if super::outbox::has_delivered(&app, &followed)
+                    && follow_state.earlier < snapshot.earlier
+                {
+                    let retained = machine::entries_for(follow_state.entries.clone(), true);
+                    super::outbox::settled(
+                        &app,
+                        &followed,
+                        &view.queued_messages,
+                        follow_state.earlier,
+                        &retained,
+                    );
+                } else {
+                    super::outbox::settled(
+                        &app,
+                        &followed,
+                        &view.queued_messages,
+                        snapshot.earlier,
+                        &view.entries,
+                    );
+                }
             }
 
             if let Some(mesh) = fleet.mesh() {

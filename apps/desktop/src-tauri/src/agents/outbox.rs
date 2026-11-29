@@ -1211,10 +1211,16 @@ impl Held {
             ..from.clone()
         };
 
+        // A resumed session rebuilds its live log, which after compaction or
+        // `session/resume` can have fewer entries than the ended transcript.
+        self.heard.remove(&from);
+        self.heard.remove(&to);
+
         if from != to {
             for message in self.messages.iter_mut().filter(|m| m.key() == from) {
                 message.resumed_from = Some(from.session.clone());
                 message.session = to.session.clone();
+                message.seen = None;
                 message.resume = if message.id == id {
                     message.resume.take().map(|r| Resume { resumed: true, ..r })
                 } else {
@@ -1240,13 +1246,15 @@ impl Held {
             for order in self.orders.iter_mut().filter(|o| o.key == to) {
                 order.deadline = order.kind.ttl().map(|ttl| now + ttl);
             }
-        } else if let Some(resume) = self
-            .messages
-            .iter_mut()
-            .find(|m| m.id == id)
-            .and_then(|m| m.resume.as_mut())
-        {
-            resume.resumed = true;
+        } else {
+            for message in self.messages.iter_mut().filter(|m| m.key() == from) {
+                message.seen = None;
+                if message.id == id
+                    && let Some(resume) = message.resume.as_mut()
+                {
+                    resume.resumed = true;
+                }
+            }
         }
 
         self.dirty = true;
@@ -2242,6 +2250,12 @@ fn holds_among(log: &Log, message: &Message, unseen: usize) -> bool {
 
 fn emit(app: &AppHandle, changed: Changed) {
     let _ = app.emit(CHANGED, changed);
+}
+
+/// Whether `key` has sent rows waiting for a session push to list them.
+pub(crate) fn has_delivered(app: &AppHandle, key: &SessionKey) -> bool {
+    app.state::<Arc<Outbox>>()
+        .read(|held| held.delivered.iter().any(|message| message.key() == *key))
 }
 
 /// A push of `key`'s session lists these messages in its queue and its log: the sent rows it

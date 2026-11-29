@@ -39,6 +39,35 @@ function heldPage(held: AgentPage | null, fresh: AgentPage, replace: boolean): A
   return replace ? page : joinRuns(held, page);
 }
 
+/// Merging a newer session row onto a kept page that is no longer followed: its status, title and
+/// question come from the row, a minimal notice row keeps the kept folder and title, reviving an
+/// ended session clears its ending error, and steers held before it stopped following are gone.
+function unfollowedPage(s: AgentRow, kept: AgentPage): AgentPage {
+  const session = {
+    ...kept.session, ...s,
+    cwd: s.cwd || kept.session.cwd,
+    title: s.title === undefined ? kept.session.title : s.title,
+    question: s.question === undefined ? (s.status === "asking" ? kept.session.question : null) : s.question,
+  };
+  const revived = kept.session.status === "ended" && session.status !== "ended";
+
+  return { ...kept, session, ...(revived ? { error: null } : {}), queued: 0, queued_messages: [] };
+}
+
+/// The page a session opens with: the one held in `transcripts`, or the kept log's when it has
+/// entries and reaches further back, with the newest held joined on. An empty kept log has nothing
+/// drawn to reuse, and an unfollowed page takes the opening row's current status.
+export function openingPage(s: AgentRow, log: AgentPage | null, cached: AgentPage | null, followed: boolean): { held: AgentPage | null; live: boolean } {
+  const live = !!cached && followed;
+  const hasLog = !!log?.entries.length;
+  const joined = !hasLog || (cached && cached.earlier <= log.earlier)
+    ? cached
+    : cached ? joinRuns(log, cached) : log;
+  const held = joined && !live ? unfollowedPage(s, joined) : joined;
+
+  return { held, live };
+}
+
 /// Opens `s` on `held`, or on an empty page.
 export function openPage(s: AgentRow, held: AgentPage | null) {
   page = withFirstMessage(held ?? { session: s, plan: [], entries: [], earlier: 0, error: null, queued: 0, queued_messages: [], turns: 0, usage: null });

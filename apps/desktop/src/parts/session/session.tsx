@@ -4,7 +4,7 @@
 import { clearTransientComposerUi, disposeQueue } from "./composer-ui.tsx";
 import { SessionField, SessionHead } from "./session-frame.tsx";
 import { agentMessage, sessionBody, showSessionFrame } from "../../stores/agents/session-frame-state.ts";
-import { followsOnly, isOpen, keepLog, frameStale, keptLogs, openSession, resumeFollow, openState, sessionPicks, setNote, turnRuns, type KeptLog } from "./open-state.ts";
+import { followsOnly, isOpen, keepLog, frameStale, keptLogs, openSession, resumeFollow, openState, sessionPicks, setNote, turnRuns } from "./open-state.ts";
 import { bindSessionStash } from "./stash.ts";
 import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
 import { agentDrop } from "./attach.tsx";
@@ -22,7 +22,7 @@ import { loadOlder } from "./older.ts";
 import { bindMentionMenu } from "./mentionmenu.ts";
 import { MN, activateMentions, rememberMentionImages, setAttachError } from "../../stores/agents/mentions.ts";
 import { agentBack } from "./agents-list.ts";
-import { type AgentRow, type AgentPage, type OpenAgent, AG, sessionUsage, canTakeOver, openOf, where } from "../../stores/agents/agents-state.ts";
+import { type AgentRow, type OpenAgent, AG, sessionUsage, canTakeOver, openOf, where } from "../../stores/agents/agents-state.ts";
 import { agentKind } from "../../stores/agents/agent-kind.ts";
 import { agentAttachError, drawAgentAttached, removeLastAttachment } from "./attachments-view.tsx";
 import { sessions, sessionsRead } from "../../stores/agents/sessions.ts";
@@ -40,8 +40,7 @@ import { onShownChange, paneShown } from "../../ui/active.ts";
 import { onPhone } from "../../ui/platform.ts";
 import { readError } from "../../stores/agentpane/read-file.ts";
 
-import { joinRuns } from "../../stores/agents/older-state.ts";
-import { adoptKeptPage, openPage, setFirstMessage, setPageSession } from "../../stores/agents/open-page.ts";
+import { adoptKeptPage, openPage, openingPage, setFirstMessage, setPageSession } from "../../stores/agents/open-page.ts";
 import { LINKED } from "../../stores/agents/reconnect-state.ts";
 import { drawMove } from "./move.ts";
 import { moveStore, refreshMoves } from "../../stores/agents/move-store.ts";
@@ -105,9 +104,10 @@ function showSession(s: AgentRow, { why = "", back: from, adopt = false }: { why
   AG.draft = null;
   const open: OpenAgent = openOf(s);
   transcripts.pin(transcriptKey(open));
+  const cached = transcripts.get(transcriptKey(open))?.page ?? null;
+  if (!cached && feed.live(open)) dropFollow(open);
   const log = inPlace ? null : keptLogs.get(sessionKey(s)) ?? null;
-  const held = keptPage(log, transcripts.get(transcriptKey(open))?.page ?? null);
-  const live = !!held && feed.live(open);
+  const { held, live } = openingPage(s, log?.page ?? null, cached, feed.live(open));
   openPage(s, held);
   Object.assign(AG, {
     open,
@@ -260,13 +260,6 @@ export function leaveLog() {
   const log = AG.open && keptLogs.get(sessionKey({ machine_id: AG.open.machine_id, id: AG.open.session }));
   if (log && AG.page) log.page = AG.page;
   forgetUnfollowedExtras(AG.open);
-}
-
-/// The page a session opens with: the one held in this window, or the kept log's when it
-/// reaches further back, with the newest held joined on.
-function keptPage(log: KeptLog | null, held: AgentPage | null): AgentPage | null {
-  if (!log || (held && held.earlier <= log.page.earlier)) return held;
-  return held ? joinRuns(log.page, held) : log.page;
 }
 
 // A conversation opened again starts at its latest message. Gestures on

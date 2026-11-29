@@ -26,9 +26,10 @@ use tokio::sync::oneshot;
 /// The most sessions kept; writing another drops the oldest written.
 const MAX_SESSIONS: usize = 64;
 /// The most bytes all kept sessions take together.
-const MAX_BYTES: u64 = 32 * 1024 * 1024;
-/// The most one session's page may take.
-const MAX_ONE: usize = 4 * 1024 * 1024;
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// The most one session's page may take: room for the JSON form of a node's
+/// 4 MiB MessagePack window.
+const MAX_ONE: usize = 8 * 1024 * 1024;
 /// How many deleted sessions are remembered, so a follow ending after the
 /// delete does not write its page back.
 const FORGOTTEN: usize = 64;
