@@ -170,6 +170,9 @@ impl Actor {
         if let Some(asked) = self.asked.front()
             && matches!(asked.waiting, Waiting::Form(_))
             && prompt.images.is_empty()
+            && crate::tags::parts(&prompt.text)
+                .iter()
+                .all(|part| matches!(part, crate::tags::Part::User(_)))
         {
             let question = asked.question.id;
             return self.answer(cx, question, &prompt.text);
@@ -186,7 +189,7 @@ impl Actor {
 
         if self.can_prompt() {
             self.next_prompt(cx);
-        } else if steer && self.offers.takes_steering {
+        } else if steer && self.offers.steering != acp::Steering::None {
             self.steer_now(cx)?;
         }
 
@@ -642,7 +645,7 @@ impl Actor {
             if self.backlog.has_prompts() {
                 self.next_prompt(cx);
             }
-        } else if self.offers.takes_steering {
+        } else if self.offers.steering != acp::Steering::None {
             self.steer_now(cx)?;
         }
 

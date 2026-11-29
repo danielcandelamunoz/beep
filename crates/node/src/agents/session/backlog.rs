@@ -55,6 +55,11 @@ impl Backlog {
         self.steers.pop_front()
     }
 
+    /// The waiting steers merged as one prompt, up to the per-prompt image limits.
+    pub(super) fn take_steers(&mut self) -> Option<Prompt> {
+        take_steers(&mut self.steers)
+    }
+
     /// Records the steer the adapter is now answering.
     pub(super) fn begin_steer(&mut self, prompt: Prompt) {
         self.steering = Some(PendingSteer {

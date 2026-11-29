@@ -3845,3 +3845,104 @@ async fn a_session_counts_its_checkout_when_it_starts() {
 
     assert_eq!(session.info().changes, Some(THREE_TWO));
 }
+
+/// Antigravity 1.5+ holds `session/prompt` open while background commands or
+/// subagents run, and steers by taking another `session/prompt` without
+/// `session/cancel` (#1319).
+#[cfg(unix)]
+#[tokio::test]
+async fn antigravity_steers_running_turn_with_prompt_without_cancel() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let log = dir.join("sent.jsonl");
+    let fifo = dir.join("finish");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let adapter = r#"
+read -r line; log "$1"
+reply '{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.20"},"agentCapabilities":{"loadSession":true}}'
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":%s}}\n' "$1"; }
+active=""
+turns=0
+while read -r line; do
+    log "$1"
+    case "$line" in
+    *'"session/new"'*) reply '{"sessionId":"s"}' ;;
+    *'"session/prompt"'*)
+        next=$(id)
+        turns=$((turns + 1))
+        if [ -n "$active" ]; then
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn","usage":{"inputTokens":40,"outputTokens":10,"totalTokens":50}}}\n' "$active"
+        fi
+        active="$next"
+        if [ "$turns" -eq 1 ]; then
+            update '{"sessionUpdate":"tool_call","toolCallId":"bg1","name":"run_command","title":"Run sync","kind":"execute","status":"in_progress"}'
+            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Waiting on background work."}}'
+        elif [ "$turns" -eq 3 ]; then
+            read -r _ < "$2"
+            update '{"sessionUpdate":"tool_call_update","toolCallId":"bg1","status":"completed"}'
+            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"All child runs processed."}}'
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn","usage":{"inputTokens":30,"outputTokens":5,"totalTokens":35}}}\n' "$active"
+            active=""
+        fi
+        ;;
+    *'"session/cancel"'*)
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$active"
+        active=""
+        ;;
+    *) reply '{}' ;;
+    esac
+done
+"#;
+    let mut kind = script("agy", adapter, &log);
+    kind.args.push(fifo.display().to_string());
+    let session = Session::start(start_on(&kind, dir, None)).unwrap();
+    until(&session, |live| {
+        live.info.last_message == "Waiting on background work."
+    })
+    .await;
+
+    let first_child =
+        crate::tags::from_child("c1@build-box", "Worker one", "finished", "Done one.");
+    let second_child =
+        crate::tags::from_child("c2@build-box", "Worker two", "finished", "Done two.");
+    session
+        .order(Command::Steer(first_child.into()))
+        .await
+        .unwrap();
+    until(&session, |live| {
+        live.info.state.queued == 0 && sent(&log).len() >= 4
+    })
+    .await;
+    session
+        .order(Command::Steer(second_child.into()))
+        .await
+        .unwrap();
+    until(&session, |live| {
+        live.info.state.queued == 0 && sent(&log).len() >= 5
+    })
+    .await;
+
+    assert_eq!(session.info().state.status, Status::Working);
+    assert_eq!(session.info().turns, 0);
+    assert!(!methods(&log).contains(&"session/cancel".to_owned()));
+
+    release(&fifo).await;
+    until(&session, |live| {
+        live.info.turns == 1 && live.status() == Status::Idle
+    })
+    .await;
+
+    let info = session.info();
+    assert_eq!(info.tokens, 135);
+    assert_eq!(info.last_message, "All child runs processed.");
+    let methods = methods(&log);
+    assert_eq!(methods.iter().filter(|m| *m == "session/prompt").count(), 3);
+    assert!(!methods.contains(&"session/cancel".to_owned()));
+    session.close().await;
+}

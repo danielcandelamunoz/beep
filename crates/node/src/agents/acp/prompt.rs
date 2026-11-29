@@ -87,34 +87,69 @@ pub(in crate::agents) fn takes_images(initialized: &InitializeResponse) -> bool 
     initialized.agent_capabilities.prompt_capabilities.image
 }
 
-/// Only versions with the host-owned idle fallback can safely steer: older
-/// adapters may start a detached turn when the running prompt just ended.
-pub(in crate::agents) fn takes_steering(initialized: &InitializeResponse) -> bool {
+/// How an agent takes a steer while a turn runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::agents) enum Steering {
+    /// It cannot: the session cancels the turn at a tool boundary and sends
+    /// the steer as the next prompt.
+    #[default]
+    None,
+    /// `_session/steering`, leaving an idle session's input with us.
+    Method,
+    /// Another `session/prompt`, which supersedes the running prompt and
+    /// leaves background commands and subagents running (`agy acp` 1.5+).
+    Prompt,
+}
+
+/// How the agent the `initialize` answer describes takes a steer. Only
+/// `_session/steering` versions with the host-owned idle fallback are used,
+/// since older adapters may start a detached turn when the running prompt
+/// just ended.
+pub(in crate::agents) fn steering_mode(initialized: &InitializeResponse) -> Steering {
+    let Some(agent) = initialized.agent_info.as_ref() else {
+        return Steering::None;
+    };
+    let Some(version) = parse_version(&agent.version) else {
+        return Steering::None;
+    };
+
+    if agent.name == "Antigravity ACP Server" && version >= (1, 5, 0) {
+        return Steering::Prompt;
+    }
+
     let advertised = initialized
         .meta
         .as_ref()
         .and_then(|meta| meta.get("steering"))
         .is_some_and(|steering| steering["supported"] == true);
-    let Some(agent) = initialized.agent_info.as_ref().filter(|_| advertised) else {
-        return false;
-    };
+    if !advertised {
+        return Steering::None;
+    }
+
     let minimum = match agent.name.as_str() {
         "@agentclientprotocol/codex-acp" => (2, 4, 0),
         "@agentclientprotocol/claude-agent-acp" => (0, 65, 0),
         "flsh" => (0, 2, 14),
         "pi-acp" => (0, 0, 34),
         super::bridge::CODEX_NAME => (0, 0, 0),
-        _ => return false,
+        _ => return Steering::None,
     };
-    let mut parts = agent.version.split('.');
-    let version = (|| {
-        Some((
-            parts.next()?.parse::<u32>().ok()?,
-            parts.next()?.parse::<u32>().ok()?,
-            parts.next()?.parse::<u32>().ok()?,
-        ))
-    })();
-    parts.next().is_none() && version.is_some_and(|version| version >= minimum)
+
+    if version >= minimum {
+        Steering::Method
+    } else {
+        Steering::None
+    }
+}
+
+fn parse_version(version: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = version.split('.');
+    let parsed = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    parts.next().is_none().then_some(parsed)
 }
 
 /// Inject into the running turn, leaving an idle session's input with us.

@@ -1,6 +1,6 @@
 //! Session startup, capabilities and model configuration.
 
-use super::prompt::{takes_images, takes_steering};
+use super::prompt::{Steering, steering_mode, takes_images};
 use crate::logs::subagent::CLAUDE_SPAWNS;
 use agent_client_protocol::{
     Error, UntypedMessage,
@@ -23,7 +23,7 @@ use std::path::Path;
 /// What the agent's `initialize` answer says it takes.
 pub(in crate::agents) struct Capabilities {
     pub images: bool,
-    pub steering: bool,
+    pub steering: Steering,
     pub system_prompt: Option<SystemPromptFormat>,
     pub resume: Option<ResumeMethod>,
 }
@@ -39,7 +39,7 @@ pub(in crate::agents) fn initialized(answer: Value) -> Result<Capabilities, Erro
 
     Ok(Capabilities {
         images: takes_images(&initialized),
-        steering: takes_steering(&initialized),
+        steering: steering_mode(&initialized),
         system_prompt: system_prompt_format(&initialized),
         resume: resume_method(&initialized),
     })

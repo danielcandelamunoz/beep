@@ -60,7 +60,7 @@ async fn with_actor(test: impl AsyncFnOnce(Actor, ConnectionTo<Agent>)) {
 #[tokio::test]
 async fn a_steer_waits_for_the_turn_the_user_stopped() {
     with_actor(async |mut actor, cx| {
-        actor.offers.takes_steering = true;
+        actor.offers.steering = acp::Steering::Method;
         actor.sent += 1;
         actor.turn = Some(Turn::new(actor.sent));
         actor
@@ -84,13 +84,19 @@ async fn taking_steers_back_also_takes_the_one_sent_to_the_agent() {
     with_actor(async |mut actor, cx| {
         // The reply, and whether the adapter still takes steers after it.
         let replies = [
-            (Ok(json!({"outcome": "promptRequired"})), true),
-            (Ok(json!({"outcome": "failed"})), false),
-            (Err(agent_client_protocol::Error::internal_error()), false),
+            (
+                Ok(json!({"outcome": "promptRequired"})),
+                acp::Steering::Method,
+            ),
+            (Ok(json!({"outcome": "failed"})), acp::Steering::None),
+            (
+                Err(agent_client_protocol::Error::internal_error()),
+                acp::Steering::None,
+            ),
         ];
 
         for (reply, still_steers) in replies {
-            actor.offers.takes_steering = true;
+            actor.offers.steering = acp::Steering::Method;
             actor
                 .backlog
                 .begin_steer(Prompt::from("old text".to_owned()));
@@ -112,7 +118,7 @@ async fn taking_steers_back_also_takes_the_one_sent_to_the_agent() {
             assert!(!actor.backlog.has_prompts());
             assert!(!actor.backlog.is_steering());
             assert!(actor.turn.is_none());
-            assert_eq!(actor.offers.takes_steering, still_steers);
+            assert_eq!(actor.offers.steering, still_steers);
         }
     })
     .await;
@@ -164,7 +170,7 @@ fn the_adapter_banner_is_left_out_once() {
 #[tokio::test]
 async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
     with_actor(async |mut actor, cx| {
-        actor.offers.takes_steering = true;
+        actor.offers.steering = acp::Steering::Method;
         actor
             .live
             .send_modify(|live| live.info.state.status = Status::Idle);
@@ -210,12 +216,16 @@ async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
         );
 
         // End that prompt and the autonomous turn; test a steer held behind an open question.
+        let request = actor.turn.as_ref().unwrap().request;
         actor
             .reply(
                 &cx,
-                Reply::Prompt(Ok(PromptResponse::new(
-                    agent_client_protocol::v1::schema::StopReason::EndTurn,
-                ))),
+                Reply::Prompt {
+                    request,
+                    result: Ok(PromptResponse::new(
+                        agent_client_protocol::v1::schema::StopReason::EndTurn,
+                    )),
+                },
             )
             .unwrap();
         actor.event(&cx, ended("turn-1")).unwrap();
@@ -259,12 +269,16 @@ async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
         assert!(!actor.backlog.has_prompts());
 
         // End the prompt, hold a steer directly, and verify task completion drains it too.
+        let request = actor.turn.as_ref().unwrap().request;
         actor
             .reply(
                 &cx,
-                Reply::Prompt(Ok(PromptResponse::new(
-                    agent_client_protocol::v1::schema::StopReason::EndTurn,
-                ))),
+                Reply::Prompt {
+                    request,
+                    result: Ok(PromptResponse::new(
+                        agent_client_protocol::v1::schema::StopReason::EndTurn,
+                    )),
+                },
             )
             .unwrap();
         actor
@@ -284,7 +298,7 @@ async fn a_steer_during_an_autonomous_turn_goes_out_as_a_prompt() {
 #[tokio::test]
 async fn a_steer_during_compaction_waits_for_compaction_to_finish() {
     with_actor(async |mut actor, cx| {
-        actor.offers.takes_steering = true;
+        actor.offers.steering = acp::Steering::Method;
         actor.compactor = Compactor::new(Route::Advertised, Policy::AtTokens(100));
         actor.live.send_modify(|live| {
             live.info.context = Some(beep_proto::AgentContext {
@@ -327,7 +341,7 @@ async fn a_steer_during_compaction_waits_for_compaction_to_finish() {
 #[tokio::test]
 async fn a_failed_reply_for_an_echoed_steer_after_a_stop_keeps_steering_on() {
     with_actor(async |mut actor, cx| {
-        actor.offers.takes_steering = true;
+        actor.offers.steering = acp::Steering::Method;
         actor
             .backlog
             .begin_steer(Prompt::from("make it blue".to_owned()));
@@ -341,8 +355,236 @@ async fn a_failed_reply_for_an_echoed_steer_after_a_stop_keeps_steering_on() {
             .steered(&cx, Err(agent_client_protocol::Error::internal_error()))
             .unwrap();
 
-        assert!(actor.offers.takes_steering);
+        assert_eq!(actor.offers.steering, acp::Steering::Method);
         assert!(!actor.backlog.has_prompts());
     })
     .await;
+}
+
+#[tokio::test]
+async fn prompt_steering_supersedes_running_turn_without_ending_it_early() {
+    with_actor(async |mut actor, cx| {
+        actor.offers.steering = acp::Steering::Prompt;
+        actor
+            .command(&cx, Command::Prompt("start migration".to_owned().into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            actor.turn.as_ref().map(|t| (t.number, t.request)),
+            Some((1, 1))
+        );
+
+        actor
+            .command(&cx, Command::Steer("child one done".to_owned().into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            actor
+                .turn
+                .as_ref()
+                .map(|t| (t.number, t.request, t.steering)),
+            Some((1, 1, Some(2)))
+        );
+
+        // A second steer arriving before request 1 yields waits briefly in the backlog.
+        actor
+            .command(&cx, Command::Steer("child two done".to_owned().into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(actor.backlog.waiting(), 2);
+
+        let response_with_tokens = |tokens: u64| {
+            let mut done =
+                PromptResponse::new(agent_client_protocol::v1::schema::StopReason::EndTurn);
+            done.usage = Some(agent_client_protocol::v1::schema::Usage::new(
+                tokens, tokens, 0,
+            ));
+            done
+        };
+
+        // Request 1 yields to request 2; request 3 immediately goes out for the second steer.
+        actor
+            .reply(
+                &cx,
+                Reply::Prompt {
+                    request: 1,
+                    result: Ok(response_with_tokens(100)),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            actor
+                .turn
+                .as_ref()
+                .map(|t| (t.number, t.request, t.steering)),
+            Some((1, 2, Some(3)))
+        );
+        assert_eq!(
+            watched::read_sent(&actor.live, Live::status),
+            Status::Working
+        );
+        assert_eq!(watched::read_sent(&actor.live, |live| live.info.turns), 0);
+
+        // Request 2 yields to request 3; queue is now empty and turn 1 still runs.
+        actor
+            .reply(
+                &cx,
+                Reply::Prompt {
+                    request: 2,
+                    result: Ok(response_with_tokens(50)),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            actor
+                .turn
+                .as_ref()
+                .map(|t| (t.number, t.request, t.steering)),
+            Some((1, 3, None))
+        );
+        assert_eq!(
+            watched::read_sent(&actor.live, |live| live.info.state.queued),
+            0
+        );
+        assert_eq!(
+            watched::read_sent(&actor.live, Live::status),
+            Status::Working
+        );
+
+        // Request 3 ends the turn; all three usages count toward the session's tokens.
+        actor
+            .reply(
+                &cx,
+                Reply::Prompt {
+                    request: 3,
+                    result: Ok(response_with_tokens(25)),
+                },
+            )
+            .unwrap();
+        assert!(actor.turn.is_none());
+        let (status, turns, tokens, entries) = watched::read_sent(&actor.live, |live| {
+            (
+                live.status(),
+                live.info.turns,
+                live.info.tokens,
+                live.transcript(10).0,
+            )
+        });
+        assert_eq!(status, Status::Idle);
+        assert_eq!(turns, 1);
+        assert_eq!(tokens, 175);
+        let texts: Vec<&str> = entries.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["start migration", "child one done", "child two done"]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn prompt_steering_waits_behind_forms_and_permission_rejections() {
+    let (events_tx, mut events_rx) = mpsc::channel(4);
+    let outgoing = sink::drain::<String>().sink_map_err(|error| match error {});
+    let incoming = stream::iter([Ok::<_, std::io::Error>(
+        json!({
+            "jsonrpc": "2.0",
+            "id": "e1",
+            "method": "elicitation/create",
+            "params": {
+                "mode": "form",
+                "sessionId": "session-test",
+                "message": "Which mode?",
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {
+                        "q0": {"type": "string", "title": "Which mode?"}
+                    }
+                }
+            }
+        })
+        .to_string(),
+    )])
+    .chain(stream::pending());
+    let transport = agent_client_protocol::Lines::new(outgoing, incoming);
+
+    Builder::new(Client)
+        .on_receive_dispatch(
+            async move |dispatch: Dispatch, _cx| {
+                if let Dispatch::Request(message, responder) = dispatch {
+                    let _ = events_tx
+                        .send(Event::Elicitation(message, Box::new(responder.cast())))
+                        .await;
+                    return Ok(Handled::Yes);
+                }
+                Ok(Handled::No {
+                    message: dispatch,
+                    retry: false,
+                })
+            },
+            on_receive_dispatch!(),
+        )
+        .connect_with(transport, async |cx| {
+            let mut actor = actor();
+            actor.offers.steering = acp::Steering::Prompt;
+            actor
+                .command(&cx, Command::Prompt("start".to_owned().into()))
+                .unwrap()
+                .unwrap();
+
+            // Simulate Antigravity rejecting an in-flight steer because a question just opened.
+            actor
+                .command(&cx, Command::Steer("early steer".to_owned().into()))
+                .unwrap()
+                .unwrap();
+            let mut busy = agent_client_protocol::Error::internal_error();
+            busy.message =
+                "the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again".into();
+            actor
+                .reply(
+                    &cx,
+                    Reply::Prompt {
+                        request: 2,
+                        result: Err(busy),
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                actor.turn.as_ref().map(|t| (t.request, t.steering, t.steer_after)),
+                Some((1, None, false)),
+                "original prompt stays open and steer remains eligible after the question"
+            );
+            assert_eq!(actor.backlog.waiting(), 1);
+
+            // Open an elicitation form: a tagged child notice must queue, not answer the form.
+            let elicitation = events_rx.recv().await.expect("elicitation arrived");
+            actor.event(&cx, elicitation).unwrap();
+            let child_note =
+                crate::tags::from_child("c1@build-box", "Helper", "finished", "Passed.");
+            actor
+                .command(&cx, Command::Steer(child_note.into()))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                actor.asked.len(),
+                1,
+                "tagged child message does not consume the open form"
+            );
+            assert_eq!(actor.backlog.waiting(), 2);
+
+            // Plain user text answers the form and dispatches both waiting steers as one prompt.
+            actor
+                .command(&cx, Command::Steer("fast".to_owned().into()))
+                .unwrap()
+                .unwrap();
+            assert!(actor.asked.is_empty());
+            assert_eq!(
+                actor.turn.as_ref().and_then(|t| t.steering),
+                Some(3),
+                "answering the form dispatches the merged steers"
+            );
+            Ok(())
+        })
+        .await
+        .unwrap();
 }

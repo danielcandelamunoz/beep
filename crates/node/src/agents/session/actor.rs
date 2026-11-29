@@ -2,7 +2,6 @@
 
 use super::{
     backlog::Backlog,
-    tokens::turn_tokens,
     types::{Answered, Command, EVENTS, NODE_STOPPED, Order, STDERR_LINES},
 };
 use crate::agents::{
@@ -130,7 +129,10 @@ pub(super) enum Reply {
         task: String,
         result: Result<serde_json::Value, agent_client_protocol::Error>,
     },
-    Prompt(Result<PromptResponse, agent_client_protocol::Error>),
+    Prompt {
+        request: u64,
+        result: Result<PromptResponse, agent_client_protocol::Error>,
+    },
     Steered(Result<serde_json::Value, agent_client_protocol::Error>),
     /// The answer to the `/compact` the node sent.
     Compacted(Result<PromptResponse, agent_client_protocol::Error>),
@@ -287,6 +289,14 @@ pub(super) struct Actor {
 /// unanswered.
 pub(super) struct Turn {
     pub(super) number: u64,
+    /// The `session/prompt` request that currently owns this turn.
+    pub(super) request: u64,
+    /// A superseding `session/prompt` (`Steering::Prompt`) in flight, until
+    /// either `request` yields to it or it answers first.
+    pub(super) steering: Option<u64>,
+    /// If `steering` answered `Ok` before `request` yielded, its stop reason
+    /// waits here for `request` to finish so no prompt stays in flight.
+    pub(super) settled: Option<StopReason>,
     /// Why it was asked to stop, once it was.
     pub(super) stopping: Option<Stopping>,
     /// The adapter found no running turn for a steer; wait for our
@@ -300,6 +310,9 @@ impl Turn {
     pub(super) fn new(number: u64) -> Self {
         Self {
             number,
+            request: number,
+            steering: None,
+            settled: None,
             stopping: None,
             steer_after: false,
             by_user: false,
@@ -341,7 +354,7 @@ pub(super) enum Stopping {
 pub(super) struct Offers {
     /// Whether the agent takes image blocks, once `initialize` said.
     pub(super) takes_images: Option<bool>,
-    pub(super) takes_steering: bool,
+    pub(super) steering: acp::Steering,
     pub(super) fast_option: Option<SessionConfigId>,
     /// The session's option that sets how hard it thinks, once it said.
     pub(super) thinking: Option<SessionConfigId>,
@@ -354,7 +367,7 @@ impl Offers {
     pub(super) fn new() -> Self {
         Self {
             takes_images: None,
-            takes_steering: false,
+            steering: acp::Steering::None,
             fast_option: None,
             thinking: None,
             switch: None,
@@ -364,7 +377,7 @@ impl Offers {
     /// `initialize` was answered.
     fn initialized(&mut self, initialized: &acp::Capabilities) {
         self.takes_images = Some(initialized.images);
-        self.takes_steering = initialized.steering;
+        self.steering = initialized.steering;
     }
 
     /// The session was made: its answer replaces every option.
@@ -1049,21 +1062,7 @@ impl Actor {
             Reply::Initialized(Err(e), _) | Reply::NewSession(Err(e), _) => {
                 return Ok(Some(End::Failed(format!("the agent did not start: {e}"))));
             }
-            Reply::Prompt(result) => {
-                let by_user = self.turn.take().is_some_and(|turn| turn.by_user);
-                self.running.clear();
-                let tokens = result.as_ref().map(turn_tokens).unwrap_or_default();
-                self.live.send_modify(|live| live.spent(tokens));
-                let (stop, error) = match result {
-                    Ok(done) => (stop_reason(&done), None),
-                    Err(e) if lost_server_tools(&e) => {
-                        log::warn!("the turn ended with server tool calls that never ran: {e}");
-                        (StopReason::EndTurn, None)
-                    }
-                    Err(e) => (StopReason::Failed, Some(e.to_string())),
-                };
-                self.turn_done(cx, stop, error, by_user);
-            }
+            Reply::Prompt { request, result } => self.prompt_replied(cx, request, result)?,
             Reply::Steered(result) => self.steered(cx, result)?,
             Reply::Compacted(result) => self.compacted(cx, result),
             Reply::StopDue { turn } => {

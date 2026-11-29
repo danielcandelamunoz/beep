@@ -1,7 +1,7 @@
 //! A session's turns: prompts, steers, stops and compaction.
 
 use super::{
-    actor::{Actor, HeldEnd, Reply, Stopping, Turn, stop_reason},
+    actor::{Actor, HeldEnd, Reply, Stopping, Turn, lost_server_tools, stop_reason},
     tokens::turn_tokens,
     types::MAX_RUNNING_TOOLS,
 };
@@ -111,19 +111,128 @@ impl Actor {
             return Ok(());
         };
 
-        if self.offers.takes_steering {
-            let Some(prompt) = self.backlog.pop_steer() else {
+        match self.offers.steering {
+            acp::Steering::Method => {
+                let Some(prompt) = self.backlog.pop_steer() else {
+                    return Ok(());
+                };
+                let request = acp::steering(&session, &prompt)?;
+                self.backlog.begin_steer(prompt);
+                self.send(cx, request, Reply::Steered);
+            }
+            acp::Steering::Prompt => {
+                let Some(mut prompt) = self.backlog.take_steers() else {
+                    return Ok(());
+                };
+                if self.offers.takes_images == Some(false) {
+                    prompt.images.clear();
+                }
+                self.context_turn &= crate::tags::said(&prompt.text).is_empty();
+                self.sent += 1;
+                let next = self.sent;
+                turn.steering = Some(next);
+                let request = acp::prompt(&session, &prompt, None);
+                self.backlog.begin_steer(prompt);
+                self.send(cx, request, move |result| Reply::Prompt {
+                    request: next,
+                    result,
+                });
+            }
+            acp::Steering::None => {
+                cx.send_notification(CancelNotification::new(session))?;
+                turn.stopping = Some(Stopping::Steer);
+                self.show_stopping(Stopping::Steer);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn prompt_replied(
+        &mut self,
+        cx: &ConnectionTo<Agent>,
+        request: u64,
+        result: Result<PromptResponse, agent_client_protocol::Error>,
+    ) -> Result<()> {
+        let tokens = result.as_ref().map(turn_tokens).unwrap_or_default();
+        self.live.send_modify(|live| live.spent(tokens));
+
+        if let Some(turn) = &mut self.turn
+            && turn.request == request
+            && let Some(next) = turn.steering.take()
+        {
+            let settled = turn.settled.take();
+            if settled.is_none() {
+                turn.request = next;
+            }
+            let stopping = turn.stopping.is_some();
+            self.show_steer();
+            self.backlog.take_steering();
+
+            if let Some(stop) = settled {
+                let by_user = self.turn.take().is_some_and(|turn| turn.by_user);
+                self.running.clear();
+                self.show_queued();
+                self.turn_done(cx, stop, None, by_user);
                 return Ok(());
-            };
-            let request = acp::steering(&session, &prompt)?;
-            self.backlog.begin_steer(prompt);
-            self.send(cx, request, Reply::Steered);
+            }
+
+            self.show_queued();
+            if !stopping {
+                self.steer_now(cx)?;
+            }
             return Ok(());
         }
 
-        cx.send_notification(CancelNotification::new(session))?;
-        turn.stopping = Some(Stopping::Steer);
-        self.show_stopping(Stopping::Steer);
+        if self
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.steering == Some(request))
+        {
+            match result {
+                Ok(done) => {
+                    if let Some(turn) = &mut self.turn {
+                        turn.settled = Some(stop_reason(&done));
+                    }
+                    self.show_steer();
+                    self.backlog.take_steering();
+                }
+                Err(e) => {
+                    let waiting = !self.asked.is_empty() || waiting_for_answer(&e);
+                    if let Some(turn) = &mut self.turn {
+                        turn.steering = None;
+                        if !waiting {
+                            turn.steer_after = true;
+                        }
+                    }
+                    if let Some(steer) = self.backlog.take_steering()
+                        && !steer.dropped
+                    {
+                        self.backlog.push_front_steer(steer.prompt);
+                        if !waiting {
+                            self.note(&format!(
+                                "The agent could not inject the message: {e}; it will go as the next prompt"
+                            ));
+                        }
+                    }
+                }
+            }
+            self.show_queued();
+            return Ok(());
+        }
+
+        let Some(turn) = self.turn.take_if(|turn| turn.request == request) else {
+            return Ok(());
+        };
+        self.running.clear();
+        let (stop, error) = match result {
+            Ok(done) => (stop_reason(&done), None),
+            Err(e) if lost_server_tools(&e) => {
+                log::warn!("the turn ended with server tool calls that never ran: {e}");
+                (StopReason::EndTurn, None)
+            }
+            Err(e) => (StopReason::Failed, Some(e.to_string())),
+        };
+        self.turn_done(cx, stop, error, turn.by_user);
         Ok(())
     }
 
@@ -170,7 +279,7 @@ impl Actor {
             // it is not asked to steer the next one.
             _ if steer.dropped => {
                 if !matches!(outcome, Ok(acp::SteeringOutcome::PromptRequired)) {
-                    self.offers.takes_steering = false;
+                    self.offers.steering = acp::Steering::None;
                 }
             }
             Ok(acp::SteeringOutcome::PromptRequired) => {
@@ -193,7 +302,7 @@ impl Actor {
                 self.note(&format!(
                     "The agent could not inject the message{reason}; it will go as the next prompt"
                 ));
-                self.offers.takes_steering = false;
+                self.offers.steering = acp::Steering::None;
                 self.backlog.push_front_steer(steer.prompt);
             }
         }
@@ -218,7 +327,7 @@ impl Actor {
             }
 
             self.next_prompt(cx);
-        } else if self.offers.takes_steering || self.running.is_empty() {
+        } else if self.offers.steering != acp::Steering::None || self.running.is_empty() {
             self.steer_now(cx)?;
         }
 
@@ -574,11 +683,12 @@ impl Actor {
         self.context_turn = crate::tags::said(&prompt.text).is_empty();
         let brief = self.brief.take();
         self.sent += 1;
-        self.turn = Some(Turn::new(self.sent));
+        let request = self.sent;
+        self.turn = Some(Turn::new(request));
         self.send(
             cx,
             acp::prompt(&session, &prompt, brief.as_deref()),
-            Reply::Prompt,
+            move |result| Reply::Prompt { request, result },
         );
         // The new turn tells its own end.
         self.held_end = None;
@@ -594,4 +704,10 @@ impl Actor {
             live.info.state.queued_messages = messages;
         });
     }
+}
+
+fn waiting_for_answer(error: &agent_client_protocol::Error) -> bool {
+    error
+        .message
+        .contains("waiting for a permission or question answer")
 }

@@ -39,31 +39,49 @@ fn the_node_refuses_images_the_server_would() {
 #[test]
 fn steering_requires_advertising_and_a_version_with_the_idle_fallback() {
     for (name, version, supported, expected) in [
-        ("@agentclientprotocol/codex-acp", "2.4.0", true, true),
-        ("@agentclientprotocol/codex-acp", "2.3.0", true, false),
+        (
+            "@agentclientprotocol/codex-acp",
+            "2.4.0",
+            true,
+            Steering::Method,
+        ),
+        (
+            "@agentclientprotocol/codex-acp",
+            "2.3.0",
+            true,
+            Steering::None,
+        ),
         (
             "@agentclientprotocol/claude-agent-acp",
             "0.65.0",
             true,
-            true,
+            Steering::Method,
         ),
         (
             "@agentclientprotocol/claude-agent-acp",
             "0.64.0",
             true,
-            false,
+            Steering::None,
         ),
-        ("@agentclientprotocol/codex-acp", "2.4.0", false, false),
+        (
+            "@agentclientprotocol/codex-acp",
+            "2.4.0",
+            false,
+            Steering::None,
+        ),
         (
             "@agentclientprotocol/codex-acp",
             "2.4.0-beta.1",
             true,
-            false,
+            Steering::None,
         ),
-        ("other-agent", "3.0.0", true, false),
-        ("flsh", "0.2.13", true, false),
-        ("flsh", "0.2.14", true, true),
-        ("flsh", "0.2.14", false, false),
+        ("other-agent", "3.0.0", true, Steering::None),
+        ("flsh", "0.2.13", true, Steering::None),
+        ("flsh", "0.2.14", true, Steering::Method),
+        ("flsh", "0.2.14", false, Steering::None),
+        ("Antigravity ACP Server", "1.4.12", false, Steering::None),
+        ("Antigravity ACP Server", "1.5.0", false, Steering::Prompt),
+        ("Antigravity ACP Server", "1.5.20", false, Steering::Prompt),
     ] {
         let initialized = serde_json::from_value(json!({
             "protocolVersion": 1,
@@ -72,6 +90,6 @@ fn steering_requires_advertising_and_a_version_with_the_idle_fallback() {
             "_meta": {"steering": {"supported": supported}},
         }))
         .unwrap();
-        assert_eq!(takes_steering(&initialized), expected, "{name} {version}");
+        assert_eq!(steering_mode(&initialized), expected, "{name} {version}");
     }
 }
