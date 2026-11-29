@@ -43,6 +43,7 @@ pub use moves::{ChatMoveAsk, ChatSession, MoveAsk};
 pub use nearest::nearest_first;
 pub use notice_read::{Read, digest, mark_read, read_marks};
 pub use observer::{observe, phone_ticket};
+pub use peer::PeerShell;
 pub use projects::{ImportJob, RenameRepositoryTarget, RepositoryRename, RepositoryRenameResult};
 pub use session::{Options, Session};
 

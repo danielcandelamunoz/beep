@@ -8,7 +8,7 @@ use crate::{
     error::{DesktopError, Result},
     fleet::{
         Fleet, Machines,
-        files::{PeerShell, Place},
+        files::{Place, shell_on, snapshot_git},
     },
 };
 use beep_projects::history::{self, ChangedFile, CommitId, History, HistoryAsk};
@@ -44,22 +44,20 @@ pub async fn project_git_history(
     fresh: Option<bool>,
 ) -> Result<HistoryView> {
     let place = location(&fleet, &project, machine_id.as_deref())?;
-    let shell = PeerShell::on(&fleet, place.machine)
-        .await?
-        .complete_output();
+    let shell = shell_on(&fleet, place.machine).await?.complete_output();
     let shell = if fresh == Some(true) {
         shell
     } else {
-        shell
-            .snapshot_git(
-                &place.folder,
-                GitRead::History {
-                    revision: revision.clone(),
-                    offset,
-                    search: search.clone(),
-                },
-            )
-            .await?
+        snapshot_git(
+            shell,
+            &place.folder,
+            GitRead::History {
+                revision: revision.clone(),
+                offset,
+                search: search.clone(),
+            },
+        )
+        .await?
     };
     let revision = revision.as_deref().map(CommitId::from_str).transpose()?;
     let ask = HistoryAsk {
@@ -87,16 +85,15 @@ pub async fn project_git_files(
     commit: String,
 ) -> Result<Vec<ChangedFile>> {
     let place = location(&fleet, &project, Some(&machine_id))?;
-    let shell = PeerShell::on(&fleet, place.machine)
-        .await?
-        .snapshot_git(
-            &place.folder,
-            GitRead::Files {
-                commit: commit.clone(),
-            },
-        )
-        .await?
-        .complete_output();
+    let shell = snapshot_git(
+        shell_on(&fleet, place.machine).await?,
+        &place.folder,
+        GitRead::Files {
+            commit: commit.clone(),
+        },
+    )
+    .await?
+    .complete_output();
     let id = CommitId::from_str(&commit)?;
     let mut parts = history::run(&shell, &history::files_script(&place.folder, &id)).await?;
     let files = parts.remove("files").ok_or_else(|| {
@@ -117,9 +114,7 @@ pub async fn project_git_diff(
     context: Option<u32>,
 ) -> Result<DiffView> {
     let place = location(&fleet, &project, Some(&machine_id))?;
-    let shell = PeerShell::on(&fleet, place.machine)
-        .await?
-        .complete_output();
+    let shell = shell_on(&fleet, place.machine).await?.complete_output();
     let id = CommitId::from_str(&commit)?;
     let mut parts = history::run(
         &shell,

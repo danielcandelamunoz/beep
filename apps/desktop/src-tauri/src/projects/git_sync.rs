@@ -5,7 +5,7 @@ use crate::{
     error::{DesktopError, Result},
     fleet::{
         Fleet, Machines,
-        files::{PeerShell, Place},
+        files::{Place, shell_on, snapshot_git},
         projections::GitStateRow,
     },
 };
@@ -69,13 +69,12 @@ async fn row(fleet: &Fleet, place: &Place, from: ReadFrom) -> GitStateRow {
         error: None,
     };
     let read = async {
-        let shell = PeerShell::on(fleet, place.machine)
+        let shell = shell_on(fleet, place.machine)
             .await
             .map_err(|e| e.to_string())?;
         let state = match from {
             ReadFrom::LocalRefs => {
-                let shell = shell
-                    .snapshot_git(&place.folder, GitRead::State)
+                let shell = snapshot_git(shell, &place.folder, GitRead::State)
                     .await
                     .map_err(|e| e.to_string())?;
                 read_local_state(&shell, &place.folder).await
@@ -243,7 +242,7 @@ pub async fn project_git_move(
         .into_iter()
         .find(|place| place.machine == machine)
         .ok_or_else(|| DesktopError::BadRequest(format!("{name} has no checkout of {project}.")))?;
-    let shell = timeout(Duration::from_secs(4), PeerShell::on(&fleet, machine))
+    let shell = timeout(Duration::from_secs(4), shell_on(&fleet, machine))
         .await
         .map_err(|_| DesktopError::TimedOut(format!("{name} did not answer in time.")))??;
     run_move(&shell, &place.folder, branch, direction)
@@ -276,7 +275,7 @@ pub async fn project_git_switch(
         .into_iter()
         .find(|place| place.machine == machine)
         .ok_or_else(|| DesktopError::BadRequest(format!("{name} has no checkout of {project}.")))?;
-    let shell = PeerShell::on(&fleet, machine).await?;
+    let shell = shell_on(&fleet, machine).await?;
     switch_branch(&shell, &place.folder, &root, current.as_deref(), branch).await?;
 
     let cached = match read_local_state(&shell, &place.folder).await {

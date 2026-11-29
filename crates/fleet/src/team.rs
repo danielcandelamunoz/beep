@@ -309,7 +309,8 @@ impl Desk {
     /// Drops a contact's invite, accepted or declined.
     pub async fn team_invite_drop(&self, invite: TeamInviteArgs) -> Result<()> {
         let drop = TeamAppArgs::DropInvite { invite };
-        self.call(self.local(), Tool::TeamApp, &drop, WITHIN).await?;
+        self.call(self.local(), Tool::TeamApp, &drop, WITHIN)
+            .await?;
 
         Ok(())
     }

@@ -21,20 +21,51 @@ const SHELL_SLACK: Duration = Duration::from_secs(10);
 
 /// A shell on one machine, over its `shell/1` protocol. Scripts are POSIX sh, and on Windows
 /// they run in the sh of Git for Windows. A script may carry a token, so nothing here logs it.
-pub(crate) struct PeerShell {
+pub struct PeerShell {
     client: PeerClient,
     windows: bool,
+    complete_output: bool,
+    answered: Option<(String, ShellOutput)>,
 }
 
 impl PeerShell {
-    pub(crate) fn new(client: PeerClient, windows: bool) -> Self {
-        Self { client, windows }
+    pub fn new(client: PeerClient, windows: bool) -> Self {
+        Self {
+            client,
+            windows,
+            complete_output: false,
+            answered: None,
+        }
+    }
+
+    /// The machine's client, for reads that need no shell.
+    pub fn client(&self) -> &PeerClient {
+        &self.client
+    }
+
+    /// Keeps what a script prints whole instead of clipping it. For framed replies that validate
+    /// their byte lengths and bound their own output.
+    pub fn complete_output(mut self) -> Self {
+        self.complete_output = true;
+        self
+    }
+
+    /// Answers `script`, and only it, with `output` instead of running it.
+    pub fn answered(mut self, script: String, output: ShellOutput) -> Self {
+        self.answered = Some((script, output));
+        self
     }
 }
 
 #[async_trait]
 impl Shell for PeerShell {
     async fn run(&self, script: &str, limit: Duration) -> anyhow::Result<ShellOutput> {
+        if let Some((expected, output)) = &self.answered
+            && expected == script
+        {
+            return Ok(output.clone());
+        }
+
         let run = async {
             let (mut tx, mut rx) = self.client.open(shell::PROTOCOL).await?;
             let timeout_secs = u32::try_from(limit.as_secs().max(1)).unwrap_or(u32::MAX);
@@ -44,9 +75,11 @@ impl Shell for PeerShell {
             })
             .await?;
             let mut clip = Clip::default();
+            let mut whole = String::new();
 
             loop {
                 match rx.recv::<Event>().await? {
+                    Some(Event::Output { text }) if self.complete_output => whole.push_str(&text),
                     Some(Event::Output { text }) => clip.push(&text),
                     Some(Event::Done {
                         exit_code,
@@ -56,7 +89,11 @@ impl Shell for PeerShell {
                         return Ok(ShellOutput {
                             exit_code,
                             timed_out,
-                            output: clip.finish(),
+                            output: if self.complete_output {
+                                whole
+                            } else {
+                                clip.finish()
+                            },
                         });
                     }
                     Some(_) => {}

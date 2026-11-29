@@ -7,18 +7,14 @@ use super::{
     agents::{chunk, work},
 };
 use crate::error::{DesktopError, Result};
-use async_trait::async_trait;
-use beep_mesh::{
-    PeerClient,
-    machine::{
-        self, Exec, agent_files, listing,
-        sessions::{self, Reading, WorkRead, WorkWrite},
-    },
+use beep_fleet::PeerShell;
+use beep_mesh::machine::{
+    self, agent_files, listing,
+    sessions::{self, Reading, WorkRead, WorkWrite},
 };
 use beep_projects::{
-    Clip, Shell, ShellOutput,
+    ShellOutput,
     branches::{self, read_branches},
-    for_machine,
     history::{self, CommitId, HistoryAsk},
     imports::{
         folder::{self, FolderPath},
@@ -32,7 +28,7 @@ use beep_proto::{
     MachineUpdate, ProjectBranch, ReadWorkFile, WorkDiff, WorkTree, WriteWorkFile,
     node::{
         agent::DiffAsk,
-        events::{GitOutput, GitRead, Read, Value},
+        events::{GitRead, Read, Value},
         tool_update::Tool,
         update::ReleaseChannel,
     },
@@ -50,111 +46,67 @@ pub(crate) const FALLBACK_DEFAULT: &str = "main";
 /// The most checkouts one machine names.
 const FOLDERS_PER_MACHINE: u32 = 100;
 
-/// A machine as a project's shell, running POSIX scripts through the node: on Windows, in the
-/// sh of Git for Windows.
-pub(crate) struct PeerShell {
-    client: PeerClient,
-    windows: bool,
-    complete_output: bool,
-    projection: Option<(String, GitOutput)>,
+/// The shell of `machine`. Whether it is Windows comes from what it last reported, else from
+/// asking it.
+pub(crate) async fn shell_on(fleet: &Fleet, machine: EndpointId) -> Result<PeerShell> {
+    let client = fleet.client(machine).await?;
+    let windows = match fleet.reach().last_env(machine) {
+        Some(env) => is_windows(&env.os),
+        None => agent_files::on_windows(&client).await?,
+    };
+
+    Ok(PeerShell::new(client, windows))
 }
 
-impl PeerShell {
-    /// The shell of `machine`. Whether it is Windows comes from what it last reported, else
-    /// from asking it.
-    pub(crate) async fn on(fleet: &Fleet, machine: EndpointId) -> Result<Self> {
-        let client = fleet.client(machine).await?;
-        let windows = match fleet.reach().last_env(machine) {
-            Some(env) => is_windows(&env.os),
-            None => agent_files::on_windows(&client).await?,
-        };
-        Ok(Self {
-            client,
-            windows,
-            complete_output: false,
-            projection: None,
+/// Answers the script of `query` on `root` from the current subscribed Git projection, when this
+/// view has a live files topic.
+pub(crate) async fn snapshot_git(
+    shell: PeerShell,
+    root: &str,
+    query: GitRead,
+) -> Result<PeerShell> {
+    let Some(value) = shell
+        .client()
+        .snapshot(Read::Git {
+            root: root.to_owned(),
+            query: query.clone(),
         })
-    }
-    /// Framed Git responses validate their byte lengths and bound their own output.
-    pub(crate) fn complete_output(mut self) -> Self {
-        self.complete_output = true;
-        self
-    }
-
-    /// Use the current subscribed Git projection when this view has a live files topic.
-    pub(crate) async fn snapshot_git(mut self, root: &str, query: GitRead) -> Result<Self> {
-        if let Some(value) = self
-            .client
-            .snapshot(Read::Git {
-                root: root.to_owned(),
-                query: query.clone(),
+        .await
+    else {
+        return Ok(shell);
+    };
+    let Value::Git(output) = value? else {
+        return Err(DesktopError::BadRequest(
+            "unexpected Git snapshot result".into(),
+        ));
+    };
+    let script = match query {
+        GitRead::State => beep_projects::checkout_sync::local_state_script(root),
+        GitRead::Branches { fallback } => branches::branches_script(root, &fallback),
+        GitRead::History {
+            revision,
+            offset,
+            search,
+        } => {
+            let revision = revision.as_deref().map(CommitId::from_str).transpose()?;
+            history::history_script(&HistoryAsk {
+                folder: root,
+                revision: revision.as_ref(),
+                offset,
+                search: &search,
             })
-            .await
-        {
-            let Value::Git(output) = value? else {
-                return Err(DesktopError::BadRequest(
-                    "unexpected Git snapshot result".into(),
-                ));
-            };
-            let script = match query {
-                GitRead::State => beep_projects::checkout_sync::local_state_script(root),
-                GitRead::Branches { fallback } => branches::branches_script(root, &fallback),
-                GitRead::History {
-                    revision,
-                    offset,
-                    search,
-                } => {
-                    let revision = revision.as_deref().map(CommitId::from_str).transpose()?;
-                    history::history_script(&HistoryAsk {
-                        folder: root,
-                        revision: revision.as_ref(),
-                        offset,
-                        search: &search,
-                    })
-                }
-                GitRead::Files { commit } => {
-                    history::files_script(root, &CommitId::from_str(&commit)?)
-                }
-            };
-            self.projection = Some((script, output));
         }
+        GitRead::Files { commit } => history::files_script(root, &CommitId::from_str(&commit)?),
+    };
 
-        Ok(self)
-    }
-}
-
-#[async_trait]
-impl Shell for PeerShell {
-    async fn run(&self, script: &str, limit: Duration) -> anyhow::Result<ShellOutput> {
-        if let Some((expected, output)) = &self.projection
-            && expected == script
-        {
-            return Ok(ShellOutput {
-                exit_code: output.exit_code,
-                timed_out: output.timed_out,
-                output: output.output.clone(),
-            });
-        }
-
-        let script = for_machine(script, self.windows);
-        let Exec {
-            exit_code,
-            timed_out,
-            output,
-        } = machine::exec(&self.client, &script, limit).await?;
-        let output = if self.complete_output {
-            output
-        } else {
-            let mut clip = Clip::default();
-            clip.push(&output);
-            clip.finish()
-        };
-        Ok(ShellOutput {
-            exit_code,
-            timed_out,
-            output,
-        })
-    }
+    Ok(shell.answered(
+        script,
+        ShellOutput {
+            exit_code: output.exit_code,
+            timed_out: output.timed_out,
+            output: output.output,
+        },
+    ))
 }
 
 /// Where a project's checkout is: a machine and the folder on it.
@@ -447,7 +399,7 @@ pub(crate) async fn folder(
         Ok(_) => FolderPath::Home(String::new()),
         Err(e) => return Err(DesktopError::BadRequest(e.to_string())),
     };
-    let shell = PeerShell::on(fleet, machine).await?;
+    let shell = shell_on(fleet, machine).await?;
     folder::tree(&shell, &fleet.name_of(machine), &start, depth)
         .await
         .map_err(|e| DesktopError::BadRequest(e.to_string()))
@@ -459,15 +411,14 @@ pub(crate) async fn branches(
     place: &Place,
     default_branch: &str,
 ) -> Result<(String, Vec<ProjectBranch>)> {
-    let shell = PeerShell::on(fleet, place.machine)
-        .await?
-        .snapshot_git(
-            &place.folder,
-            GitRead::Branches {
-                fallback: default_branch.to_owned(),
-            },
-        )
-        .await?;
+    let shell = snapshot_git(
+        shell_on(fleet, place.machine).await?,
+        &place.folder,
+        GitRead::Branches {
+            fallback: default_branch.to_owned(),
+        },
+    )
+    .await?;
     read_branches(&shell, &place.folder, default_branch)
         .await
         .map_err(|e| DesktopError::BadRequest(format!("{}: {e:#}", fleet.name_of(place.machine))))
