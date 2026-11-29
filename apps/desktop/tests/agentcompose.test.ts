@@ -518,8 +518,8 @@ test("replacing the shared session list does not change what a drawn row opens",
 });
 
 test("listed rows omit the harness from the subtitle while keeping it as the empty title fallback", async t => {
-  agentsListDom(t);
   t.after(() => setView("agent"));
+  agentsListDom(t);
   const base = { machine_id: "m1", machine_name: "build-box", agent: "claude", status: "idle", external: false, question: null };
   answers.agent_sessions = [
     { ...base, id: "linked", title: "Fix login", cwd: "/srv/widget/.worktrees/fix-login", place: { folder: "/srv/widget/.worktrees/fix-login", main: "/srv/widget", linked: true, branch: "fix-login", origin: "https://example.test/org/widget.git" } },
