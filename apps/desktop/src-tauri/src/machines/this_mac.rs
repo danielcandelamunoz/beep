@@ -32,11 +32,6 @@ pub struct Machine {
     keeping: Mutex<Option<JoinHandle<()>>>,
     /// The computer name, read once.
     name: String,
-    home: Arc<NodeHome>,
-}
-
-/// The node's own folder and what it keeps there.
-struct NodeHome {
     /// The node's folder; its MCP socket goes here, or in a short per-user
     /// folder when this path is too long for one.
     dir: PathBuf,
@@ -92,12 +87,10 @@ impl Machine {
         Self {
             keeping: Mutex::default(),
             name,
-            home: Arc::new(NodeHome {
-                dir: dir.to_path_buf(),
-                provision,
-                offers,
-                mcp: Mutex::new(mcp),
-            }),
+            dir: dir.to_path_buf(),
+            provision,
+            offers,
+            mcp: Mutex::new(mcp),
         }
     }
 
@@ -107,35 +100,35 @@ impl Machine {
     /// command (`mcp_command`), which pipes to the socket the node bound,
     /// named in the session's environment.
     pub fn start(&self) {
-        if let Err(e) = std::fs::create_dir_all(&self.home.dir) {
+        if let Err(e) = std::fs::create_dir_all(&self.dir) {
             log::warn!("not serving the Beep MCP server or noting what is open: {e}");
         }
 
         self.reopen();
-        let home = self.home.clone();
+        let dir = self.dir.clone();
+        let provision = self.provision.clone();
+        let offers = self.offers.clone();
+        let mcp = lock(&self.mcp).take();
         async_runtime::spawn(async move {
-            let _provision = home.provision.start();
-            let _adapters = home
-                .offers
+            let _provision = provision.start();
+            let _adapters = offers
                 .agents
                 .catalog
-                .install_adapters(home.dir.clone(), Vec::new());
-            let _upkeep = home.offers.agents.start_upkeep();
-            let _events = home.offers.agents.events.forward_system();
-            let _mcp = lock(&home.mcp)
-                .take()
-                .map(|socket| tools::serve(socket, Node::of(&home.offers)));
+                .install_adapters(dir.clone(), Vec::new());
+            let _upkeep = offers.agents.start_upkeep();
+            let _events = offers.agents.events.forward_system();
+            let _mcp = mcp.map(|socket| tools::serve(socket, Node::of(&offers)));
             // Terminal Claude Code sessions report their state here; the
             // MCP server stops when this task does, with the app. The
             // phones on this Mac's adb go to the desktops that follow them.
             tokio::join!(
                 async {
-                    if let Err(e) = home.offers.occupancy.listen_hooks(&home.dir).await {
+                    if let Err(e) = offers.occupancy.listen_hooks(&dir).await {
                         log::warn!("not taking Claude Code hooks: {e:#}");
                     }
                 },
                 async {
-                    if let Err(e) = home.offers.occupancy.listen_presence(&home.dir).await {
+                    if let Err(e) = offers.occupancy.listen_presence(&dir).await {
                         log::warn!("not taking session presence: {e:#}");
                     }
                 },
@@ -148,9 +141,10 @@ impl Machine {
     /// Sessions and terminals open when the app last quit or crashed open
     /// again, and the note of what is open is kept from then on.
     fn reopen(&self) {
-        let home = self.home.clone();
+        let dir = self.dir.clone();
+        let offers = self.offers.clone();
         *lock(&self.keeping) = Some(async_runtime::spawn(async move {
-            link::reopen_and_keep(&home.dir, &home.offers.agents).await;
+            link::reopen_and_keep(&dir, &offers.agents).await;
         }));
     }
 
@@ -159,7 +153,8 @@ impl Machine {
     /// the app and stay in the note.
     pub fn quit(&self) -> impl Future<Output = ()> + Send + 'static {
         let keeping = lock(&self.keeping).take();
-        let home = self.home.clone();
+        let dir = self.dir.clone();
+        let offers = self.offers.clone();
         async move {
             if let Some(keeping) = keeping {
                 keeping.abort();
@@ -167,7 +162,7 @@ impl Machine {
                 let _ = keeping.await;
             }
 
-            if let Err(e) = link::note_on_quit(&home.dir, &home.offers.agents) {
+            if let Err(e) = link::note_on_quit(&dir, &offers.agents) {
                 log::warn!("what is open will not open again: {e:#}");
             }
         }
@@ -175,7 +170,7 @@ impl Machine {
 
     /// What this node serves.
     pub fn offers(&self) -> Bound {
-        self.home.offers.clone()
+        self.offers.clone()
     }
 
     /// The name this Mac has in the mesh.
@@ -201,7 +196,7 @@ impl Machine {
     /// Lends this Mac to the other devices of the mesh, or not, to match the
     /// setting.
     pub fn sync(&self, prefs: &Prefs) {
-        self.home.offers.lend_to_peers(prefs.use_mac());
+        self.offers.lend_to_peers(prefs.use_mac());
     }
 }
 
