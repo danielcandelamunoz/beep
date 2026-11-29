@@ -1,5 +1,5 @@
 //! Where the machine's Syncthing listens and which folders it keeps in step,
-//! as its `config.xml` and its REST API say (`Daemon`).
+//! as its `config.xml` and its REST API say .
 
 use crate::fs::paths;
 use anyhow::{Context, Result, bail};
@@ -37,88 +37,67 @@ pub(crate) struct Gui {
     key: SecretString,
 }
 
-pub struct Daemon {
-    /// Folders that may hold `config.xml`; the first that does is read.
-    homes: Vec<PathBuf>,
-    /// The user's home: what `~` means, and where the marker search stops.
-    home: Option<PathBuf>,
+/// The last event after `since`, once there is one, or `None` when
+/// `CHANGE_WAIT` passes without any. `homes` may hold `config.xml`.
+pub(crate) async fn next_event(homes: &[PathBuf], since: u64) -> Result<Option<u64>> {
+    let gui = gui(homes).await?;
+    let wait = CHANGE_WAIT.as_secs();
+    let path = format!("/rest/events?events={EVENTS}&since={since}&timeout={wait}");
+    let events = timeout(CHANGE_WAIT + TIMEOUT, get(&gui, &path))
+        .await
+        .context("waiting for Syncthing's events")??;
+    let events: Vec<RawEvent> =
+        serde_json::from_slice(&events).context("Syncthing's events do not read")?;
+    Ok(events.iter().map(|event| event.id).max())
 }
 
-impl Daemon {
-    /// The Syncthing of the user running the node, in its usual places.
-    pub fn local() -> Self {
-        Self::at(default_homes(), dirs::home_dir())
-    }
+/// The GUI to ask, from the `config.xml` in the first of `homes` that has one.
+pub(crate) async fn gui(homes: &[PathBuf]) -> Result<Gui> {
+    let homes = homes.to_vec();
+    spawn_blocking(move || find_gui(&homes))
+        .await
+        .context("reading Syncthing's config did not finish")??
+        .context("Syncthing has no config here")
+}
 
-    /// A Syncthing whose `config.xml` is in the first of `homes` that has
-    /// one, for a user whose home is `home`.
-    pub fn at(homes: Vec<PathBuf>, home: Option<PathBuf>) -> Self {
-        Self { homes, home }
-    }
+/// The folders the API lists, or `None` when it cannot be asked. `home` is
+/// what `~` means.
+pub(crate) async fn folders(
+    homes: &[PathBuf],
+    home: Option<&Path>,
+) -> Option<Vec<SyncthingFolder>> {
+    let gui = match gui(homes).await {
+        Ok(gui) => gui,
+        Err(e) => {
+            log::debug!("Syncthing cannot be asked: {e:#}");
+            return None;
+        }
+    };
+    let raw = match timeout(TIMEOUT, fetch(&gui)).await {
+        Ok(Ok(raw)) => raw,
+        Ok(Err(e)) => {
+            log::debug!("Syncthing did not list its folders: {e:#}");
+            return None;
+        }
+        Err(e) => {
+            log::debug!("Syncthing did not list its folders: {e:#}");
+            return None;
+        }
+    };
 
-    /// The user's home, where the search for markers stops.
-    pub fn home(&self) -> Option<&Path> {
-        self.home.as_deref()
-    }
+    let home = home.map(Path::to_owned);
 
-    /// The last event after `since`, once there is one, or `None` when
-    /// `CHANGE_WAIT` passes without any.
-    pub async fn next_event(&self, since: u64) -> Result<Option<u64>> {
-        let gui = self.gui().await?;
-        let wait = CHANGE_WAIT.as_secs();
-        let path = format!("/rest/events?events={EVENTS}&since={since}&timeout={wait}");
-        let events = timeout(CHANGE_WAIT + TIMEOUT, get(&gui, &path))
-            .await
-            .context("waiting for Syncthing's events")??;
-        let events: Vec<RawEvent> =
-            serde_json::from_slice(&events).context("Syncthing's events do not read")?;
-        Ok(events.iter().map(|event| event.id).max())
-    }
-
-    /// The GUI to ask, from `config.xml`.
-    pub(crate) async fn gui(&self) -> Result<Gui> {
-        let homes = self.homes.clone();
-        spawn_blocking(move || find_gui(&homes))
-            .await
-            .context("reading Syncthing's config did not finish")??
-            .context("Syncthing has no config here")
-    }
-
-    /// The folders the API lists, or `None` when it cannot be asked.
-    pub async fn folders(&self) -> Option<Vec<SyncthingFolder>> {
-        let gui = match self.gui().await {
-            Ok(gui) => gui,
-            Err(e) => {
-                log::debug!("Syncthing cannot be asked: {e:#}");
-                return None;
-            }
-        };
-        let raw = match timeout(TIMEOUT, fetch(&gui)).await {
-            Ok(Ok(raw)) => raw,
-            Ok(Err(e)) => {
-                log::debug!("Syncthing did not list its folders: {e:#}");
-                return None;
-            }
-            Err(e) => {
-                log::debug!("Syncthing did not list its folders: {e:#}");
-                return None;
-            }
-        };
-
-        let home = self.home.clone();
-
-        match spawn_blocking(move || resolve(raw, home.as_deref())).await {
-            Ok(folders) => Some(folders),
-            Err(e) => {
-                log::warn!("resolving Syncthing's folders did not finish: {e}");
-                None
-            }
+    match spawn_blocking(move || resolve(raw, home.as_deref())).await {
+        Ok(folders) => Some(folders),
+        Err(e) => {
+            log::warn!("resolving Syncthing's folders did not finish: {e}");
+            None
         }
     }
 }
 
 /// Where Syncthing keeps `config.xml` on this OS, most likely first.
-fn default_homes() -> Vec<PathBuf> {
+pub(crate) fn default_homes() -> Vec<PathBuf> {
     let mut homes = Vec::new();
     #[cfg(target_os = "macos")]
     homes.extend(dirs::config_dir().map(|dir| dir.join("Syncthing")));

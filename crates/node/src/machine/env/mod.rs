@@ -148,8 +148,7 @@ async fn probe_machine() -> EnvReport {
         avds: avds().await,
         apps: apps::apps().await,
         gpus: gpu::gpus().await,
-        syncthing: syncthing::Daemon::local()
-            .folders()
+        syncthing: syncthing::folders(&syncthing::default_homes(), dirs::home_dir().as_deref())
             .await
             .unwrap_or_default(),
         // Filled in by the status stream, which knows the installs.

@@ -4,7 +4,7 @@
 //! Syncthing is not kept in step, so Beep syncs it until Syncthing resumes it.
 
 use crate::machine::env::syncthing::{
-    CHANGE_WAIT, Daemon, Gui, TIMEOUT, fetch, get, query_value, real, request, resolve,
+    self, CHANGE_WAIT, Gui, TIMEOUT, fetch, get, query_value, real, request, resolve,
 };
 use anyhow::{Context, Result};
 use beep_proto::node::SyncthingFolder;
@@ -12,7 +12,6 @@ use futures::{StreamExt, stream::FuturesUnordered};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 use tokio::{
     task::spawn_blocking,
@@ -48,28 +47,27 @@ impl Managed {
 /// The machine's Syncthing, as far as it can be found.
 #[derive(Clone)]
 pub struct Syncthing {
-    inner: Arc<Daemon>,
+    /// Folders that may hold `config.xml`; the first that does is read.
+    homes: Vec<PathBuf>,
+    /// The user's home: what `~` means, and where the marker search stops.
+    home: Option<PathBuf>,
 }
 
 impl Syncthing {
     /// The GUI to ask, from `config.xml`.
     async fn gui(&self) -> Result<Gui> {
-        self.inner.gui().await
+        syncthing::gui(&self.homes).await
     }
 
     /// The Syncthing of the user running the node, in its usual places.
     pub fn local() -> Self {
-        Self {
-            inner: Arc::new(Daemon::local()),
-        }
+        Self::at(syncthing::default_homes(), dirs::home_dir())
     }
 
     /// A Syncthing whose `config.xml` is in the first of `homes` that has
     /// one, for a user whose home is `home`.
     pub fn at(homes: Vec<PathBuf>, home: Option<PathBuf>) -> Self {
-        Self {
-            inner: Arc::new(Daemon::at(homes, home)),
-        }
+        Self { homes, home }
     }
 
     /// The Syncthing folder that keeps `folder` in step, if any. Asks
@@ -77,14 +75,14 @@ impl Syncthing {
     /// answer, a `.stfolder` marker in the folder or above it, up to home,
     /// counts. Never fails: what cannot be read counts as not managed.
     pub async fn check(&self, folder: &Path) -> Option<Managed> {
-        let listed = self.inner.folders().await;
+        let listed = syncthing::folders(&self.homes, self.home.as_deref()).await;
         self.decide(folder, listed).await
     }
 
     /// `check` for many folders at once: Syncthing is asked once and every
     /// folder is decided at the same time. The answers are in `folders`' order.
     pub async fn check_all(&self, folders: &[PathBuf]) -> Vec<Option<Managed>> {
-        let listed = self.inner.folders().await;
+        let listed = syncthing::folders(&self.homes, self.home.as_deref()).await;
         let mut deciding: FuturesUnordered<_> = folders
             .iter()
             .enumerate()
@@ -106,7 +104,7 @@ impl Syncthing {
     /// `CHANGE_WAIT` has passed. `since` is the last event seen, 0 at first.
     /// When its events cannot be read, waits out `CHANGE_WAIT`.
     pub(crate) async fn changed(&self, since: &mut u64) {
-        match self.inner.next_event(*since).await {
+        match syncthing::next_event(&self.homes, *since).await {
             Ok(last) => *since = last.unwrap_or(*since),
             Err(e) => {
                 log::debug!("Syncthing's events did not read: {e:#}");
@@ -120,12 +118,14 @@ impl Syncthing {
     /// Every folder Syncthing keeps in step, as its API lists them less the
     /// paused ones; empty when it does not answer.
     pub async fn folders(&self) -> Vec<SyncthingFolder> {
-        self.inner.folders().await.unwrap_or_default()
+        syncthing::folders(&self.homes, self.home.as_deref())
+            .await
+            .unwrap_or_default()
     }
 
     async fn decide(&self, folder: &Path, listed: Option<Vec<SyncthingFolder>>) -> Option<Managed> {
         let folder = folder.to_owned();
-        let home = self.inner.home().map(Path::to_owned);
+        let home = self.home.clone();
         let decided = spawn_blocking(move || {
             let folder = real(&folder);
             let home = home.as_deref().map(real);
