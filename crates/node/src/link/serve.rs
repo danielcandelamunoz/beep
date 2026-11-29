@@ -316,7 +316,6 @@ impl Peers {
             team,
             offers: Mutex::new(offers),
             later: watch::channel(BTreeSet::new()).0,
-            active: Mutex::new(None),
             follower: Mutex::new(None),
             installed,
             _following: OnceLock::new(),

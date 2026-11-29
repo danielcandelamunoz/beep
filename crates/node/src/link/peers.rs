@@ -18,7 +18,7 @@ use crate::{
     watchdog::{self, Step},
 };
 use anyhow::{Context, Result, bail};
-use beep_mesh::{DeviceKind, Invitation, JoinProtocol, Mesh, MeshProtocol, PeerStream};
+use beep_mesh::{DeviceKind, Invitation, Mesh, PeerStream};
 use beep_proto::node::{EnvReport, LinkRx, LinkTx, status::Report};
 use beep_proto::watched;
 #[cfg(feature = "cli")]
@@ -65,14 +65,6 @@ const REPORT: &str = "report ";
 /// How long a channel may wait for its opening frame.
 pub(super) const CHANNEL_OPEN_WAIT: Duration = Duration::from_secs(10);
 
-/// What the node holds once it is in a mesh: the mesh itself is read from
-/// `Offers::mesh`. The mesh stops with its last clone.
-#[derive(Clone)]
-pub(super) struct Protocols {
-    peer: MeshProtocol,
-    join: JoinProtocol,
-}
-
 /// A mesh the node took, with the streams its peers open on it. `install`
 /// takes them as it sets the mesh, so none is refused in between.
 pub(super) struct Installed {
@@ -88,7 +80,6 @@ pub(super) struct Inner {
     pub(super) offers: Mutex<Offers>,
     /// Protocols a host will offer once its services are up.
     pub(super) later: watch::Sender<BTreeSet<String>>,
-    pub(super) active: Mutex<Option<Protocols>>,
     /// Applies the mesh's state to the node while it is a member: started
     /// by `from_mesh::run` when the mesh or the transfers are set, and ended
     /// by `leave`.
@@ -180,12 +171,6 @@ impl Peers {
 
         // The gateway stopped with the follower: no team is served from here.
         self.inner.team.reset();
-        crate::lock(&self.inner.active).take();
-    }
-
-    /// One of the active protocols, without a handle on the mesh itself.
-    fn protocols<P>(&self, take: impl FnOnce(&Protocols) -> P) -> Option<P> {
-        crate::lock(&self.inner.active).as_ref().map(take)
     }
 
     /// The `beep-peer/2` handler.
@@ -343,14 +328,11 @@ impl Peers {
     /// Takes `mesh` as the node's membership; its peers' streams are served
     /// from here on, by `streams::serve_meshes`.
     pub fn install(&self, mesh: Mesh) {
-        let (peer, join) = mesh.protocols();
         // Taken here, so a stream a peer opens at once is not refused.
         let incoming = mesh.incoming();
-        // The mesh first: `active` needs it with the protocols, and the
-        // streams are served only while it is the node's.
+        // The streams are served only while the mesh is the node's.
         self.inner.offers().mesh.set(mesh.clone());
         self.inner.installed.send(Installed { mesh, incoming }).ok();
-        *crate::lock(&self.inner.active) = Some(Protocols { peer, join });
     }
 
     /// The node's transfer and sync services started: the mesh drives them.
@@ -365,9 +347,11 @@ pub struct PeerAlpn(Peers);
 
 impl ProtocolHandler for PeerAlpn {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        match self.0.protocols(|active| active.peer.clone()) {
-            // Only the protocol is kept for the connection's life: `active`
-            // holds the mesh, and a leave waits for every holder of that.
+        // Only the protocol is kept for the connection's life: a leave waits
+        // for every holder of the mesh.
+        let peer = self.0.inner.active().map(|mesh| mesh.protocols().0);
+
+        match peer {
             Some(peer) => peer.accept(connection).await,
             None => {
                 connection.close(1u32.into(), b"not in a mesh");
@@ -384,7 +368,9 @@ pub struct JoinAlpn(Peers);
 
 impl ProtocolHandler for JoinAlpn {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        match self.0.protocols(|active| active.join.clone()) {
+        let join = self.0.inner.active().map(|mesh| mesh.protocols().1);
+
+        match join {
             Some(join) => join.accept(connection).await,
             None => {
                 connection.close(1u32.into(), b"not in a mesh");
