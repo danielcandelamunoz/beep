@@ -43,10 +43,6 @@ const HOST_TIMEOUT: Duration = Duration::from_secs(15);
 const LOOK: Duration = Duration::from_secs(6);
 
 /// The desktop's view of the mesh for one call.
-/// Takes the project lists a desk reads, for the pages that show them.
-pub(crate) type ListsShare =
-    std::sync::Arc<dyn Fn(&str, &beep_proto::LabeledProjectLists) + Send + Sync>;
-
 pub struct Desk {
     pub(crate) machines: Arc<Machines>,
     pub(crate) mesh: Mesh,
@@ -55,8 +51,6 @@ pub struct Desk {
     pub(crate) settle: Duration,
     /// Where GitHub's API is, when it is not github.com.
     pub(crate) github_api: Option<String>,
-    /// Takes the project lists this desk reads, for the session's pages.
-    pub(crate) lists_share: Option<ListsShare>,
 }
 
 impl Desk {
@@ -75,7 +69,6 @@ impl Desk {
             hosts,
             settle: crate::usage_cache::SETTLE,
             github_api: None,
-            lists_share: None,
         })
     }
 

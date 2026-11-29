@@ -190,6 +190,8 @@ impl GitKept {
 pub struct GitUpdate {
     pub items: OpenedItems,
     pub kept: GitKept,
+    /// The lists read from the hosts in this run, by project; none for a run kept from before.
+    pub read: Vec<(String, LabeledProjectLists)>,
 }
 
 /// The last run, and the tokens and projects it was read with, so a change of either reads again.
@@ -215,7 +217,10 @@ fn fresh(key: &[String]) -> Option<GitUpdate> {
         .iter()
         .any(|host| host.error.is_some());
     let ttl = if failed { FRESH_AFTER_ERROR } else { FRESH };
-    (last.key == key && last.at.elapsed() < ttl).then(|| last.update.clone())
+    (last.key == key && last.at.elapsed() < ttl).then(|| GitUpdate {
+        read: Vec::new(),
+        ..last.update.clone()
+    })
 }
 
 /// One step of a run: a source that answered.
@@ -306,6 +311,7 @@ impl Desk {
         let turns = &turns;
         let mut queue: VecDeque<String> = names.into();
         let mut reading = 0;
+        let mut listed = Vec::new();
         let mut steps: FuturesUnordered<BoxFuture<'_, Step>> = FuturesUnordered::new();
 
         for (index, login) in logins.iter().enumerate() {
@@ -339,6 +345,11 @@ impl Desk {
                     reading -= 1;
                     let repos = repos_of(std::slice::from_ref(&read));
                     let name = read.name.clone();
+
+                    if let Ok(lists) = &read.result {
+                        listed.push((name.clone(), lists.clone()));
+                    }
+
                     sources.take_project(read, hosts.get(&name).map(String::as_str));
 
                     if !repos.is_empty() {
@@ -360,6 +371,7 @@ impl Desk {
         let update = GitUpdate {
             items: sources.items(),
             kept: sources.saved(),
+            read: listed,
         };
         *BOARD.lock().unwrap_or_else(PoisonError::into_inner) = Some(Last {
             key,

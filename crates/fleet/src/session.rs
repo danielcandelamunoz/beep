@@ -8,9 +8,11 @@ use crate::{
     changed::{Changed, ProjectRead},
     desk::{Desk, DesktopHosts},
     error::{FleetError, Result},
+    git_board::{GitKept, GitUpdate},
     machines::Machines,
 };
 use crate::{usage::freshest, usage_cache::PlanFollow};
+use beep_projects::git_items::board::OpenedItems;
 use beep_proto::watched;
 use beep_proto::{
     HostedRuns, LabeledProjectLists, PlanLimits, ProjectRunDetail, SpendPeriod, SpendReport,
@@ -30,7 +32,7 @@ use std::{
 use tokio::{
     sync::{
         Semaphore,
-        mpsc::{self, UnboundedReceiver, UnboundedSender},
+        mpsc::{self, Sender, UnboundedReceiver, UnboundedSender},
         watch,
     },
     task::JoinSet,
@@ -306,7 +308,7 @@ pub struct Session {
     changes: UnboundedSender<Changed>,
     /// The feed's one reader, until the follower takes it.
     follower: Mutex<Option<UnboundedReceiver<Changed>>>,
-    lists: Arc<Cache<String, LabeledProjectLists>>,
+    lists: Cache<String, LabeledProjectLists>,
     runs: Cache<String, HostedRuns>,
     run_reads: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
     /// Runs opened, by project, host and run id.
@@ -318,7 +320,7 @@ pub struct Session {
     following: AtomicUsize,
     /// Rises when what was read may no longer be what a read would give, so a read that started
     /// before is not kept.
-    epoch: Arc<AtomicU64>,
+    epoch: AtomicU64,
     /// Bounds the background reads.
     limit: Arc<Semaphore>,
     /// The background reads, owned here: they stop with the session.
@@ -346,14 +348,14 @@ impl Session {
             hosts: DesktopHosts::new(changes.clone())?,
             changes,
             follower: Mutex::new(Some(follower)),
-            lists: Arc::default(),
+            lists: Cache::default(),
             runs: Cache::default(),
             run_reads: Mutex::default(),
             run_details: Cache::default(),
             spent: Spent::new(saved),
             spend_waited: AtomicBool::new(false),
             following: AtomicUsize::new(0),
-            epoch: Arc::default(),
+            epoch: AtomicU64::new(0),
             limit: Arc::new(Semaphore::new(READS_AT_ONCE)),
             tasks: Mutex::default(),
             checkouts_synced: AtomicBool::new(false),
@@ -368,15 +370,6 @@ impl Session {
             .map_err(|_| FleetError::NoMesh("still opening".into()))??;
         desk.settle = self.options.settle;
         desk.github_api.clone_from(&self.options.github_api);
-        let (lists, changes, epoch) =
-            (self.lists.clone(), self.changes.clone(), self.epoch.clone());
-        let started = epoch.load(Ordering::Relaxed);
-        // A read after a `forget` is not kept.
-        desk.lists_share = Some(Arc::new(move |project, read| {
-            if started == epoch.load(Ordering::Relaxed) {
-                keep_lists(&lists, &changes, project.to_owned(), read.clone());
-            }
-        }));
 
         if !self.checkouts_synced.swap(true, Ordering::Relaxed)
             && let Err(e) = desk.sync_all_checkouts().await
@@ -421,6 +414,25 @@ impl Session {
         }
 
         Ok(read)
+    }
+
+    /// Home's open items. The lists it read for each project are kept as the project page's, so
+    /// the page does not read them again.
+    pub async fn git_items_with(
+        &self,
+        kept: Option<GitKept>,
+        progress: Option<&Sender<OpenedItems>>,
+    ) -> Result<GitUpdate> {
+        let started = self.epoch.load(Ordering::Relaxed);
+        let done = self.desk().await?.git_items_with(kept, progress).await?;
+
+        if started == self.epoch.load(Ordering::Relaxed) {
+            for (project, read) in &done.read {
+                keep_lists(&self.lists, &self.changes, project.clone(), read.clone());
+            }
+        }
+
+        Ok(done)
     }
 
     /// Reads the lists unless a read younger than `age` is held, and tells of a change, so what
