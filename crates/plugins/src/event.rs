@@ -161,8 +161,8 @@ impl Mailbox {
         }
     }
 
-    /// The topic updates that waited. Apart from `take`, so a hidden plugin's
-    /// updates stay until it shows.
+    /// The topic updates that waited. Apart from `take`, so the mail `draw`
+    /// takes before the first render delivers none of them.
     pub(crate) fn take_deliveries(&self) -> Vec<Delivery> {
         std::mem::take(&mut *locked(&self.deliveries))
     }
