@@ -140,7 +140,7 @@ pub(crate) fn opening(app: &AppHandle, title: &str, body: &str, target: CenterTa
 /// What a click on `notice` opens.
 fn click_target(notice: &Notice) -> CenterTarget {
     match notice.session_id.parse::<AgentNoticeKey>() {
-        Ok(key) => CenterTarget::Agent(AgentTarget::notified(&key)),
+        Ok(key) => CenterTarget::Agent(AgentTarget::notified(&key).in_folder(&notice.cwd)),
         Err(_) => CenterTarget::Home,
     }
 }

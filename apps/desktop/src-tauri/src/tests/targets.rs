@@ -29,6 +29,15 @@ fn a_project_window_hands_its_targets_to_the_main_window() {
         read(r#"{"projects":{"project":"org/site"}}"#),
         Some(CenterTarget::Projects {
             project: Some("org/site".into()),
+            tile: None,
+            run: None,
+        })
+    );
+    assert_eq!(
+        read(r#"{"projects":{"project":"org/site","tile":"machines"}}"#),
+        Some(CenterTarget::Projects {
+            project: Some("org/site".into()),
+            tile: Some("machines".into()),
             run: None,
         })
     );
@@ -36,6 +45,7 @@ fn a_project_window_hands_its_targets_to_the_main_window() {
         read(r#"{"projects":{"project":null}}"#),
         Some(CenterTarget::Projects {
             project: None,
+            tile: None,
             run: None
         })
     );

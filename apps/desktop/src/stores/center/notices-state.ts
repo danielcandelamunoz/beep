@@ -1,6 +1,7 @@
 // The bell's logic, with no page behind it: what the mesh told this Mac
 // (notes, kept here), which are read, and what the bell shows.
 import type { PaneTarget } from "../../shell/bar/pane.ts";
+import { projectOf } from "../agents/running-state.ts";
 import type { ProjectsArg } from "./state.ts";
 import { bytes, formatAgo } from "../../ui/format.ts";
 
@@ -164,4 +165,32 @@ export function subLine(i: Note, ago: string, chat: string | null = null): strin
 /// The coding agent a note is about, such as `claude`.
 export function noteAgent(i: Note): string | null {
   return i.target && typeof i.target === "object" && "agent" in i.target ? i.target.agent.agent : null;
+}
+
+/// The project `i` belongs to, when one can be told from the note, the loaded
+/// sessions or the imported projects.
+export function noteProject(
+  i: Note,
+  sessions: readonly { machine_id: string; id: string; cwd: string; place?: { main?: string | null } | null }[] = [],
+  projects: Parameters<typeof projectOf>[1] = [],
+  mainOf?: (row: { machine_id: string; agent: string; id: string; external?: boolean }) => string | null | undefined,
+): string | null {
+  if (i.kind === "conflict") return conflictProject(i);
+  if (i.target && typeof i.target === "object" && "projects" in i.target) return i.target.projects.project ?? null;
+  if (i.kind === "move_failed" && i.source) return i.source;
+  if (!i.target || typeof i.target !== "object" || !("agent" in i.target)) return null;
+
+  const agent = i.target.agent;
+  const row = sessions.find(s => s.machine_id === agent.machine_id && s.id === agent.id);
+  const cwd = row?.cwd || agent.cwd;
+  const main = row?.place?.main ?? agent.place?.main ?? (agent.agent ? mainOf?.({ machine_id: agent.machine_id, agent: agent.agent, id: agent.id, external: agent.external }) : null);
+  const found = projectOf({ machine_id: agent.machine_id, cwd, main }, projects)?.name ?? null;
+  if (found) return found;
+
+  if (!cwd && !main) {
+    const byTitle = projects.find(p => i.title.startsWith(`${p.name}: `));
+    if (byTitle) return byTitle.name;
+  }
+
+  return null;
 }

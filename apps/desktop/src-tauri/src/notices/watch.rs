@@ -603,8 +603,25 @@ fn moved(fleet: &Fleet, record: &SessionMove, id: String) -> Note {
         question: None,
         machine_name: fleet.name_of(record.from),
     };
+    let cwd = fleet
+        .mesh()
+        .and_then(|mesh| {
+            beep_fleet::places(&mesh, &record.project)
+                .into_iter()
+                .find(|(machine, _)| *machine == record.from)
+                .map(|(_, folder)| {
+                    if record.path.is_empty() {
+                        folder
+                    } else {
+                        format!("{}/{}", folder.trim_end_matches(['/', '\\']), record.path)
+                    }
+                })
+        })
+        .unwrap_or_default();
     Note {
-        target: Some(CenterTarget::Agent(AgentTarget::notified(&key))),
+        target: Some(CenterTarget::Agent(
+            AgentTarget::notified(&key).in_folder(&cwd),
+        )),
         ..Note::new(
             NoteKind::MoveFailed,
             id,

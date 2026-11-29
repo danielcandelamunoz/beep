@@ -49,7 +49,7 @@ import { itemScroll, setHeroCard, trackpadSwipe, withMove } from "../../ui/motio
 import { pa, projectChanged } from "../../stores/project/barstate.ts";
 import { newThreadHere } from "../../parts/session/agents.ts";
 import { AG, type AgentRow } from "../../stores/agents/agents-state.ts";
-import { debugWithAgent, initPaneView, readPending, showPending } from "./pane.tsx";
+import { debugWithAgent, initPaneView, markCenterReady, readPending, showPending } from "./pane.tsx";
 import { homeCached, refresh } from "../../parts/center/refresh.ts";
 import { openSettings, embedView, unembedView, closeSettings, openMachineSettings } from "../settings/sheet.ts";
 import { openChatSkills, openProjectSkills } from "../../screens/project/project-skills.tsx";
@@ -260,24 +260,31 @@ windowRequests.follow(request => {
 /// know it, or for the main window what the bar or tray asked for. Asked at load, beside the
 /// kept views and Home's reads.
 type Opening = { alone: null; pending: CenterTarget | null }
-  | { alone: Alone; saved: ReturnType<typeof savedWindowSession> };
+  | { alone: Alone; pending: CenterTarget | null; saved: ReturnType<typeof savedWindowSession> };
 
 async function readOpening(): Promise<Opening> {
   const alone = await invoke<Alone | null>("center_window_alone").catch(() => null);
   if (!alone) mountNotices();
   document.addEventListener("keydown", onWindowKey);
 
-  if (!alone) return { alone, pending: await readPending() };
+  const pending = await readPending();
+  if (!alone) return { alone, pending };
   const saved = savedWindowSession();
-  if (alone.kind === "chat" || saved) await ensureSessions().catch(() => {});
-  return { alone, saved };
+  if (alone.kind === "chat" || saved || pending) await ensureSessions().catch(() => {});
+  return { alone, pending, saved };
 }
 
 function start(opening: Opening) {
   dropKeptFrame();
   document.title = windowTitle(opening.alone);
-  if (!opening.alone) return showPending(opening.pending, "home");
+  if (!opening.alone) {
+    showPending(opening.pending, "home");
+    markCenterReady();
+    return;
+  }
   openDetachedWindow(opening.alone, opening.saved);
+  if (opening.pending) showPending(opening.pending, null);
+  markCenterReady();
 }
 
 /// Shows the views the app kept from its last answers, so the window

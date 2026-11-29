@@ -1,7 +1,9 @@
 // The bar's page as a pane in the window: its header, and handoffs from
 // other windows.
 import { ensureMac } from "../../stores/machines/machine-store.ts";
-import { invoke, listen } from "../../ui/tauri.ts";
+import { placeOf } from "../../stores/agents/place.ts";
+import { sessions } from "../../stores/agents/sessions.ts";
+import { invoke } from "../../ui/tauri.ts";
 import { changeListeners, type View } from "../../stores/bar/core.ts";
 import { pane } from "../bar/pane.ts";
 import type { CenterTarget } from "../../stores/project/projectwindow.ts";
@@ -111,10 +113,32 @@ export function showPending(target: CenterTarget | null, fallback: "home" | null
     return showNotices();
   }
 
+  if (typeof target === "object" && "agent" in target) {
+    const row = sessions.find(s => s.machine_id === target.agent.machine_id && s.id === target.agent.id);
+    const place = row?.place ?? target.agent.place ?? placeOf(target.agent);
+    const agent = { ...(row ?? target.agent), ...(place ? { place } : {}), ...(target.agent.reviewer ? { reviewer: true } : {}) };
+    go("pane", { agent });
+    ensureHome();
+    return;
+  }
+
   go("pane", target);
   // Home is not on screen, but the sidebar counts come from it. After the
   // first load its topics keep them current.
   ensureHome();
 }
 
-listen("center-open", () => takePending(null));
+let centerReady = false;
+let pendingQueued = false;
+
+export function markCenterReady() {
+  centerReady = true;
+  if (!pendingQueued) return;
+  pendingQueued = false;
+  void takePending(null);
+}
+
+void window.__TAURI__.webviewWindow.getCurrentWebviewWindow().listen("center-open", () => {
+  if (centerReady) void takePending(null);
+  else pendingQueued = true;
+});

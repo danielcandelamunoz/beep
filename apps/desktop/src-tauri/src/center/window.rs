@@ -225,6 +225,18 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> Result<()> {
     bring_up(&window)
 }
 
+/// Brings up detached window `label` when it is already open; `false` when it
+/// is not.
+pub(crate) fn focus_open<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<bool> {
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(false);
+    };
+    bar::hide(app);
+    join_dock(app);
+    bring_up(&window)?;
+    Ok(true)
+}
+
 /// Closing the main window hides it instead, so it keeps its page and data
 /// and reopens at once. Its data keeps syncing slowly while hidden.
 /// False for any other window, which closes.

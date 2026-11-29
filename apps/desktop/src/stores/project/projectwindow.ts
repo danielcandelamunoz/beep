@@ -2,6 +2,7 @@
 import type { MouseEventHandler } from "react";
 import type { PaneTarget } from "../../shell/bar/pane.ts";
 import { windowPreferenceKey } from "../../ui/window-layout.ts";
+import type { WorkPlace } from "../agents/place-state.ts";
 import type { Location } from "../center/state.ts";
 
 /// What a click needs to say, as a `MouseEvent` has it.
@@ -121,7 +122,7 @@ function chatRoute(sessions: readonly { machine_id: string; id: string }[], page
 
 /// What the main window is asked to show (`CenterTarget` in center.rs).
 export type CenterTarget = "home" | "settings" | "instructions" | "providers" | "terminals" | "machines" | "report"
-  | { agent: AgentTarget } | { projects: { project: string | null; run?: { id: number; host: string } | null } } | { notice: { session: string | null } };
+  | { agent: AgentTarget } | { projects: { project: string | null; tile?: string | null; run?: { id: number; host: string } | null } } | { notice: { session: string | null } };
 
 /// A coding agent session for the main window, every field filled as
 /// `AgentTarget` in center.rs reads it.
@@ -138,6 +139,8 @@ interface AgentTarget {
   started_at: number;
   last_activity: number;
   external: boolean;
+  reviewer?: boolean;
+  place?: WorkPlace | null;
 }
 
 /// The main window's wire target for a typed location. Internal-only pages
@@ -145,7 +148,7 @@ interface AgentTarget {
 export function mainTarget(page: Location): CenterTarget {
   switch (page.view) {
     case "home": case "instructions": case "providers": case "terminals": return page.view;
-    case "projects": return { projects: { project: page.arg?.project ?? null, run: page.arg?.run ?? null } };
+    case "projects": return { projects: { project: page.arg?.project ?? null, ...(page.arg?.tile ? { tile: page.arg.tile } : {}), run: page.arg?.run ?? null } };
     case "pane": return paneTarget(page.arg);
   }
 }
@@ -161,6 +164,8 @@ function paneTarget(target: PaneTarget): CenterTarget {
       id: agent.id, agent: agent.agent ?? "", title: agent.title ?? null, cwd: agent.cwd ?? "",
       status: agent.status ?? "idle", doing: agent.doing ?? null, started_at: agent.started_at ?? 0,
       last_activity: agent.last_activity ?? 0, external: agent.external ?? false,
+      ...(agent.reviewer ? { reviewer: true } : {}),
+      ...(agent.place ? { place: agent.place } : {}),
     } };
   }
 

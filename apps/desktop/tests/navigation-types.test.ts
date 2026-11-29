@@ -35,6 +35,7 @@ test("typed locations preserve the native window targets", () => {
   assert.equal(mainTarget({ view: "home", arg: null }), "home");
   assert.deepEqual(mainTarget({ view: "projects", arg: null }), { projects: { project: null, run: null } });
   assert.deepEqual(mainTarget({ view: "projects", arg: { project: "acme/widget", run: { id: 42, host: "forge" } } }), { projects: { project: "acme/widget", run: { id: 42, host: "forge" } } });
+  assert.deepEqual(mainTarget({ view: "projects", arg: { project: "acme/widget", tile: "machines" } }), { projects: { project: "acme/widget", tile: "machines", run: null } });
   assert.equal(mainTarget({ view: "pane", arg: "settings" }), "settings");
   assert.equal(mainTarget({ view: "pane", arg: "agents" }), "home");
 });

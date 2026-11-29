@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { type Note, type NoteKind, asks, badge, bellLabel, conflictProject, doneLabel, find, fromNote, markRead, noteAgent, opens, copies, copyLine, skillName, subLine, unreadCount, unreadIds, without } from "../src/stores/center/notices-state.ts";
+import { type Note, type NoteKind, asks, badge, bellLabel, conflictProject, doneLabel, find, fromNote, markRead, noteAgent, noteProject, opens, copies, copyLine, skillName, subLine, unreadCount, unreadIds, without } from "../src/stores/center/notices-state.ts";
 
 const note = (id: string, kind: NoteKind, over: Partial<Note> = {}): Note => ({ id, kind, title: `Title ${id}`, text: "", html: "", source: "build-box", at: 1_760_000_000_000, read: false, done: false, target: null, allow_deny: true, ...over });
 const items = (...ids: string[]) => ids.map(id => fromNote(note(id, "finished", { text: `Text ${id}` })));
@@ -105,4 +105,37 @@ test("a skill conflict's copies say when they changed, their size and the newest
   assert.ok(a.here && !a.newest && !b.here && b.newest);
   assert.equal(copyLine(a, now), "Changed 3 h ago · 2.1 KB");
   assert.equal(copyLine(b, now), "Changed 2 min ago · 2.1 KB · newest");
+});
+
+test("a note resolves the project its notification belongs to", () => {
+  const projects = [
+    { name: "acme/mono", machine_id: "m1", folder: "/srv/mono" },
+    { name: "acme/widget", machine_id: "m1", folder: "/srv/mono/apps/widget" },
+  ];
+  const agent = (id: string, cwd = "") => ({
+    kind: "agent", machine_id: "m1", machine_name: "build-box", id, agent: "claude",
+    title: null, cwd, status: "idle", doing: null, started_at: 0, last_activity: 0, external: false,
+  });
+
+  const run = fromNote(note("r", "run", { target: { projects: { project: "acme/widget", run: { id: 7, host: "github.com" } } } }));
+  assert.equal(noteProject(run, [], projects), "acme/widget");
+
+  const conflict = fromNote(note("conflict:acme/widget:build-box", "conflict"));
+  assert.equal(noteProject(conflict, [], projects), "acme/widget");
+
+  const moved = fromNote(note("move:s1:1", "move_failed", { source: "acme/widget", target: { agent: agent("s1") } }));
+  assert.equal(noteProject(moved, [], projects), "acme/widget");
+
+  const nested = fromNote(note("a1", "finished", { target: { agent: agent("s1", "/srv/mono/apps/widget/src") } }));
+  assert.equal(noteProject(nested, [], projects), "acme/widget");
+
+  const worktree = fromNote(note("a2", "asks", { target: { agent: agent("s2") } }));
+  const sessions = [{ machine_id: "m1", id: "s2", cwd: "/srv/worktrees/widget-fix", place: { main: "/srv/mono/apps/widget" } }];
+  assert.equal(noteProject(worktree, sessions, projects), "acme/widget");
+
+  const saved = fromNote(note("a3", "finished", { title: "acme/widget: Tidy docs", target: { agent: agent("s3") } }));
+  assert.equal(noteProject(saved, [], projects), "acme/widget");
+
+  const assistant = fromNote(note("a4", "finished", { title: "Plan trip", target: { agent: agent("s4", "/var/beep/assistant") } }));
+  assert.equal(noteProject(assistant, [], projects), null);
 });

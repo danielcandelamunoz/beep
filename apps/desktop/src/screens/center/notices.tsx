@@ -6,13 +6,14 @@ import { NoticesView } from "./notices-view.tsx";
 // pill, and the notifications pane it opens: what the mesh told this Mac (a
 // coding agent finished or asks, sync conflicts, a failed move, a machine that
 // went offline).
-import type { PaneTarget } from "../../shell/bar/pane.ts";
-import type { ProjectsArg } from "../../stores/center/state.ts";
+import { state, type ProjectsArg } from "../../stores/center/state.ts";
+import { mainTarget, type CenterTarget } from "../../stores/project/projectwindow.ts";
 import { reason } from "../../ui/format.ts";
 import { invoke, listen } from "../../ui/tauri.ts";
 import { commandKey, WINDOWS } from "../../ui/platform.ts";
-import { type Held, type Note, conflictProject, find, fromNote, markRead, opens, skillName, unreadIds, without } from "../../stores/center/notices-state.ts";
+import { type Held, type Note, conflictProject, find, fromNote, markRead, noteProject, opens, skillName, unreadIds, without } from "../../stores/center/notices-state.ts";
 import { go, openScreen } from "../../parts/center/nav.ts";
+import { placeOf } from "../../stores/agents/place.ts";
 import { sessions } from "../../stores/agents/sessions.ts";
 import { chatOf } from "../../stores/agents/threads-state.ts";
 
@@ -113,6 +114,13 @@ export function mountNotices() {
     });
   };
 
+  /// Hands `target` to `project`'s window when one is open; otherwise opens it here.
+  const openInProjectOrHere = (project: string | null, target: CenterTarget, here: () => void) => {
+    void invoke<boolean>("center_open_other", { project, target })
+      .catch(() => false)
+      .then(opened => { if (!opened) here(); });
+  };
+
   /// A row's click: a skill conflict opens in the pane, the rest open what they are about.
   const openItem = (i: Note) => {
     const to = opens(i);
@@ -127,15 +135,33 @@ export function mountNotices() {
     if (!to) return;
     if (i.kind === "run") dismiss([i.id]);
     toggle(false);
-    if (to === "link") invoke("open_url", { url: (i.target as { link: string }).link }).catch(e => console.warn("opening a link:", e));
-    else if (to === "project") go("projects", (i.target as { projects: ProjectsArg }).projects);
-    else if (to === "session") go("pane", i.target as PaneTarget);
-    else if (to === "conflict") openConflict(conflictProject(i));
+    if (i.target && typeof i.target === "object" && "link" in i.target) {
+      invoke("open_url", { url: i.target.link }).catch(e => console.warn("opening a link:", e));
+    } else if (i.target && typeof i.target === "object" && "projects" in i.target) {
+      const { projects } = i.target;
+      if (projects.project) openInProjectOrHere(projects.project, { projects }, () => { go("projects", projects); });
+      else go("projects", projects);
+    } else if (to === "session") {
+      const paneTarget = i.target && typeof i.target === "object" && ("link" in i.target || "projects" in i.target) ? null : i.target;
+      if (paneTarget && typeof paneTarget === "object" && "agent" in paneTarget) {
+        const row = sessions.find(s => s.machine_id === paneTarget.agent.machine_id && s.id === paneTarget.agent.id);
+        const place = row?.place ?? paneTarget.agent.place ?? placeOf(paneTarget.agent);
+        const agent = { ...(row ?? paneTarget.agent), ...(place ? { place } : {}), ...(paneTarget.agent.reviewer ? { reviewer: true } : {}) };
+        const project = noteProject(i, sessions, state.home?.projects ?? [], r => placeOf(r)?.main);
+        openInProjectOrHere(project, mainTarget({ view: "pane", arg: { agent } }), () => { go("pane", paneTarget); });
+      } else {
+        go("pane", paneTarget);
+      }
+    } else if (to === "conflict") openConflict(conflictProject(i));
     else openScreen({ screen: "settings", section: "machines" });
   };
 
   /// A sync conflict opens its project's Machines section, or the projects when the note names none.
-  const openConflict = (project: string | null) => go("projects", { project, tile: project ? "machines" : null });
+  const openConflict = (project: string | null) => {
+    const projects: ProjectsArg = { project, tile: project ? "machines" : null };
+    if (project) openInProjectOrHere(project, { projects }, () => { go("projects", projects); });
+    else go("projects", projects);
+  };
 
   const answer = (i: Note, allow: boolean) => {
     answering.add(i.id);

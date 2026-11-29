@@ -314,7 +314,7 @@ impl Notes {
         } else {
             NoteKind::Finished
         };
-        let target = AgentTarget::notified(key);
+        let target = AgentTarget::notified(key).in_folder(&notice.cwd);
         let target = if reviewer { target.reviewing() } else { target };
         let note = Note {
             text: notice.body.clone(),
@@ -515,6 +515,7 @@ fn run_note(news: &RunNews) -> Option<Note> {
         text,
         target: Some(CenterTarget::Projects {
             project: Some(news.project.clone()),
+            tile: None,
             run: Some(RunAt {
                 id: run.id,
                 host: news.host.clone(),

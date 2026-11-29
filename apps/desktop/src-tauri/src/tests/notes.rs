@@ -160,6 +160,7 @@ fn a_run_says_how_it_ended_on_its_branch_and_opens_it() {
         note.target,
         Some(CenterTarget::Projects {
             project: Some("acme/widget".into()),
+            tile: None,
             run: Some(RunAt {
                 id: 9001,
                 host: "github.com".into()
@@ -210,6 +211,7 @@ fn notice(key: &AgentNoticeKey) -> Notice {
         session_id: key.to_string(),
         title: "Codex is ready".into(),
         body: "The turn ended".into(),
+        cwd: "/srv/widget".into(),
     }
 }
 

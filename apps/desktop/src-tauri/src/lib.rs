@@ -203,6 +203,7 @@ pub fn run() {
                 app.state::<chat::dictation::Dictations>().clear(label);
                 #[cfg(desktop)]
                 chat::mic_media::clear_window(&app.state::<chat::mic_media::SystemMic>(), label);
+                app.state::<center::Pending>().clear(label);
                 center::window::forget(app, label);
                 center::closed(app, label);
             }
@@ -364,6 +365,7 @@ pub fn run() {
             home::center_home,
             center::home_frame::keep_home_frame,
             center::targets::center_open,
+            center::targets::center_open_other,
             center::targets::center_pending,
             center::usage::usage_get,
             store::view_cache::center_cached,

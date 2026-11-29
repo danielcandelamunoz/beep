@@ -1,7 +1,7 @@
 //! The views the window can be asked to open, as the bar, the tray, a notice or another window
 //! name them. Plain data: `center::open_on` carries them out.
 
-use beep_proto::{AgentNoticeKey, SessionId};
+use beep_proto::{AgentNoticeKey, SessionId, node::agent::WorkPlace};
 use serde::{Deserialize, Serialize};
 
 /// A view of the window that the bar, the tray or another window can hand
@@ -20,6 +20,8 @@ pub(crate) enum CenterTarget {
     /// tile with that run open, as a build's notification asks.
     Projects {
         project: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tile: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<RunAt>,
     },
@@ -44,12 +46,12 @@ pub(crate) struct RunAt {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub(crate) struct AgentTarget {
     kind: String,
-    machine_id: String,
+    pub(crate) machine_id: String,
     machine_name: String,
-    id: SessionId,
+    pub(crate) id: SessionId,
     agent: String,
     title: Option<String>,
-    cwd: String,
+    pub(crate) cwd: String,
     status: String,
     doing: Option<String>,
     started_at: u64,
@@ -58,6 +60,9 @@ pub(crate) struct AgentTarget {
     /// A temporary reviewer: it opens beside the diff it reviewed.
     #[serde(default)]
     reviewer: bool,
+    /// Where it works now, so a project window recognizes a linked worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) place: Option<WorkPlace>,
 }
 
 impl AgentTarget {
@@ -84,7 +89,14 @@ impl AgentTarget {
             last_activity: 0,
             external: false,
             reviewer: false,
+            place: None,
         })
+    }
+
+    /// The same session, working in `cwd`.
+    pub(crate) fn in_folder(mut self: Box<Self>, cwd: &str) -> Box<Self> {
+        cwd.clone_into(&mut self.cwd);
+        self
     }
 
     /// The same session, a temporary reviewer.

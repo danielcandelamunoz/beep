@@ -234,6 +234,18 @@ impl Rows {
             .then(|| machine.links.get(session))?
     }
 
+    /// Any session the mirror holds on `machine_id` with id `session`: Beep's own,
+    /// a child or reviewer, or one found by scanning.
+    pub(crate) fn session(&self, machine_id: &str, session: &SessionId) -> Option<&MachineSession> {
+        let machine = self.machines.get(&machine_id.parse::<EndpointId>().ok()?)?;
+        machine
+            .beep
+            .iter()
+            .chain(&machine.children)
+            .chain(&machine.scans)
+            .find(|row| row.id == *session)
+    }
+
     /// Every Beep session the mirror holds, children and reviewers with how they hang.
     pub(crate) fn linked(&self) -> Vec<Linked> {
         let top = |session: &MachineSession| Linked {

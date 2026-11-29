@@ -13,6 +13,8 @@ pub struct Notice {
     pub body: String,
     /// An `AgentNoticeKey`, or empty for a notice about no session.
     pub session_id: String,
+    /// The folder the session works in when the notice is raised.
+    pub cwd: String,
 }
 
 /// The prefix of every key, which no chat or group id has.

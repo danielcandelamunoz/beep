@@ -180,17 +180,49 @@ async fn machine(machines: Arc<Machines>, mesh: Mesh, id: EndpointId, out: mpsc:
 
 /// The name of the project whose checkout on `machine` holds `cwd`, such as `org/web`, the
 /// deepest when checkouts nest.
-fn project_at(mesh: &Mesh, machine: EndpointId, cwd: &str) -> Option<String> {
+pub fn project_at(mesh: &Mesh, machine: EndpointId, cwd: &str) -> Option<String> {
     let cwd = normal(cwd);
+    if cwd.is_empty() {
+        return None;
+    }
 
     projects(mesh)
         .into_iter()
         .filter_map(|stored| {
             let folder = normal(&stored.places.get(&machine)?.folder);
-            within(&cwd, &folder).then_some((folder.len(), stored.name))
+            (!folder.is_empty() && within(&cwd, &folder)).then_some((folder.len(), stored.name))
         })
         .max_by_key(|(depth, _)| *depth)
         .map(|(_, name)| name)
+}
+
+/// The project among `places` (`(project, machine_id, folder)`) whose checkout on `machine`
+/// holds `cwd`, or `main` when `cwd` lies in none: the deepest when checkouts nest.
+pub fn project_holding<'a>(
+    machine: &str,
+    cwd: &str,
+    main: Option<&str>,
+    places: impl Clone + IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+) -> Option<&'a str> {
+    let holding = |path: &str| {
+        let path = normal(path);
+        if path.is_empty() {
+            return None;
+        }
+
+        places
+            .clone()
+            .into_iter()
+            .filter(|(_, m, _)| *m == machine)
+            .filter_map(|(project, _, folder)| {
+                let folder = normal(folder);
+                (!folder.is_empty() && within(&path, &folder)).then_some((folder.len(), project))
+            })
+            .max_by_key(|(depth, _)| *depth)
+            .map(|(_, project)| project)
+    };
+
+    holding(cwd).or_else(|| main.and_then(holding))
 }
 
 /// Follows one of `id`'s streams, again after each break, until the receiver goes or the machine
@@ -322,6 +354,7 @@ async fn stream(
                     title: alert.notice_title(project.as_deref()),
                     body: alert.notice_body(),
                     session_id: key.to_string(),
+                    cwd: alert.cwd,
                 };
                 let options = match alert.kind {
                     beep_proto::node::agent::AlertKind::Asks { question } => question.options,
