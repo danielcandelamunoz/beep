@@ -800,8 +800,9 @@ async fn send_alerts<T: Clone>(
 }
 
 /// Sends the caller what finished turns spent and each agent's plan
-/// usage, reading the plans every `PLAN_EVERY` for all such streams and when the caller asks,
-/// until the caller closes the stream. With `history`, also what sessions
+/// usage, reading the plans every `PLAN_EVERY` for all such streams, after
+/// each finished turn and when the caller asks, until the caller closes the
+/// stream. With `history`, also what sessions
 /// spent as the agents' logs tell it, read for all such streams together.
 async fn send_usage(
     mut tx: LinkTx,
@@ -858,6 +859,9 @@ async fn send_usage(
             turn = turns.next() => {
                 tx.send(&SessionsReply::TurnUsage { usage: turn }).await?;
                 turns.sent();
+                // A finished turn used part of the plan: reread it now
+                // rather than at the next `PLAN_EVERY` tick.
+                usage.read_plans_if_due(PLAN_REFRESH_GAP);
             }
             Ok(()) = plans.changed() => {
                 let now = watched::read_and_update(&mut plans, Clone::clone);
