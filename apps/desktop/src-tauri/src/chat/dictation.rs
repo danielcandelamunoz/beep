@@ -409,8 +409,12 @@ pub(crate) async fn run_dictation(
                     "dictation id={id} captured {} bytes of pure silence (peak=0); microphone may be hardware-muted or disconnected",
                     stats.bytes,
                 );
+                notify(DictationEvent::Error {
+                    message: "Microphone is muted or unavailable.".into(),
+                });
+            } else {
+                notify(DictationEvent::Done { nothing_heard });
             }
-            notify(DictationEvent::Done { nothing_heard });
         }
         Err(message) => {
             log::warn!(

@@ -13,7 +13,7 @@ import { bytes, spoken } from "../../ui/format.ts";
 import { useDialogRef } from "../../ui/parts.tsx";
 import { SettingRow } from "./overview-view.tsx";
 import { useBuildCapabilities } from "../../ui/tauri.ts";
-import { dictationSettings } from "../../parts/session/dictation.tsx";
+import { dictationSettings, ensureMicWatch } from "../../parts/session/dictation.tsx";
 import {
   activeModel,
   DICTATION_MODELS,
@@ -118,7 +118,10 @@ function DictationModelPicker({ model, keys, localModels, disabled, onChange }: 
 /// Voice dictation for every desktop: the switch, the live model menu, and local download or cloud API key status.
 function DictationPreference({ credentials }: { credentials(): void }) {
   const state = useStore(dictationSettings.state);
-  useEffect(() => { void dictationSettings.load(); }, []);
+  useEffect(() => {
+    ensureMicWatch();
+    void dictationSettings.load();
+  }, []);
   const saved = state.saved;
   const title = "Voice dictation";
   if (saved === null) return <SettingRow id="dictationSetting" title={title} note={state.error ? "" : "Loading dictation setting..."} extra={state.error && <span className="derr" role="alert">{state.error} <Button look="quiet" onClick={() => void dictationSettings.load()}>Retry</Button></span>}><Switch label={title} on={false} disabled flip={() => {}} /></SettingRow>;
@@ -162,7 +165,7 @@ function DictationPreference({ credentials }: { credentials(): void }) {
     <DictationModelPicker model={saved.model} keys={state.keys} localModels={state.localModels} disabled={state.busy} onChange={next => dictationSettings.setModel(next)} />
     {renderActions()}
   </span>;
-  return <SettingRow id="dictationSetting" title={title} note={dictationNote(saved, state.keys, state.localModels)} extra={<>{controls}{state.error && <span className="derr" role="alert">{state.error}</span>}</>}><Switch label={title} on={saved.enabled} disabled={state.busy} flip={() => dictationSettings.setEnabled(!saved.enabled)} /></SettingRow>;
+  return <SettingRow id="dictationSetting" title={title} note={dictationNote(saved, state.keys, state.localModels, state.micStatus)} extra={<>{controls}{state.error && <span className="derr" role="alert">{state.error}</span>}</>}><Switch label={title} on={saved.enabled} disabled={state.busy} flip={() => dictationSettings.setEnabled(!saved.enabled)} /></SettingRow>;
 }
 
 export function GeneralView(p: Props) {

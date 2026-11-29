@@ -101,9 +101,84 @@ export function activeProvider(model: string | null, keys: DictationKeys, localM
   return activeModel(model, keys, localModels)?.provider ?? null;
 }
 
+/// Live availability of the desktop's default audio input device.
+export type MicStatus =
+  | { kind: "available" }
+  | { kind: "no_device" }
+  | { kind: "lid_closed"; hasExternal: boolean };
+
+export const MIC_AVAILABLE: MicStatus = { kind: "available" };
+
+export function parseMicStatus(value: unknown): MicStatus {
+  if (typeof value !== "object" || value === null || !("kind" in value)) return MIC_AVAILABLE;
+
+  switch (value.kind) {
+    case "no_device":
+      return { kind: "no_device" };
+    case "lid_closed":
+      return { kind: "lid_closed", hasExternal: "has_external" in value && value.has_external === true };
+    default:
+      return MIC_AVAILABLE;
+  }
+}
+
+/// Accessible label and tooltip for the mic button when no usable microphone is ready.
+export function micButtonNote(status: MicStatus): string | null {
+  switch (status.kind) {
+    case "available":
+      return null;
+    case "no_device":
+      return "No microphone available";
+    case "lid_closed":
+      return status.hasExternal
+        ? "Built-in microphone off while lid is closed · choose another input in Sound settings"
+        : "No microphone available (lid closed)";
+  }
+}
+
+function micSettingsNote(status: MicStatus): string | null {
+  switch (status.kind) {
+    case "available":
+      return null;
+    case "no_device":
+      return "No microphone available · connect a microphone to start dictating";
+    case "lid_closed":
+      return status.hasExternal
+        ? "Built-in microphone is off while the lid is closed · choose another input in Sound settings"
+        : "No microphone available while the lid is closed · open the lid or connect a microphone";
+  }
+}
+
+/// Classifies a `getUserMedia` rejection into a user-facing composer error and optional status update.
+export function classifyMicError(error: unknown): { message: string; status: MicStatus | null } {
+  const name = typeof error === "object" && error !== null && "name" in error && typeof error.name === "string"
+    ? error.name
+    : error instanceof Error ? error.name : "";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") {
+    return { message: "No microphone available.", status: { kind: "no_device" } };
+  }
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") {
+    return { message: "Microphone unavailable.", status: null };
+  }
+  if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+    return { message: "Microphone blocked.", status: null };
+  }
+  const text = reason(error);
+  if (/no microphone|lid closed|unavailable/i.test(text)) {
+    return { message: text, status: null };
+  }
+  return { message: "Microphone blocked.", status: null };
+}
+
 /// The line under the setting.
-export function dictationNote(settings: DictationSettings, keys: DictationKeys, localModels: LocalModels = {}): string {
+export function dictationNote(
+  settings: DictationSettings,
+  keys: DictationKeys,
+  localModels: LocalModels = {},
+  micStatus: MicStatus = MIC_AVAILABLE,
+): string {
   if (!settings.enabled) return "Dictate prompts live on this computer or with ElevenLabs or Mistral";
+  const unavailable = micSettingsNote(micStatus);
 
   if (settings.model !== null) {
     const provider = providerOf(settings.model);
@@ -112,20 +187,20 @@ export function dictationNote(settings: DictationSettings, keys: DictationKeys, 
       const status = localModelStatus(settings.model, localModels);
       const total = status?.bytes ?? entry?.bytes ?? 0;
       if (entry && status?.downloading) return `Downloading ${entry.name} · ${bytes(status.downloadedBytes)} of ${bytes(total)}`;
-      if (status?.installed) return "Ready on this computer · mic button or hold Option in composers";
+      if (status?.installed) return unavailable ?? "Ready on this computer · mic button or hold Option in composers";
       const lang = entry?.langNote ? ` ${entry.langNote}` : "";
       return `Download once (${bytes(total)}) to dictate live${lang} on this computer`;
     }
     if (provider === "elevenlabs" || provider === "mistral") {
-      if (keys[provider] !== undefined) return `Live via ${PROVIDER_NAMES[provider]} · mic button or hold Option in composers`;
+      if (keys[provider] !== undefined) return unavailable ?? `Live via ${PROVIDER_NAMES[provider]} · mic button or hold Option in composers`;
       return `Add your ${PROVIDER_NAMES[provider]} API key in Credentials to start dictating`;
     }
     return "Pick a live dictation model";
   }
 
   const ready = activeModel(null, keys, localModels);
-  if (ready?.provider === "local") return "Ready on this computer · mic button or hold Option in composers";
-  if (ready) return `Live via ${PROVIDER_NAMES[ready.provider]} · mic button or hold Option in composers`;
+  if (ready?.provider === "local") return unavailable ?? "Ready on this computer · mic button or hold Option in composers";
+  if (ready) return unavailable ?? `Live via ${PROVIDER_NAMES[ready.provider]} · mic button or hold Option in composers`;
   return "Download a local model or add an ElevenLabs or Mistral API key in Credentials to start dictating";
 }
 
@@ -203,13 +278,14 @@ interface SettingsState {
   saved: DictationSettings | null;
   keys: DictationKeys;
   localModels: LocalModels;
+  micStatus: MicStatus;
   busy: boolean;
   error: string;
 }
 
 /// The shared setting: loaded once per window, saved through the mesh, with local model downloads.
 export function createDictationSettings(call: Call, makeChannel: () => DownloadChannel = () => ({ onmessage() {} })) {
-  const state = createStore<SettingsState>()(() => ({ saved: null, keys: {}, localModels: {}, busy: false, error: "" }));
+  const state = createStore<SettingsState>()(() => ({ saved: null, keys: {}, localModels: {}, micStatus: MIC_AVAILABLE, busy: false, error: "" }));
   let loading: Promise<void> | null = null;
 
   const updateLocal = (id: string, patch: Partial<LocalModelState>) => {
@@ -233,21 +309,34 @@ export function createDictationSettings(call: Call, makeChannel: () => DownloadC
       loading ??= (async () => {
         state.setState({ error: "" });
         try {
-          const [settings, list, locals] = await Promise.all([
+          const [settings, list, locals, mic] = await Promise.all([
             call<unknown>("dictation_settings_get"),
             call<unknown>("list_credentials").catch(() => []),
             call<unknown>("dictation_local_models").catch(() => []),
+            call<unknown>("dictation_mic_status").catch(() => null),
           ]);
           const parsedLocals = parseLocalModels(locals);
           state.setState(prev => ({
             saved: parseSettings(settings),
             keys: keysFrom(list),
             localModels: { ...prev.localModels, ...parsedLocals },
+            micStatus: parseMicStatus(mic),
           }));
         } catch (error) { state.setState({ error: reason(error) }); }
         finally { loading = null; }
       })();
       return loading;
+    },
+    async refreshMic(): Promise<void> {
+      try {
+        const raw = await call<unknown>("dictation_mic_status");
+        state.setState({ micStatus: parseMicStatus(raw) });
+      } catch {
+        // Leave the last known microphone status in place if the native read fails.
+      }
+    },
+    setMicStatus(micStatus: MicStatus) {
+      state.setState({ micStatus });
     },
     setEnabled(enabled: boolean) { const saved = state.getState().saved; if (saved) void save({ ...saved, enabled }); },
     setModel(model: string | null) { const saved = state.getState().saved; if (saved) void save({ ...saved, model }); },

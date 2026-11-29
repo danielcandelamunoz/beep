@@ -342,6 +342,8 @@ pub fn run() {
             #[cfg(desktop)]
             chat::dictation::dictation_cancel,
             #[cfg(desktop)]
+            chat::mic_media::dictation_mic_status,
+            #[cfg(desktop)]
             chat::mic_media::dictation_mic_enter,
             #[cfg(desktop)]
             chat::mic_media::dictation_mic_leave,
@@ -846,6 +848,11 @@ fn setup(
     #[cfg(desktop)]
     app.manage(store::window_session::WindowSession::load(
         dir.join("windows.json"),
+    ));
+    #[cfg(desktop)]
+    app.manage(chat::mic_media::watch_status(
+        &app.state::<chat::mic_media::SystemMic>(),
+        handle.clone(),
     ));
     #[cfg(desktop)]
     app.manage(plugins::Installer::new());

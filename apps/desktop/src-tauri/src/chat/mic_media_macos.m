@@ -4,6 +4,7 @@
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
 #import <IOKit/IOKitLib.h>
+#import <IOKit/IOMessage.h>
 #import <dispatch/dispatch.h>
 #import <dlfcn.h>
 #import <errno.h>
@@ -557,7 +558,21 @@ typedef struct {
     WatchedProp *entries;
     size_t count;
     size_t cap;
+    IONotificationPortRef io_port;
+    io_object_t clamshell_notifier;
+    void (*callback)(void *);
+    void *ctx;
 } BeepAudioWatcher;
+
+static void clamshell_changed(void *refcon, io_service_t service, natural_t message_type, void *message_arg) {
+    (void)service;
+    (void)message_type;
+    (void)message_arg;
+    BeepAudioWatcher *w = (BeepAudioWatcher *)refcon;
+    if (w && w->callback) {
+        w->callback(w->ctx);
+    }
+}
 
 static void watch_add(BeepAudioWatcher *w, AudioObjectID obj, AudioObjectPropertySelector sel, AudioObjectPropertyScope scope) {
     if (obj == kAudioObjectUnknown) return;
@@ -580,12 +595,31 @@ void *beep_macos_watch_start(void (*callback)(void *), void *ctx) {
     BeepAudioWatcher *w = (BeepAudioWatcher *)calloc(1, sizeof(BeepAudioWatcher));
     if (!w) return NULL;
 
+    w->callback = callback;
+    w->ctx = ctx;
     w->queue = dispatch_queue_create("com.flashmind.beep.mic-media", DISPATCH_QUEUE_SERIAL);
     w->block = ^(UInt32 count, const AudioObjectPropertyAddress *addresses) {
         (void)count;
         (void)addresses;
         callback(ctx);
     };
+
+    io_service_t pm_root = IOServiceGetMatchingService(MACH_PORT_NULL, IOServiceMatching("IOPMrootDomain"));
+    if (pm_root != IO_OBJECT_NULL) {
+        IONotificationPortRef port = IONotificationPortCreate(MACH_PORT_NULL);
+        if (port) {
+            IONotificationPortSetDispatchQueue(port, w->queue);
+            io_object_t notifier = IO_OBJECT_NULL;
+            if (IOServiceAddInterestNotification(port, pm_root, kIOGeneralInterest, clamshell_changed, w, &notifier) == KERN_SUCCESS) {
+                w->io_port = port;
+                w->clamshell_notifier = notifier;
+            } else {
+                IONotificationPortSetDispatchQueue(port, NULL);
+                IONotificationPortDestroy(port);
+            }
+        }
+        IOObjectRelease(pm_root);
+    }
 
     watch_add(w, kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal);
     watch_add(w, kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal);
@@ -633,6 +667,15 @@ void beep_macos_watch_stop(void *raw) {
     BeepAudioWatcher *w = (BeepAudioWatcher *)raw;
     for (size_t i = 0; i < w->count; i++) {
         AudioObjectRemovePropertyListenerBlock(w->entries[i].object, &w->entries[i].addr, w->queue, w->block);
+    }
+    if (w->clamshell_notifier != IO_OBJECT_NULL) {
+        IOObjectRelease(w->clamshell_notifier);
+        w->clamshell_notifier = IO_OBJECT_NULL;
+    }
+    if (w->io_port) {
+        IONotificationPortSetDispatchQueue(w->io_port, NULL);
+        IONotificationPortDestroy(w->io_port);
+        w->io_port = NULL;
     }
     // Drain any in-flight callback before returning so `ctx` can be freed safely.
     dispatch_sync(w->queue, ^{});

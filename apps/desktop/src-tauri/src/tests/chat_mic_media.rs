@@ -19,6 +19,7 @@ impl OutputWatch for FakeWatch {
 
 struct FakeState {
     output: Option<OutputState>,
+    input: Option<InputState>,
     present: bool,
     playing_player: Option<String>,
     resumed: Vec<String>,
@@ -36,6 +37,7 @@ impl FakeBackend {
         Self {
             state: Arc::new(Mutex::new(FakeState {
                 output: Some(output),
+                input: None,
                 present: true,
                 playing_player: playing_player.map(str::to_owned),
                 resumed: Vec::new(),
@@ -55,6 +57,14 @@ impl FakeBackend {
         self.notify.notify_waiters();
     }
 
+    fn set_input(&self, input: Option<InputState>) {
+        {
+            let mut guard = self.state.lock().unwrap();
+            guard.input = input;
+        }
+        self.notify.notify_waiters();
+    }
+
     fn resumed(&self) -> Vec<String> {
         self.state.lock().unwrap().resumed.clone()
     }
@@ -66,6 +76,10 @@ impl MediaBackend for Arc<FakeBackend> {
 
     async fn output_state(&self) -> Option<OutputState> {
         self.state.lock().unwrap().output.clone()
+    }
+
+    async fn input_state(&self) -> Option<InputState> {
+        self.state.lock().unwrap().input.clone()
     }
 
     async fn device_present(&self, _device_id: &str) -> bool {
@@ -123,7 +137,7 @@ async fn pauses_music_on_mic_enter_and_waits_for_bluetooth_to_leave_call_mode() 
     ));
     let coord = Arc::new(Coordinator::new(Arc::clone(&backend)));
 
-    let lease = coord.enter("center".into(), true).await;
+    let lease = coord.enter("center".into(), true).await.unwrap();
     assert_eq!(backend.pause_calls.load(Ordering::SeqCst), 1);
 
     // Microphone opens and headphones drop into 24 kHz mono call mode.
@@ -163,7 +177,7 @@ async fn silent_session_never_starts_playback_on_leave() {
     ));
     let coord = Coordinator::new(Arc::clone(&backend));
 
-    let lease = coord.enter("center".into(), false).await;
+    let lease = coord.enter("center".into(), false).await.unwrap();
     let resume_page = coord.leave(lease).await;
     assert!(!resume_page);
     assert!(backend.resumed().is_empty());
@@ -178,7 +192,7 @@ async fn back_to_back_dictations_keep_music_paused_until_last_one_leaves_call_mo
     ));
     let coord = Arc::new(Coordinator::new(Arc::clone(&backend)));
 
-    let first = coord.enter("center".into(), false).await;
+    let first = coord.enter("center".into(), false).await.unwrap();
     backend.set_output(bt_call(16_000, false), true);
 
     let first_leave = {
@@ -188,7 +202,7 @@ async fn back_to_back_dictations_keep_music_paused_until_last_one_leaves_call_mo
     tokio::task::yield_now().await;
 
     // User holds push-to-talk again before Bluetooth returned to stereo.
-    let second = coord.enter("center".into(), true).await;
+    let second = coord.enter("center".into(), true).await.unwrap();
     assert!(!first_leave.await.unwrap());
     assert!(backend.resumed().is_empty());
     assert_eq!(
@@ -218,7 +232,7 @@ async fn disconnecting_headphones_onto_speakers_leaves_music_paused() {
     ));
     let coord = Coordinator::new(Arc::clone(&backend));
 
-    let lease = coord.enter("center".into(), true).await;
+    let lease = coord.enter("center".into(), true).await.unwrap();
     backend.set_output(
         OutputState {
             device_id: "built-in-speakers".into(),
@@ -243,7 +257,7 @@ async fn deadline_keeps_music_paused_during_external_call_but_resumes_when_mic_i
         Duration::from_millis(30),
     ));
     let in_call_coord = Coordinator::new(Arc::clone(&in_call_backend));
-    let lease = in_call_coord.enter("center".into(), true).await;
+    let lease = in_call_coord.enter("center".into(), true).await.unwrap();
     // Another app (e.g. voice call) keeps the microphone open past the deadline.
     in_call_backend.set_output(bt_call(16_000, true), true);
     assert!(!in_call_coord.leave(lease).await);
@@ -255,7 +269,7 @@ async fn deadline_keeps_music_paused_during_external_call_but_resumes_when_mic_i
         Duration::from_millis(30),
     ));
     let unusual_coord = Coordinator::new(Arc::clone(&unusual_rate_backend));
-    let lease2 = unusual_coord.enter("center".into(), true).await;
+    let lease2 = unusual_coord.enter("center".into(), true).await.unwrap();
     // Microphone is closed and headphones are still connected, even if sample rate stayed low.
     unusual_rate_backend.set_output(bt_call(32_000, false), true);
     assert!(unusual_coord.leave(lease2).await);
@@ -358,9 +372,98 @@ fn parses_pactl_inputs_and_flags_closed_lid_builtin_mic() {
         ],
     };
     assert!(built_in_mic_closed_lid(&mac_builtin));
+    assert_eq!(
+        MicStatus::from_input(Some(&mac_builtin)),
+        MicStatus::LidClosed { has_external: true }
+    );
+    mac_builtin.devices = vec!["Built-in Microphone".into()];
+    assert_eq!(
+        MicStatus::from_input(Some(&mac_builtin)),
+        MicStatus::LidClosed {
+            has_external: false
+        }
+    );
     mac_builtin.clamshell_closed = Some(false);
     assert!(!built_in_mic_closed_lid(&mac_builtin));
+    assert_eq!(
+        MicStatus::from_input(Some(&mac_builtin)),
+        MicStatus::Available
+    );
     mac_builtin.clamshell_closed = Some(true);
     mac_builtin.built_in = false;
     assert!(!built_in_mic_closed_lid(&mac_builtin));
+    assert_eq!(
+        MicStatus::from_input(Some(&mac_builtin)),
+        MicStatus::Available
+    );
+    assert_eq!(MicStatus::from_input(Some(&empty)), MicStatus::NoDevice);
+}
+
+#[tokio::test]
+async fn unavailable_microphone_refuses_lease_without_pausing_music() {
+    let backend = Arc::new(FakeBackend::new(
+        bt_stereo(48_000),
+        Some("spotify"),
+        Duration::from_secs(1),
+    ));
+    backend.set_input(Some(InputState {
+        default_uid: String::new(),
+        default_name: String::new(),
+        built_in: false,
+        sample_rate: 0,
+        channels: 0,
+        volume_percent: None,
+        muted: None,
+        clamshell_closed: None,
+        devices: Vec::new(),
+    }));
+    let coord = Coordinator::new(Arc::clone(&backend));
+
+    assert_eq!(
+        coord.enter("center".into(), true).await,
+        Err(MicStatus::NoDevice)
+    );
+    assert_eq!(
+        backend.pause_calls.load(Ordering::SeqCst),
+        0,
+        "must not pause system playback when no microphone is available"
+    );
+
+    backend.set_input(Some(InputState {
+        default_uid: "BuiltInMicrophoneDevice".into(),
+        default_name: "Built-in Microphone".into(),
+        built_in: true,
+        sample_rate: 48_000,
+        channels: 1,
+        volume_percent: Some(40),
+        muted: Some(false),
+        clamshell_closed: Some(true),
+        devices: vec![
+            "External Display Microphone".into(),
+            "Built-in Microphone".into(),
+        ],
+    }));
+    assert_eq!(
+        coord.enter("center".into(), false).await,
+        Err(MicStatus::LidClosed { has_external: true })
+    );
+    assert_eq!(backend.pause_calls.load(Ordering::SeqCst), 0);
+
+    backend.set_input(Some(InputState {
+        default_uid: "usb-display-mic".into(),
+        default_name: "External Display Microphone".into(),
+        built_in: false,
+        sample_rate: 48_000,
+        channels: 1,
+        volume_percent: Some(50),
+        muted: Some(false),
+        clamshell_closed: Some(true),
+        devices: vec![
+            "External Display Microphone".into(),
+            "Built-in Microphone".into(),
+        ],
+    }));
+    let lease = coord.enter("center".into(), false).await.unwrap();
+    assert_eq!(backend.pause_calls.load(Ordering::SeqCst), 1);
+    assert!(!coord.leave(lease).await);
 }

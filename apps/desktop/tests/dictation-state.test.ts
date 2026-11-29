@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeModel, activeProvider, addedWords, anchorOf, applyTranscript, createDictationSettings, dictationNote, IDLE, isBareOptionDown, keysFrom, nextTurn, parseEvent, parseSettings, pausePlayingMedia, pcmChunks, providerOf, reanchorDraft, Resampler, resumePausedMedia, spliceTranscript, startDraft, MAX_CHUNK_BYTES, type DownloadChannel, type PlayableMedia } from "../src/stores/chat/dictation-state.ts";
+import { activeModel, activeProvider, addedWords, anchorOf, applyTranscript, classifyMicError, createDictationSettings, dictationNote, IDLE, isBareOptionDown, keysFrom, micButtonNote, nextTurn, parseEvent, parseMicStatus, parseSettings, pausePlayingMedia, pcmChunks, providerOf, reanchorDraft, Resampler, resumePausedMedia, spliceTranscript, startDraft, MAX_CHUNK_BYTES, type DownloadChannel, type PlayableMedia } from "../src/stores/chat/dictation-state.ts";
 
 test("only live local and cloud models resolve to a provider; legacy OpenRouter settings reset to Automatic", () => {
   assert.equal(providerOf("local:parakeet-unified"), "local");
@@ -26,6 +26,17 @@ test("automatic prefers an installed local model, then a keyed live cloud provid
   assert.match(dictationNote({ enabled: true, model: "local:nemotron-3.5-asr" }, {}, nemotronReady), /Ready on this computer/);
   assert.match(dictationNote({ enabled: true, model: "elevenlabs:scribe_v3_live" }, {}), /Add your ElevenLabs API key/);
   assert.match(dictationNote({ enabled: true, model: null }, { mistral: "9c12" }), /Live via Mistral/);
+  assert.match(dictationNote({ enabled: true, model: null }, { mistral: "9c12" }, {}, { kind: "no_device" }), /No microphone available/);
+  assert.match(dictationNote({ enabled: true, model: null }, { mistral: "9c12" }, {}, { kind: "lid_closed", hasExternal: true }), /Built-in microphone is off while the lid is closed/);
+  assert.match(dictationNote({ enabled: true, model: "elevenlabs:scribe_v3_live" }, {}, {}, { kind: "no_device" }), /Add your ElevenLabs API key/);
+
+  assert.deepEqual(parseMicStatus({ kind: "lid_closed", has_external: true }), { kind: "lid_closed", hasExternal: true });
+  assert.deepEqual(parseMicStatus(null), { kind: "available" });
+  assert.equal(micButtonNote({ kind: "available" }), null);
+  assert.equal(micButtonNote({ kind: "no_device" }), "No microphone available");
+  assert.deepEqual(classifyMicError({ name: "NotFoundError", message: "none" }), { message: "No microphone available.", status: { kind: "no_device" } });
+  assert.deepEqual(classifyMicError({ name: "NotReadableError", message: "busy" }), { message: "Microphone unavailable.", status: null });
+  assert.deepEqual(classifyMicError({ name: "NotAllowedError", message: "denied" }), { message: "Microphone blocked.", status: null });
 });
 
 test("only readable live dictation keys count", () => {
@@ -127,6 +138,7 @@ test("a failed save puts the setting back and local model downloads track progre
       if (cmd === "dictation_settings_get") return { enabled: false, model: null } as T;
       if (cmd === "list_credentials") return [{ kind: "api_key", provider: "mistral", last4: "9c12" }] as T;
       if (cmd === "dictation_local_models") return [{ id: "local:parakeet-unified", bytes: 731_357_568, installed: false, downloading: false, downloaded_bytes: 0 }] as T;
+      if (cmd === "dictation_mic_status") return { kind: "no_device" } as T;
       if (cmd === "dictation_model_download" || cmd === "dictation_model_cancel_download") return null as T;
       throw new Error("mesh is down");
     },
@@ -138,6 +150,7 @@ test("a failed save puts the setting back and local model downloads track progre
   );
   await store.load();
   assert.deepEqual(store.state.getState().keys, { mistral: "9c12" });
+  assert.deepEqual(store.state.getState().micStatus, { kind: "no_device" });
   store.setEnabled(true);
   assert.equal(store.state.getState().saved?.enabled, true);
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -158,6 +171,7 @@ test("a failed save puts the setting back and local model downloads track progre
     "dictation_settings_get",
     "list_credentials",
     "dictation_local_models",
+    "dictation_mic_status",
     "dictation_settings_save",
     "dictation_model_download",
     "dictation_model_cancel_download",

@@ -280,3 +280,35 @@ test("logs the selected microphone and available inputs, and logs getUserMedia f
       && call.args.message.includes("Built-in Microphone"),
   ))).toBe(true);
 });
+
+test("shows when no microphone is available or the lid is closed, and recovers when an input arrives", async ({ page }) => {
+  await openDesktop(page, false, {
+    agent_hosts: hosts,
+    dictation_settings_get: { enabled: true, model: null },
+    dictation_mic_status: { kind: "lid_closed", has_external: true },
+  });
+  await page.evaluate(() => window.__navigation.rejectOnce("dictation_mic_enter", "Built-in mic off (lid closed)."));
+  await openStartForm(page);
+
+  const mic = page.locator("#agbox .dict-btn");
+  const status = page.locator("#agbox .dict-status.error");
+  await expect(mic).toHaveAttribute("data-state", "unavailable");
+  await expect(mic).toHaveAttribute("aria-label", /Built-in microphone off while lid is closed/);
+
+  await mic.click();
+  await expect(status).toHaveText("Built-in mic off (lid closed).");
+
+  // OS watcher pushes `available` once the user picks an external microphone or opens the lid.
+  await page.evaluate(() => window.__navigation.emit("dictation-mic-status", { kind: "available" }));
+  await expect(mic).toHaveAttribute("data-state", "idle");
+  await expect(mic).toHaveAttribute("aria-label", "Dictate prompt");
+
+  // If `getUserMedia` later reports no capture device (`NotFoundError`), show `No microphone available.`.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("Requested device not found", "NotFoundError");
+    };
+  });
+  await mic.click();
+  await expect(status).toHaveText("No microphone available.");
+});

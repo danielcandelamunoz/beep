@@ -4,8 +4,9 @@
 
 use async_trait::async_trait;
 use beep_proto::watched;
+use serde::Serialize;
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use tauri::{State, Window};
+use tauri::{AppHandle, Emitter as _, State, Window};
 use tokio::{
     sync::{Mutex as AsyncMutex, watch},
     time::timeout,
@@ -49,6 +50,41 @@ pub(crate) struct InputState {
 
 pub(crate) fn built_in_mic_closed_lid(input: &InputState) -> bool {
     input.built_in && input.clamshell_closed == Some(true)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum MicStatus {
+    Available,
+    NoDevice,
+    LidClosed { has_external: bool },
+}
+
+impl MicStatus {
+    pub(crate) fn from_input(input: Option<&InputState>) -> Self {
+        let Some(inp) = input else {
+            return Self::Available;
+        };
+        if inp.default_uid.is_empty() {
+            return Self::NoDevice;
+        }
+        if built_in_mic_closed_lid(inp) {
+            let has_external = inp.devices.iter().any(|name| name != &inp.default_name);
+            return Self::LidClosed { has_external };
+        }
+        Self::Available
+    }
+
+    pub(crate) fn error_message(self) -> Option<&'static str> {
+        match self {
+            Self::Available => None,
+            Self::NoDevice => Some("No microphone available."),
+            Self::LidClosed { has_external: true } => Some("Built-in mic off (lid closed)."),
+            Self::LidClosed {
+                has_external: false,
+            } => Some("No microphone available (lid closed)."),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,21 +301,42 @@ impl<B: MediaBackend> Coordinator<B> {
         }
     }
 
-    pub(crate) async fn enter(&self, window: String, page_paused: bool) -> Uuid {
+    pub(crate) async fn status(&self) -> MicStatus {
+        let input = self.backend.input_state().await;
+        MicStatus::from_input(input.as_ref())
+    }
+
+    pub(crate) async fn enter(
+        &self,
+        window: String,
+        page_paused: bool,
+    ) -> std::result::Result<Uuid, MicStatus> {
         let id = Uuid::new_v4();
         let mut inner = self.inner.lock().await;
-        inner.bump();
-        let label = window.clone();
-        inner.leases.insert(id, window);
 
-        if let Some(existing) = inner.active.as_mut() {
-            existing.paused_page |= page_paused;
-            return id;
+        if inner.active.is_some() {
+            let status = self.status().await;
+            if status != MicStatus::Available {
+                return Err(status);
+            }
+            inner.bump();
+            inner.leases.insert(id, window);
+            if let Some(existing) = inner.active.as_mut() {
+                existing.paused_page |= page_paused;
+            }
+            return Ok(id);
         }
 
         let (output, input) = tokio::join!(self.backend.output_state(), self.backend.input_state());
         let baseline = output.unwrap_or_else(unknown_output_state);
-        log_mic_lease(&label, input.as_ref(), &baseline);
+        log_mic_lease(&window, input.as_ref(), &baseline);
+        let status = MicStatus::from_input(input.as_ref());
+        if status != MicStatus::Available {
+            return Err(status);
+        }
+
+        inner.bump();
+        inner.leases.insert(id, window);
         let paused_system = self.backend.pause_if_playing().await;
         if paused_system.is_some() || page_paused {
             inner.active = Some(PausedSession {
@@ -288,7 +345,7 @@ impl<B: MediaBackend> Coordinator<B> {
                 paused_page: page_paused,
             });
         }
-        id
+        Ok(id)
     }
 
     pub(crate) async fn leave(&self, id: Uuid) -> bool {
@@ -1098,7 +1155,7 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{MediaBackend, OutputKind, OutputState, OutputWatch};
+    use super::{InputState, MediaBackend, OutputKind, OutputState, OutputWatch};
     use async_trait::async_trait;
     use std::sync::Arc;
     use tokio::sync::Notify;
@@ -1328,6 +1385,56 @@ mod platform {
             .flatten()
         }
 
+        async fn input_state(&self) -> Option<InputState> {
+            tokio::task::spawn_blocking(|| {
+                init_mta();
+                // SAFETY: COM calls on an initialized MTA thread; `GetMixFormat` buffer freed via `CoTaskMemFree`.
+                unsafe {
+                    let enumerator: IMMDeviceEnumerator =
+                        CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+                    let Ok(capture) = enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia)
+                    else {
+                        return Some(InputState {
+                            default_uid: String::new(),
+                            default_name: String::new(),
+                            built_in: false,
+                            sample_rate: 0,
+                            channels: 0,
+                            volume_percent: None,
+                            muted: None,
+                            clamshell_closed: None,
+                            devices: Vec::new(),
+                        });
+                    };
+                    let default_uid = device_id_string(&capture).unwrap_or_default();
+                    let mut sample_rate = 0u32;
+                    let mut channels = 0u16;
+                    if let Ok(client) = capture.Activate::<IAudioClient>(CLSCTX_ALL, None)
+                        && let Ok(fmt) = client.GetMixFormat()
+                        && !fmt.is_null()
+                    {
+                        sample_rate = (*fmt).nSamplesPerSec;
+                        channels = (*fmt).nChannels;
+                        CoTaskMemFree(Some(fmt as *const _));
+                    }
+                    Some(InputState {
+                        default_name: default_uid.clone(),
+                        default_uid,
+                        built_in: false,
+                        sample_rate,
+                        channels,
+                        volume_percent: None,
+                        muted: None,
+                        clamshell_closed: None,
+                        devices: Vec::new(),
+                    })
+                }
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+
         async fn device_present(&self, device_id: &str) -> bool {
             let id = HSTRING::from(device_id);
             tokio::task::spawn_blocking(move || {
@@ -1461,6 +1568,34 @@ pub(crate) fn system() -> SystemMic {
     Arc::new(Coordinator::new(platform::SystemBackend))
 }
 
+/// Pushes microphone availability changes from the OS audio/clamshell watcher to open windows.
+pub(crate) struct MicStatusWatch(tauri::async_runtime::JoinHandle<()>);
+
+impl Drop for MicStatusWatch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub(crate) fn watch_status(coord: &SystemMic, app: AppHandle) -> MicStatusWatch {
+    let coord = Arc::clone(coord);
+    MicStatusWatch(tauri::async_runtime::spawn(async move {
+        let Some(mut watcher) = coord.backend.watch_output().await else {
+            return;
+        };
+        let mut last = coord.status().await;
+        let _ = app.emit("dictation-mic-status", last);
+
+        while watcher.changed().await {
+            let next = coord.status().await;
+            if next != last {
+                last = next;
+                let _ = app.emit("dictation-mic-status", next);
+            }
+        }
+    }))
+}
+
 /// Releases any active microphone leases owned by a destroyed window.
 pub(crate) fn clear_window(coord: &SystemMic, window: &str) {
     let coord = Arc::clone(coord);
@@ -1471,14 +1606,27 @@ pub(crate) fn clear_window(coord: &SystemMic, window: &str) {
 }
 
 #[tauri::command]
+pub(crate) async fn dictation_mic_status(
+    mic_media: State<'_, SystemMic>,
+) -> std::result::Result<MicStatus, String> {
+    Ok(mic_media.status().await)
+}
+
+#[tauri::command]
 pub(crate) async fn dictation_mic_enter(
     window: Window,
     mic_media: State<'_, SystemMic>,
     page_paused: bool,
 ) -> std::result::Result<Uuid, String> {
-    Ok(mic_media
+    mic_media
         .enter(window.label().to_owned(), page_paused)
-        .await)
+        .await
+        .map_err(|status| {
+            status
+                .error_message()
+                .unwrap_or("No microphone available.")
+                .to_owned()
+        })
 }
 
 #[tauri::command]

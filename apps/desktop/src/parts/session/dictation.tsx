@@ -6,14 +6,29 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
-import { Channel, invoke, logError, logInfo } from "../../ui/tauri.ts";
+import { Channel, invoke, listen, logError, logInfo } from "../../ui/tauri.ts";
+import { reason } from "../../ui/format.ts";
 import { APPLE, onPhone } from "../../ui/platform.ts";
 import { motionAllowed } from "../../ui/motion.ts";
 import { Icon } from "../../ui/icons.tsx";
-import { applyTranscript, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, nextTurn, parseEvent, pausePlayingMedia, pcmChunks, reanchorDraft, Resampler, resumePausedMedia, startDraft, type DictationDraft, type Turn } from "../../stores/chat/dictation-state.ts";
+import { applyTranscript, classifyMicError, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, micButtonNote, nextTurn, parseEvent, parseMicStatus, pausePlayingMedia, pcmChunks, reanchorDraft, Resampler, resumePausedMedia, startDraft, type DictationDraft, type MicStatus, type Turn } from "../../stores/chat/dictation-state.ts";
 
 /// The shared setting, read once per window.
 export const dictationSettings = createDictationSettings(invoke, () => new Channel<unknown>());
+
+let watchingMic = false;
+export function ensureMicWatch(): void {
+  if (watchingMic || onPhone()) return;
+  watchingMic = true;
+  void listen("dictation-mic-status", event => {
+    dictationSettings.setMicStatus(parseMicStatus(event.payload));
+  }).catch(() => {});
+  if (typeof navigator !== "undefined" && typeof navigator.mediaDevices?.addEventListener === "function") {
+    navigator.mediaDevices.addEventListener("devicechange", () => {
+      void dictationSettings.refreshMic();
+    });
+  }
+}
 
 interface Props {
   /// The composer's text field.
@@ -25,7 +40,11 @@ interface Props {
 /// The mic button, shown on desktops with dictation turned on.
 export function DictateButton({ field, host }: Props) {
   const settings = useStore(dictationSettings.state, state => state.saved);
-  useEffect(() => { if (!onPhone() && dictationSettings.state.getState().saved === null) void dictationSettings.load(); }, []);
+  useEffect(() => {
+    if (onPhone()) return;
+    ensureMicWatch();
+    if (dictationSettings.state.getState().saved === null) void dictationSettings.load();
+  }, []);
 
   if (onPhone() || !settings?.enabled) return null;
   return <Dictation field={field} host={host} />;
@@ -64,7 +83,11 @@ interface Run {
 const ACTIVE = new Set<Turn["phase"]>(["starting", "listening", "thinking"]);
 
 function Dictation({ field, host }: Props) {
+  const micStatus = useStore(dictationSettings.state, state => state.micStatus);
   const [turn, setTurn] = useState<Turn>(IDLE);
+  useEffect(() => {
+    if (micStatus.kind === "available") setTurn(cur => (cur.phase === "error" ? IDLE : cur));
+  }, [micStatus]);
   const [now, setNow] = useState(0);
   const run = useRef<Run | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -176,25 +199,44 @@ function Dictation({ field, host }: Props) {
     run.current = r;
     setTurn({ phase: "starting", error: "" });
 
-    const lease = await invoke<string>("dictation_mic_enter", { pagePaused: pausedEls.length > 0 }).catch(() => null);
+    let lease: string;
+    try {
+      lease = await invoke<string>("dictation_mic_enter", { pagePaused: pausedEls.length > 0 });
+    } catch (error: unknown) {
+      resumeWeakMedia(r.pausedMedia.splice(0));
+      void dictationSettings.refreshMic();
+      fail(r, reason(error));
+      return;
+    }
     if (run.current !== r || r.stopping || r.micReleased) {
       const paused = r.pausedMedia.splice(0);
-      if (lease !== null) {
-        void invoke<boolean>("dictation_mic_leave", { id: lease })
-          .then(shouldResume => { if (shouldResume) resumeWeakMedia(paused); })
-          .catch(() => {});
-      } else if (paused.length) {
-        resumeWeakMedia(paused);
-      }
+      void invoke<boolean>("dictation_mic_leave", { id: lease })
+        .then(shouldResume => { if (shouldResume) resumeWeakMedia(paused); })
+        .catch(() => {});
       if (run.current === r && r.stopping) cancel();
       return;
     }
     r.micLease = lease;
 
-    const micTask = openMic(pcm => send(r, pcm), () => fail(r, "Microphone disconnected.")).then(opened => opened, () => null);
+    let micFailure: { message: string; status: MicStatus | null } | null = null;
+    const micTask = openMic(pcm => send(r, pcm), () => fail(r, "Microphone disconnected.")).then(
+      opened => opened,
+      (error: unknown) => {
+        micFailure = classifyMicError(error);
+        return null;
+      },
+    );
     r.micTask = micTask;
     const mic = await micTask;
-    if (!mic) { fail(r, "Microphone blocked."); return; }
+    if (!mic) {
+      const classified = micFailure ?? { message: "Microphone unavailable.", status: null };
+      if (classified.status) dictationSettings.setMicStatus(classified.status);
+      fail(r, classified.message);
+      return;
+    }
+    if (dictationSettings.state.getState().micStatus.kind === "no_device") {
+      dictationSettings.setMicStatus({ kind: "available" });
+    }
     if (run.current !== r) {
       if (!r.micReleased) void closeMic(mic);
       return;
@@ -363,16 +405,18 @@ function Dictation({ field, host }: Props) {
     else if (turn.phase === "starting") cancel();
     else if (turn.phase !== "thinking") void start();
   };
+  const micNote = micButtonNote(micStatus);
   const status = turn.phase === "listening" ? elapsed(now - (run.current?.startedAt ?? now)) : turn.phase === "thinking" ? "thinking" : turn.phase === "error" ? turn.error : null;
-  const look = turn.phase === "starting" || turn.phase === "settling" ? "idle" : turn.phase;
-  const label = turn.phase === "listening" ? "Stop dictation (Esc cancels)" : turn.phase === "starting" ? "Cancel dictation" : "Dictate prompt";
+  const baseLook = turn.phase === "starting" || turn.phase === "settling" ? "idle" : turn.phase;
+  const look = baseLook === "idle" && micNote !== null ? "unavailable" : baseLook;
+  const label = turn.phase === "listening" ? "Stop dictation (Esc cancels)" : turn.phase === "starting" ? "Cancel dictation" : micNote ?? "Dictate prompt";
   const optKey = APPLE ? "⌥" : "Alt";
-  const title = turn.phase === "listening" ? (run.current?.held ? `Release ${optKey} to finish (Esc cancels)` : label) : turn.phase === "starting" ? label : `Dictate prompt (or hold ${optKey})`;
+  const title = turn.phase === "listening" ? (run.current?.held ? `Release ${optKey} to finish (Esc cancels)` : label) : turn.phase === "starting" || micNote !== null ? label : `Dictate prompt (or hold ${optKey})`;
   const box = host.current;
 
   return <>
     <button ref={btn} type="button" className="dict-btn" data-state={look} title={title} aria-label={label} aria-pressed={turn.phase === "listening"} disabled={turn.phase === "thinking"} onMouseDown={event => event.preventDefault()} onClick={press}>
-      {look === "listening" ? <Icon name="stop" /> : look === "thinking" ? <span className="dict-dots" aria-hidden="true"><i /><i /><i /></span> : look === "error" ? <Icon name="micOff" /> : <Icon name="mic" />}
+      {look === "listening" ? <Icon name="stop" /> : look === "thinking" ? <span className="dict-dots" aria-hidden="true"><i /><i /><i /></span> : look === "error" || look === "unavailable" ? <Icon name="micOff" /> : <Icon name="mic" />}
     </button>
     {box && createPortal(<>
       <canvas ref={canvas} className="dict-canvas" aria-hidden="true" hidden={turn.phase === "idle"} />
@@ -412,6 +456,12 @@ async function audioInputLabels(): Promise<string[]> {
 }
 
 async function openMic(take: (pcm: Int16Array) => void, lost: () => void): Promise<Mic> {
+  if (typeof navigator.mediaDevices?.getUserMedia !== "function") {
+    const err = new DOMException("No audio capture API", "NotFoundError");
+    logError(`dictation mic failed: ${JSON.stringify({ error: `${err.name}: ${err.message}`, inputs: [] })}`);
+    throw err;
+  }
+
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -422,10 +472,18 @@ async function openMic(take: (pcm: Int16Array) => void, lost: () => void): Promi
     throw error;
   }
 
-  const context = new AudioContext();
-  if (context.state === "suspended") await context.resume().catch(() => {});
   const tracks = stream.getAudioTracks();
   const primary = tracks[0];
+  if (!primary || primary.readyState === "ended") {
+    for (const track of stream.getTracks()) track.stop();
+    const inputs = await audioInputLabels();
+    const err = new DOMException("No live audio track", "NotFoundError");
+    logError(`dictation mic failed: ${JSON.stringify({ error: `${err.name}: ${err.message}`, inputs })}`);
+    throw err;
+  }
+
+  const context = new AudioContext();
+  if (context.state === "suspended") await context.resume().catch(() => {});
   void audioInputLabels().then(inputs => {
     logInfo(`dictation mic opened: ${JSON.stringify({
       label: primary?.label ?? "",

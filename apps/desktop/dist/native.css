@@ -504,6 +504,7 @@ body:not(.mobile) .dict-btn { display: grid; place-items: center; flex: none; wi
 body:not(.mobile) .dict-btn:hover { background: var(--ctl-fill-hi); border-color: color-mix(in srgb, var(--fg) 26%, transparent) }
 body:not(.mobile) .dict-btn[data-state="listening"] { background: color-mix(in srgb, var(--fg) 14%, var(--elev)); border-color: color-mix(in srgb, var(--fg) 28%, transparent) }
 body:not(.mobile) .dict-btn[data-state="thinking"] { color: var(--muted); cursor: default }
+body:not(.mobile) .dict-btn[data-state="unavailable"] { color: var(--muted); border-color: color-mix(in srgb, var(--fg) 9%, transparent) }
 body:not(.mobile) .dict-btn[data-state="error"] { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); background: color-mix(in srgb, var(--err) 10%, var(--elev)) }
 body:not(.mobile) .dict-dots { display: inline-flex; gap: 2px }
 body:not(.mobile) .dict-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: dict-pulse .9s ease-in-out infinite }

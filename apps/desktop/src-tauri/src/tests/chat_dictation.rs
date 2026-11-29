@@ -276,3 +276,64 @@ async fn starting_in_a_window_stops_its_other_sessions() {
     assert!(!sessions.contains_key(&first));
     assert!(sessions.contains_key(&second));
 }
+
+#[tokio::test]
+async fn pure_zero_pcm_reports_muted_or_unavailable_microphone_instead_of_nothing_heard() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let service = service_fn(|mut req: Request<IncomingBody>| async move {
+            let (response, upgrade): (_, UpgradeFut) = WebSocket::upgrade(&mut req).unwrap();
+            tokio::spawn(async move {
+                let mut ws = upgrade.await.unwrap();
+                ws.send(Frame::text(
+                    r#"{"message_type":"session_started","session_id":"s2","config":{}}"#,
+                ))
+                .await
+                .unwrap();
+                let _audio = ws.next_frame().await.unwrap();
+                let _stop = ws.next_frame().await.unwrap();
+                ws.send(Frame::text(
+                    r#"{"message_type":"insufficient_audio_activity","error":"none"}"#,
+                ))
+                .await
+                .unwrap();
+            });
+            Ok::<_, Infallible>(response)
+        });
+        let _ = http1::Builder::new()
+            .serve_connection(TokioIo::new(stream), service)
+            .with_upgrades()
+            .await;
+    });
+
+    let base = Url::parse(&format!("http://{addr}/")).unwrap();
+    let (tx, rx) = mpsc::channel(8);
+    tx.send(AudioCommand::Append(Bytes::from_static(&[0, 0, 0, 0])))
+        .await
+        .unwrap();
+    tx.send(AudioCommand::Stop).await.unwrap();
+
+    let mut events = Vec::new();
+    run_dictation(
+        Uuid::new_v4(),
+        Target::ElevenLabs {
+            model: "scribe_v3_live".into(),
+        },
+        Credential::ApiKey(SecretString::from("el-secret")),
+        Arc::default(),
+        rx,
+        |event| events.push(event),
+        urls_for(&base),
+    )
+    .await;
+
+    server.await.unwrap();
+    assert_eq!(
+        events.last(),
+        Some(&DictationEvent::Error {
+            message: "Microphone is muted or unavailable.".into(),
+        })
+    );
+}
