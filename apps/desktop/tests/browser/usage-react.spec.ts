@@ -292,7 +292,7 @@ test("long project filter labels wrap rows and truncate without overflowing into
   }
 });
 
-test("stacked five-hour readings fit inside the phone pill without truncating Home", async ({ page }) => {
+test("five-hour readings stay on one line inside the phone pill without truncating Home", async ({ page }) => {
   const win = (minutes: number, used_percent: number, scope: string | null = null) => ({ minutes, used_percent, resets_at: null, scope });
   const twoDigit = {
     ...subscribed,
@@ -317,12 +317,12 @@ test("stacked five-hour readings fit inside the phone pill without truncating Ho
       const p = pillEl.getBoundingClientRect();
       const readings = [...pillEl.querySelectorAll<HTMLElement>(".us-reading")].map(el => {
         const r = el.getBoundingClientRect();
-        return { text: el.textContent, top: r.top - p.top, bottom: p.bottom - r.bottom, left: r.left - p.left, right: p.right - r.right };
+        return { text: el.textContent, midY: (r.top + r.bottom) / 2, top: r.top - p.top, bottom: p.bottom - r.bottom, left: r.left - p.left, right: p.right - r.right };
       });
       return {
         titleTruncated: title.scrollWidth > title.clientWidth,
         verticalOverflow: track.scrollHeight > track.clientHeight,
-        horizontalOverflow: track.scrollWidth > track.clientWidth,
+        horizontalOverflow: track.scrollWidth - track.clientWidth > 1,
         readings,
       };
     });
@@ -331,11 +331,13 @@ test("stacked five-hour readings fit inside the phone pill without truncating Ho
     expect(metrics?.titleTruncated).toBe(false);
     expect(metrics?.verticalOverflow).toBe(false);
     expect(metrics?.horizontalOverflow).toBe(false);
+    const firstMidY = metrics?.readings[0]?.midY ?? 0;
     for (const r of metrics?.readings ?? []) {
-      expect(r.top).toBeGreaterThanOrEqual(3);
-      expect(r.bottom).toBeGreaterThanOrEqual(3);
-      expect(r.left).toBeGreaterThanOrEqual(8);
-      expect(r.right).toBeGreaterThanOrEqual(8);
+      expect(Math.abs(r.midY - firstMidY)).toBeLessThanOrEqual(1.5);
+      expect(r.top).toBeGreaterThanOrEqual(4);
+      expect(r.bottom).toBeGreaterThanOrEqual(4);
+      expect(r.left).toBeGreaterThanOrEqual(7);
+      expect(r.right).toBeGreaterThanOrEqual(7);
     }
   }
 
@@ -350,6 +352,6 @@ test("stacked five-hour readings fit inside the phone pill without truncating Ho
     return { scrolls: track.scrollWidth > track.clientWidth, leftInset: t.left - p.left, rightInset: p.right - t.right };
   });
   expect(inset?.scrolls).toBe(true);
-  expect(inset?.leftInset).toBeGreaterThanOrEqual(8);
-  expect(inset?.rightInset).toBeGreaterThanOrEqual(8);
+  expect(inset?.leftInset).toBeGreaterThanOrEqual(7);
+  expect(inset?.rightInset).toBeGreaterThanOrEqual(7);
 });

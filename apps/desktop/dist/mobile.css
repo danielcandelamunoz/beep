@@ -27,7 +27,7 @@ body.mobile .mb-back:not([hidden]) + h2 { margin-left: -6px }
 body.mobile .nt { margin-left: 0 }
 body.mobile .us:not([hidden]) + .nt { margin-left: -6px }
 body.mobile .nt + .mb-set { margin: 0 -4px 0 -6px }
-body.mobile .nt-bell { width: 44px; height: 44px; border: 0 }
+body.mobile :is(.nt-bell, .mb-set) { width: 38px; height: 44px; border: 0 }
 body.mobile :is(.mb-set, .nt-bell) svg { width: 22px; height: 22px; stroke-width: 1.7 }
 body.mobile .nt-n { top: 4px; right: 4px }
 /* The bell's and usage's popovers span the screen under the top bar instead of hanging off its left edge. */
@@ -184,12 +184,11 @@ body.mobile.pw #pw-back:not([hidden]) { align-self: flex-start; margin-left: 84p
 body.mobile:not(.mb-home, .pw) #usage { display: none }
 /* Home's usage pill keeps to plan shares when there are any; the popover has the rest. */
 body.mobile .us-pill.plans .us-x { display: none }
-body.mobile .cc-top .us-pill { min-height: 0; height: 34px; border-radius: 999px; gap: 4px; padding-inline: 8px; font-size: 11px }
-body.mobile .us-pill :is(.us-mk, .us-mk svg) { width: 13px; height: 13px }
-body.mobile .cc-top small.us-window { flex: none; overflow: visible; font-size: inherit }
-body.mobile .us-plan { gap: 2.5px }
-body.mobile .us-reading { gap: 2px }
-body.mobile .us-readings:has(> :nth-child(2)) { flex-direction: column; align-items: flex-start; gap: 1px; font-size: 9.5px; line-height: 1.1 }
+body.mobile .cc-top .us-pill { min-height: 0; height: 30px; border-radius: 999px; gap: 3.5px; padding-inline: 6.5px; font-size: 10.5px }
+body.mobile .us-pill :is(.us-mk, .us-mk svg) { width: 12px; height: 12px }
+body.mobile .cc-top small.us-window { flex: none; overflow: visible; font-size: 9.5px }
+body.mobile .us-plan, body.mobile .us-readings { gap: 2px }
+body.mobile .us-reading { gap: 1.5px }
 body.mobile.mb-home .cc-top h2 { flex-shrink: 0 }
 body.mobile:not(.pw) .us { flex: 0 1 auto; min-width: 0; margin-left: 0 }
 body.mobile:not(.pw) .us-pill { max-width: 100%; overflow: hidden }

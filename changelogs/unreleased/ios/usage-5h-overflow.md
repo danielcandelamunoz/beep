@@ -1,3 +1,3 @@
 ### Fixed
 
-- iOS: Keep five-hour plan usage readings inside the top usage pill with proper margin and prevent the Home title from truncating on phones.
+- iOS: Keep five-hour plan usage readings on one line inside the top usage pill and prevent the Home title from truncating on phones.
