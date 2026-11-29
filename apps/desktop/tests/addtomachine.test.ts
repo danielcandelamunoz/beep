@@ -74,14 +74,13 @@ test("what holds the copy up is said", () => {
 
 const machine = (id: string, m: object) => ({ id, name: id, online: true, folder: null, checking: false, checked_at: null, ...m });
 
-test("a mesh project's machine without it gets Add", () => {
-  const none = (mesh: boolean) => whereRows(null, [machine("a", { folder: "/f", mesh }), machine("b", { mesh })], null).find(r => r.id === "b")!;
-  assert.equal(none(true).add, true);
-  assert.equal(none(false).add, false);
+test("a machine without the project gets Add", () => {
+  const none = whereRows(null, [machine("a", { folder: "/f" }), machine("b", {})], null).find(r => r.id === "b")!;
+  assert.equal(none.add, true);
 });
 
 test("no Add from a copy Syncthing holds or from an offline machine, and the row names Syncthing", () => {
-  const b = (a: object, m: object = {}) => whereRows(null, [machine("a", { folder: "/f", mesh: true, ...a }), machine("b", { mesh: true, ...m })], null).find(r => r.id === "b")!;
+  const b = (a: object, m: object = {}) => whereRows(null, [machine("a", { folder: "/f", ...a }), machine("b", m)], null).find(r => r.id === "b")!;
   assert.equal(b({}).add, true);
   assert.deepEqual([b({ syncthing: "share" }).add, b({ syncthing: "share" }).syncthing], [false, "share"]);
   assert.deepEqual([b({ online: false }).add, b({ online: false }).syncthing], [false, null]);

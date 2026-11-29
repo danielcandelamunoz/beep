@@ -96,7 +96,7 @@ test("RailList keeps one ResizeObserver across updates", () => {
     const running = [{
       kind: "agent" as const, machine_id: "m1", machine_name: "box", id: "s1", agent: "codex",
       title: "First", cwd: "/srv/p", status: "working", doing: "step 1", external: false,
-      question: null, started_at: 1, last_activity: 1,
+      question: null, started_at: 1, last_activity: 1, persona: null,
     }];
     flushSync(() => root.render(createElement(RailList, { running, past: [], current: null, more: () => {} })));
     assert.equal(created, 1);

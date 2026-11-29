@@ -586,7 +586,7 @@ test("project machines", async ({ page }) => {
 test("add to machine", async ({ page }) => {
   const machines = [
     { id: machineId, name: machineId, online: true, folder, checking: false, checked_at: 1 },
-    { id: "laptop", name: "laptop", online: true, folder: null, checking: false, checked_at: 1, mesh: true },
+    { id: "laptop", name: "laptop", online: true, folder: null, checking: false, checked_at: 1 },
   ];
   const at = (path: string, folders: string[], repos: string[]) => ({ path, parent: path.slice(0, path.lastIndexOf("/")), exists: true, folders, more: 0, empty: false, origin: null, repos });
   const machine_folders = { "~": at("/home/dev", ["projects"], []), "~/projects": at("/home/dev/projects", ["archive", "atlas", "harbor", "notes", "quill"], ["atlas", "quill"]) };

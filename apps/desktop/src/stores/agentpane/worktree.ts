@@ -9,6 +9,7 @@ import { type Entry, type Tree, follow, followSteps, matchesTree, removedCheckou
 import { onPlaces, placeOf, takePlaces } from "../agents/place.ts";
 import { type WorkPlace, placeName } from "../agents/place-state.ts";
 import { baseName } from "./media-state.ts";
+import type { PaneSession } from "./pane-state.ts";
 import type { WorktreeMenuModel } from "../../parts/session/worktree-view.tsx";
 import { invoke } from "../../ui/tauri.ts";
 import { subscribeEach, topic } from "../../ui/mesh-events.ts";
@@ -16,13 +17,7 @@ import { pushedView } from "../../ui/snapshot-state.ts";
 import { changedIn } from "./touched.ts";
 
 /// The session the pane belongs to.
-interface Place {
-  id: string;
-  machine_id: string;
-  cwd: string;
-  agent: string;
-  external?: boolean;
-}
+type Place = Pick<PaneSession, "id" | "machine_id" | "cwd" | "agent" | "external">;
 
 const KNOWN = 12;
 const bare = (dir: string) => dir.replace(/\/+$/, "") || "/";

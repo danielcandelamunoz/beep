@@ -78,8 +78,6 @@ export interface ProjectMachineRow {
   /// The machine is looking through it for a checkout now.
   checking: boolean;
   checked_at: number | null;
-  /// The mesh holds the project, so Add reaches the machine.
-  mesh?: boolean;
   /// The Syncthing folder that keeps it in step there, by label; Beep
   /// does not sync such a folder (from `project_syncthing`).
   syncthing?: string | null;
@@ -555,7 +553,7 @@ export function whereRows(project: { machines?: readonly ProjectPlace[] } | null
     if (m.online) {
       const copies = machines.filter(o => o.folder && o.online);
       const free = copies.some(o => !o.syncthing);
-      return { ...one, kind: "none", text: `Not on ${m.name}`, add: free && !!m.mesh, syncthing: free ? null : copies[0]?.syncthing || null };
+      return { ...one, kind: "none", text: `Not on ${m.name}`, add: free, syncthing: free ? null : copies[0]?.syncthing || null };
     }
 
     return { ...one, kind: "offline", text: `Checks when ${m.name} is online` };

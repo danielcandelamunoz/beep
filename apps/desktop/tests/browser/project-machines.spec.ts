@@ -7,7 +7,7 @@ const machines = [
   { id: "build-box", name: "build-box", online: true, folder: "/srv/project", checking: false, checked_at: 1 },
   { id: "studio", name: "studio", online: true, folder: "/srv/project", checking: false, checked_at: 1 },
   { id: "offline-box", name: "offline-box", online: false, folder: "/srv/project", checking: false, checked_at: 1 },
-  { id: "laptop", name: "laptop", online: true, folder: null, checking: false, checked_at: 1, mesh: true },
+  { id: "laptop", name: "laptop", online: true, folder: null, checking: false, checked_at: 1 },
 ];
 const syncMachine = (id: string, status: string, error: string | null): MachineDetail => ({
   machine_id: id, machine_name: id, folder: "/srv/project", status, error,

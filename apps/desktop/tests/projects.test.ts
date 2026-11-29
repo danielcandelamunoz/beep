@@ -117,7 +117,7 @@ test("project Running keeps Home's live state and includes sessions in other wor
   const live: RunningAgent = {
     kind: "agent", machine_id: "m1", machine_name: "build-box", id: "s1", agent: "codex",
     cwd: "/srv/project/.worktrees/fix", status: "asking", title: "Current", doing: "Approval",
-    started_at: 1, last_activity: 5, external: false,
+    started_at: 1, last_activity: 5, external: false, persona: null,
   };
   const history: SessionRow[] = [
     { ...live, status: "running", title: "Old", question: null, assistant: false, persona: null },
@@ -342,7 +342,7 @@ test("project Running drops a start placeholder and untitled scan duplicate once
   const startRow: RunningAgent = {
     kind: "agent", machine_id: "m1", machine_name: "build-box", id: startId, agent: "codex",
     title: "Send a new prompt", cwd: "/srv/project", status: "starting", doing: "Starting Codex on build-box",
-    started_at: 1, last_activity: 1, external: false,
+    started_at: 1, last_activity: 1, external: false, persona: null,
   };
   const named: SessionRow = {
     machine_id: "m1", machine_name: "build-box", id: "session-1", agent: "codex",

@@ -2,6 +2,7 @@
 // whether it is a linked worktree. The sub line of a session row names it.
 
 import { base } from "../../ui/format.ts";
+import type { PaneSession } from "../agentpane/pane-state.ts";
 import { remotePath } from "./running-state.ts";
 
 /// A session's checkout, as `agent_place` gives it.
@@ -19,12 +20,7 @@ export interface WorkPlace {
 }
 
 /// What names a session for `agent_place`.
-export interface PlaceAsk {
-  machine_id: string;
-  agent: string;
-  id: string;
-  external?: boolean;
-}
+export type PlaceAsk = Pick<PaneSession, "machine_id" | "agent" | "id" | "external">;
 
 export const placeKey = (r: PlaceAsk) => `${r.machine_id}:${r.agent}:${r.id}`;
 

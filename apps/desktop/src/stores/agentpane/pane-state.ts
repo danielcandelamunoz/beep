@@ -60,16 +60,7 @@ export interface TextPlace { line: number; column: number }
 export type TabKind = MediaKind | "text" | "term" | "session";
 
 /// A coding agent session opened beside the primary conversation in a dock tab.
-export interface SplitSession {
-  machine_id: string;
-  machine_name: string;
-  agent: string;
-  id: string;
-  title: string | null;
-  cwd: string;
-  status: string;
-  external: boolean;
-}
+export type SplitSession = Pick<AgentSession, "machine_id" | "machine_name" | "agent" | "id" | "title" | "cwd" | "status" | "external">;
 
 /// One tab: a file of the session's machine, a picture already here, or a
 /// terminal on the machine.
@@ -142,18 +133,12 @@ export interface MediaTab {
 }
 
 /// The session the pane belongs to.
-export interface PaneSession extends Partial<Pick<AgentSession, "assistant" | "reviewer" | "parent">> {
-  id: string;
-  machine_id: string;
-  machine_name: string;
-  cwd: string;
-  agent: string;
-  external?: boolean;
+export type PaneSession = Pick<AgentSession, "id" | "machine_id" | "machine_name" | "cwd" | "agent"> & Partial<Pick<AgentSession, "external" | "assistant" | "reviewer" | "parent">> & {
   /// The project it belongs to, which new terminals are listed under.
   project?: string;
   /// Sends a review of the changes to the session: "" when it went, else why not.
   sendReview?: (text: string) => Promise<string>;
-}
+};
 
 /// A file as a folder the node reads and a path inside it.
 export interface WorkFile {

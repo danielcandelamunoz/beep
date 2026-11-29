@@ -180,7 +180,7 @@ test("agent-started replaces the start placeholder in Home and sessions without 
   const startRow = {
     kind: "agent" as const, machine_id: "m1", machine_name: "build-box", id: "start:1",
     agent: "claude", title: "New prompt", cwd: "/srv/project", status: "starting",
-    doing: "Starting Claude Code on build-box", started_at: 10, last_activity: 10, external: false,
+    doing: "Starting Claude Code on build-box", started_at: 10, last_activity: 10, external: false, persona: null,
   };
   const real = {
     machine_id: "m1", machine_name: "build-box", id: "real-1", agent: "claude",

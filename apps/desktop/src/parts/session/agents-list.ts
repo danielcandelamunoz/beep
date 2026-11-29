@@ -5,7 +5,7 @@ import { createStore } from "zustand/vanilla";
 import { type BarPageSlot, openBarPage } from "../../stores/bar/bar-page.ts";
 import type { AgentListRow } from "./agents-list-view.tsx";
 import { cap, formatAgo, plural } from "../../ui/format.ts";
-import { machineConnecting, machinesReachNow, onConnecting, type MachinesReach } from "../machines/machine-state.ts";
+import { connection, type MachinesReach } from "../machines/machine-state.ts";
 // agents/: coding agents in the bar: the start form, the picker, one
 // session's log and messages, and every session. Entry: this file.
 // Start a coding agent on one of the user's machines, follow it live and
@@ -68,13 +68,13 @@ sessionsRead.add(() => redrawAgents());
 onPlaces(() => { if (S.view === "agents") drawAgents(false); });
 onMoves(() => { if (S.view === "agents") drawAgents(false); });
 onClosing(() => { if (S.view === "agents") drawAgents(false); });
-onConnecting(() => { if (S.view === "agents") drawAgents(false); });
+connection.subscribe(() => { if (S.view === "agents") drawAgents(false); });
 
 function sessionRow({ row, depth }: { row: AgentSession; depth: number }): AgentListRow {
   const s = { ...row, status: shownStatus(row) };
   const k = agentKind(s.agent), folder = folderName(s.cwd), moving = moveLabel(s);
   const tail: AgentListRow["tail"] = s.reviewer ? { kind: "review" }
-    : s.status !== "ended" && machineConnecting(s.machine_id) ? { kind: "connecting" }
+    : s.status !== "ended" && connection.getState().ids.has(s.machine_id) ? { kind: "connecting" }
     : moving ? { kind: "move", label: moving.chip, why: moving.why ?? null }
     : s.status === "asking" ? { kind: "asking" }
     : sessionRuns(s) ? { kind: "running", doing: s.doing || "Working" }
@@ -123,7 +123,7 @@ export function drawAgents(loading: boolean) {
   const listed = (n: Nested): ListedSession => ({ session: n.row, row: sessionRow(n) });
   const live = split.live.map(listed), ended = split.ended.map(listed);
   const going = split.live.filter(n => !n.row.reviewer).map(n => n.row), machines = new Set(going.map(s => s.machine_id)).size;
-  const reach = machinesReachNow();
+  const { reach } = connection.getState();
   const summary = loading && !nested.length ? "Looking at your machines…"
     : going.length ? `${going.length} live on ${plural(machines, "machine", "machines")}`
     // Until a machine answers, nothing is known to run.

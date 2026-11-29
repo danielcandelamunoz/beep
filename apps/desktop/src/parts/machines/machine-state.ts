@@ -1,3 +1,4 @@
+import { createStore } from "zustand/vanilla";
 import { onPhone } from "../../ui/platform.ts";
 // What a machine's card says: its abilities, disk, memory and synced
 // projects, apart from the DOM so it can be tested.
@@ -120,22 +121,15 @@ export function machinesReach(machines: readonly Pick<MachineCard, "online" | "c
 }
 
 /// The machines the app is still connecting to, by id, for the session rows on them.
-let connecting: ReadonlySet<string> = new Set();
-let reach: MachinesReach = "connecting";
-const connectingWatchers = new Set<() => void>();
+export const connection = createStore<{ ids: ReadonlySet<string>; reach: MachinesReach }>(() => ({ ids: new Set(), reach: "connecting" }));
 
-/// Takes which of `machines` are connecting; the watchers hear of a change.
+/// Takes which of `machines` are connecting; subscribers hear of a change.
 export function keepConnecting(machines: readonly Pick<MachineCard, "id" | "online" | "connecting" | "can_host">[] | null) {
+  const { ids, reach } = connection.getState();
   const next = new Set((machines ?? []).filter(m => m.connecting).map(m => m.id)), nextReach = machinesReach(machines);
-  if (nextReach === reach && next.size === connecting.size && [...next].every(id => connecting.has(id))) return;
-  connecting = next;
-  reach = nextReach;
-  for (const watch of connectingWatchers) watch();
+  if (nextReach === reach && next.size === ids.size && [...next].every(id => ids.has(id))) return;
+  connection.setState({ ids: next, reach: nextReach });
 }
-
-export const machineConnecting = (id: string) => connecting.has(id);
-export const machinesReachNow = () => reach;
-export function onConnecting(watch: () => void) { connectingWatchers.add(watch); }
 
 /// Settings, This Mac (`mac_control`): whether Beep may use it, where its
 /// link stands and the permissions desktop control needs.
