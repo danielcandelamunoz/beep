@@ -46,7 +46,7 @@ test("no phone tab scrolls sideways", async ({ page }) => {
   }
 });
 
-test("phone agent rows show their harness and truncate, with New in the header", async ({ page }) => {
+test("phone agent rows show their harness icon without repeating its name, and truncate cleanly", async ({ page }) => {
   await openPhone(page);
   await tab(page, "Agents").click();
   const rows = page.locator("[data-agi]");
@@ -54,6 +54,7 @@ test("phone agent rows show their harness and truncate, with New in the header",
   await expect(rows.locator(".dcoderav")).toHaveCount(sessions.length);
   await expect(rows.first().locator(".dcoderav")).toHaveClass(/claude/);
   await expect(rows.nth(1).locator(".dcoderav")).toHaveClass(/codex/);
+  await expect(rows.first().locator(".t > small")).toHaveText(`${long}-0 · build-box`);
   await expect(page.locator("#agNew")).toBeHidden();
   await expect(page.locator(".cc-top .ag-new-top")).toBeVisible();
 

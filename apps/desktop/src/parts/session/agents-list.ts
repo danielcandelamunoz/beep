@@ -54,12 +54,11 @@ export async function renderAgents() {
   if (S.view === "agents") drawAgents(false);
 }
 
-/// A row's sub line: the harness, repository and machine; in a linked
-/// worktree, also the worktree name. The folder is the fallback.
-function sessionSub(s: AgentSession, harness: string, folder: string) {
-  const worktree = placeSub(placeOf(s), s.machine_name);
+/// A row's sub line: the repository and machine; in a linked worktree, also
+/// the worktree name. The folder is the fallback.
+function sessionSub(s: AgentSession, folder: string) {
   const machine = moveLabel(s)?.sub ?? s.machine_name;
-  return (worktree ? [harness, worktree.replace(s.machine_name, machine)] : [harness, folder, machine]).filter(Boolean).join(" · ");
+  return placeSub(placeOf(s), machine) ?? [folder, machine].filter(Boolean).join(" · ");
 }
 
 // The list on screen follows the sessions as they arrive, drawn at most once a second.
@@ -81,7 +80,7 @@ function sessionRow({ row, depth }: { row: AgentSession; depth: number }): Agent
     // The Ended group names the state; its rows say when they last ran.
     : s.status === "ended" ? { kind: "plain", label: s.last_activity ? formatAgo(s.last_activity, "since") : "Ended" }
     : { kind: "plain", label: s.external ? "In terminal" : cap(s.status) };
-  return { key: `${s.machine_id}\0${s.agent}\0${s.id}`, depth, agent: s.agent, title: s.reviewer ? "Review" : s.title || folder || k.name, sub: sessionSub(s, k.name, folder), tail };
+  return { key: `${s.machine_id}\0${s.agent}\0${s.id}`, depth, agent: s.agent, title: s.reviewer ? "Review" : s.title || folder || k.name, sub: sessionSub(s, folder), tail };
 }
 
 /// A session in the list and the row it shows as.

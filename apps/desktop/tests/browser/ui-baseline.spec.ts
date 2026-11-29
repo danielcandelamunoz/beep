@@ -1146,6 +1146,18 @@ test("phone projects", async ({ page }) => {
   await baseline(page, "phone-projects");
 });
 
+test("phone agents", async ({ page }) => {
+  const agentSessions = [
+    { ...barRows[0], place: { folder: "/srv/example/widget/.worktrees/login-redirect", main: "/srv/example/widget", linked: true, branch: "login-redirect", origin: "https://example.test/example/widget.git" } },
+    ...barRows.slice(1),
+  ];
+  await page.setViewportSize(PHONE);
+  await openDesktop(page, false, { center_home: home, agent_sessions: agentSessions });
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Agents", exact: true }).click();
+  await expect(page.locator("[data-agi]")).toHaveCount(agentSessions.length);
+  await baseline(page, "phone-agents");
+});
+
 test("phone session with the command strip folded", async ({ page }) => {
   const steers = ["Also log each retry", "Then run clippy"];
   const commands = ["cargo test -p sync", "npm run dev", "tail -f node.log"];

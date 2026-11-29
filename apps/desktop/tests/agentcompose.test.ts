@@ -517,6 +517,27 @@ test("replacing the shared session list does not change what a drawn row opens",
   assert.equal(AG.open?.session, "a1");
 });
 
+test("listed rows omit the harness from the subtitle while keeping it as the empty title fallback", async t => {
+  agentsListDom(t);
+  const base = { machine_id: "m1", machine_name: "build-box", agent: "claude", status: "idle", external: false, question: null };
+  answers.agent_sessions = [
+    { ...base, id: "linked", title: "Fix login", cwd: "/srv/widget/.worktrees/fix-login", place: { folder: "/srv/widget/.worktrees/fix-login", main: "/srv/widget", linked: true, branch: "fix-login", origin: "https://example.test/org/widget.git" } },
+    { ...base, id: "folder", agent: "codex", title: "Review #42", cwd: "/srv/gadget" },
+    { ...base, id: "untitled", title: null, cwd: "" },
+  ];
+  setView("agents");
+  await loadSessions();
+  drawAgents(false);
+  assert.deepEqual(
+    agentsList.getState().live.map(({ row }) => ({ title: row.title, sub: row.sub })),
+    [
+      { title: "Fix login", sub: "org/widget · fix-login · build-box" },
+      { title: "Review #42", sub: "gadget · build-box" },
+      { title: "Claude Code", sub: "build-box" },
+    ],
+  );
+});
+
 
 test("a session refresh records the title returned by its machine", async () => {
   const page = openSession("idle");
