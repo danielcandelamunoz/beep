@@ -30,28 +30,13 @@ pub(super) struct Closed {
     pub(super) id: SessionId,
 }
 
-/// Where closed background children report, and the end that deletes them,
-/// taken once by the upkeep.
-pub(super) struct Tidy {
-    tx: UnboundedSender<Closed>,
-    rx: Mutex<Option<UnboundedReceiver<Closed>>>,
-}
-
-impl Default for Tidy {
-    fn default() -> Self {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-
-        Self {
-            tx,
-            rx: Mutex::new(Some(rx)),
-        }
-    }
-}
-
 /// Deletes ended sessions, the agent's files and the node's record of them,
 /// and the background children that closed for good.
 pub(crate) struct Delete {
-    pub(super) closed: Tidy,
+    /// Where closed background children report.
+    pub(super) closed_tx: UnboundedSender<Closed>,
+    /// The end that deletes them, taken once by the upkeep.
+    pub(super) closed_rx: Mutex<Option<UnboundedReceiver<Closed>>>,
     pub(super) sessions: Arc<Sessions>,
     pub(super) reopen: Arc<Reopen>,
     pub(super) listings: Arc<Listings>,
@@ -63,7 +48,7 @@ impl Delete {
     /// The receiver of the closed background children, for the one task that
     /// deletes them; `None` once taken.
     pub(super) fn take_closed(&self) -> Option<UnboundedReceiver<Closed>> {
-        crate::lock(&self.closed.rx).take()
+        crate::lock(&self.closed_rx).take()
     }
 
     /// Deletes a background child that closed for good, all those that did
@@ -88,7 +73,7 @@ impl Delete {
 
     /// Has `session`, a background child, say when it closes for good.
     pub(super) fn tidy_when_closed(&self, session: &Session) {
-        let (closed, mut live) = (self.closed.tx.clone(), session.live.clone());
+        let (closed, mut live) = (self.closed_tx.clone(), session.live.clone());
         let (agent, id) = (session.agent.clone(), session.id.clone());
         let task = tokio::spawn(async move {
             if watched::wait_for(&mut live, ended_for_good).await.is_ok() {

@@ -324,8 +324,10 @@ impl Agents {
             events.clone(),
         ));
 
+        let (closed_tx, closed_rx) = tokio::sync::mpsc::unbounded_channel();
         let delete = Arc::new(delete::Delete {
-            closed: Default::default(),
+            closed_tx,
+            closed_rx: std::sync::Mutex::new(Some(closed_rx)),
             sessions: sessions.clone(),
             reopen: reopen.clone(),
             listings: listings.clone(),
