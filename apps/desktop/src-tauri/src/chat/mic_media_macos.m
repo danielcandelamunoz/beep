@@ -3,6 +3,7 @@
 // call-mode transitions, and resolves MediaRemote's Play/Pause commands at runtime.
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
+#import <IOKit/IOKitLib.h>
 #import <dispatch/dispatch.h>
 #import <dlfcn.h>
 #import <errno.h>
@@ -47,6 +48,18 @@ typedef struct {
     bool mic_input_active;
 } BeepMacOutputState;
 
+typedef struct {
+    char uid[256];
+    char name[256];
+    char devices[1024];
+    uint32_t sample_rate;
+    uint16_t channels;
+    int16_t volume_percent;
+    int8_t muted;
+    int8_t clamshell_closed;
+    bool built_in;
+} BeepMacInputState;
+
 static bool send_media_remote(uint32_t command) {
     typedef Boolean (*SendCommandFn)(uint32_t, CFDictionaryRef);
     static SendCommandFn send_fn = NULL;
@@ -78,22 +91,30 @@ static AudioObjectID default_device(AudioObjectPropertySelector selector) {
     return dev;
 }
 
-static bool copy_device_uid(AudioObjectID dev, char *buf, size_t cap) {
+static bool copy_string_prop(AudioObjectID dev, AudioObjectPropertySelector selector, char *buf, size_t cap) {
     if (cap == 0) return false;
     buf[0] = '\0';
-    CFStringRef uid = NULL;
-    UInt32 size = sizeof(uid);
+    CFStringRef val = NULL;
+    UInt32 size = sizeof(val);
     AudioObjectPropertyAddress addr = {
-        kAudioDevicePropertyDeviceUID,
+        selector,
         kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyElementMain
     };
-    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &uid) != noErr || !uid) {
+    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &val) != noErr || !val) {
         return false;
     }
-    Boolean ok = CFStringGetCString(uid, buf, (CFIndex)cap, kCFStringEncodingUTF8);
-    CFRelease(uid);
+    Boolean ok = CFStringGetCString(val, buf, (CFIndex)cap, kCFStringEncodingUTF8);
+    CFRelease(val);
     return ok != 0;
+}
+
+static bool copy_device_uid(AudioObjectID dev, char *buf, size_t cap) {
+    return copy_string_prop(dev, kAudioDevicePropertyDeviceUID, buf, cap);
+}
+
+static bool copy_device_name(AudioObjectID dev, char *buf, size_t cap) {
+    return copy_string_prop(dev, kAudioObjectPropertyName, buf, cap);
 }
 
 static uint32_t classify_device(AudioObjectID dev, const char *uid) {
@@ -131,10 +152,10 @@ static uint32_t classify_device(AudioObjectID dev, const char *uid) {
     return BEEP_OUTPUT_EXTERNAL;
 }
 
-static uint16_t output_channels(AudioObjectID dev) {
+static uint16_t stream_channels(AudioObjectID dev, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress addr = {
         kAudioDevicePropertyStreamConfiguration,
-        kAudioObjectPropertyScopeOutput,
+        scope,
         kAudioObjectPropertyElementMain
     };
     UInt32 size = 0;
@@ -152,6 +173,58 @@ static uint16_t output_channels(AudioObjectID dev) {
     }
     free(list);
     return total > UINT16_MAX ? UINT16_MAX : (uint16_t)total;
+}
+
+static int8_t read_clamshell_closed(void) {
+    io_service_t service = IOServiceGetMatchingService(MACH_PORT_NULL, IOServiceMatching("IOPMrootDomain"));
+    if (service == IO_OBJECT_NULL) return -1;
+    CFTypeRef prop = IORegistryEntryCreateCFProperty(service, CFSTR("AppleClamshellState"), kCFAllocatorDefault, 0);
+    IOObjectRelease(service);
+    if (!prop) return -1;
+    int8_t closed = -1;
+    if (CFGetTypeID(prop) == CFBooleanGetTypeID()) {
+        closed = CFBooleanGetValue((CFBooleanRef)prop) ? 1 : 0;
+    }
+    CFRelease(prop);
+    return closed;
+}
+
+static int16_t input_volume_percent(AudioObjectID dev) {
+    UInt32 elems[2] = { kAudioObjectPropertyElementMain, 1 };
+    for (size_t i = 0; i < 2; i++) {
+        AudioObjectPropertyAddress addr = {
+            kAudioDevicePropertyVolumeScalar,
+            kAudioObjectPropertyScopeInput,
+            elems[i]
+        };
+        if (!AudioObjectHasProperty(dev, &addr)) continue;
+        Float32 vol = 0.0f;
+        UInt32 size = sizeof(vol);
+        if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &vol) == noErr) {
+            if (vol < 0.0f) vol = 0.0f;
+            if (vol > 1.0f) vol = 1.0f;
+            return (int16_t)(vol * 100.0f + 0.5f);
+        }
+    }
+    return -1;
+}
+
+static int8_t input_muted(AudioObjectID dev) {
+    UInt32 elems[2] = { kAudioObjectPropertyElementMain, 1 };
+    for (size_t i = 0; i < 2; i++) {
+        AudioObjectPropertyAddress addr = {
+            kAudioDevicePropertyMute,
+            kAudioObjectPropertyScopeInput,
+            elems[i]
+        };
+        if (!AudioObjectHasProperty(dev, &addr)) continue;
+        UInt32 muted = 0;
+        UInt32 size = sizeof(muted);
+        if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &muted) == noErr) {
+            return muted != 0 ? 1 : 0;
+        }
+    }
+    return -1;
 }
 
 static AudioObjectID *copy_process_list(size_t *out_count) {
@@ -235,8 +308,89 @@ bool beep_macos_output_state(BeepMacOutputState *out) {
     if (AudioObjectGetPropertyData(dev, &rate_addr, 0, NULL, &size, &rate) == noErr && rate > 0.0) {
         out->sample_rate = (uint32_t)(rate + 0.5);
     }
-    out->channels = output_channels(dev);
+    out->channels = stream_channels(dev, kAudioObjectPropertyScopeOutput);
     out->mic_input_active = any_input_running();
+    return true;
+}
+
+bool beep_macos_input_state(BeepMacInputState *out) {
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    out->volume_percent = -1;
+    out->muted = -1;
+    out->clamshell_closed = read_clamshell_closed();
+
+    AudioObjectPropertyAddress devs_addr = {
+        kAudioHardwarePropertyDevices,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    UInt32 devs_size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &devs_addr, 0, NULL, &devs_size) == noErr &&
+        devs_size > 0) {
+        AudioObjectID *devs = (AudioObjectID *)malloc(devs_size);
+        if (devs) {
+            if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &devs_addr, 0, NULL, &devs_size, devs) == noErr) {
+                size_t count = devs_size / sizeof(AudioObjectID);
+                size_t used = 0;
+                for (size_t i = 0; i < count; i++) {
+                    UInt32 alive = 1;
+                    UInt32 alive_size = sizeof(alive);
+                    AudioObjectPropertyAddress alive_addr = {
+                        kAudioDevicePropertyDeviceIsAlive,
+                        kAudioObjectPropertyScopeGlobal,
+                        kAudioObjectPropertyElementMain
+                    };
+                    if (AudioObjectGetPropertyData(devs[i], &alive_addr, 0, NULL, &alive_size, &alive) == noErr &&
+                        alive == 0) {
+                        continue;
+                    }
+                    if (stream_channels(devs[i], kAudioObjectPropertyScopeInput) == 0) continue;
+                    char label[256];
+                    if (!copy_device_name(devs[i], label, sizeof(label)) || label[0] == '\0') continue;
+                    size_t n = strlen(label);
+                    size_t need = (used > 0 ? 1 : 0) + n;
+                    if (used + need >= sizeof(out->devices)) break;
+                    if (used > 0) out->devices[used++] = '\n';
+                    memcpy(out->devices + used, label, n);
+                    used += n;
+                    out->devices[used] = '\0';
+                }
+            }
+            free(devs);
+        }
+    }
+
+    AudioObjectID dev = default_device(kAudioHardwarePropertyDefaultInputDevice);
+    if (dev == kAudioObjectUnknown) return true;
+
+    copy_device_uid(dev, out->uid, sizeof(out->uid));
+    copy_device_name(dev, out->name, sizeof(out->name));
+
+    UInt32 transport = 0;
+    UInt32 size = sizeof(transport);
+    AudioObjectPropertyAddress tr_addr = {
+        kAudioDevicePropertyTransportType,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(dev, &tr_addr, 0, NULL, &size, &transport) == noErr) {
+        out->built_in = (transport == kAudioDeviceTransportTypeBuiltIn);
+    }
+
+    Float64 rate = 0.0;
+    size = sizeof(rate);
+    AudioObjectPropertyAddress rate_addr = {
+        kAudioDevicePropertyNominalSampleRate,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(dev, &rate_addr, 0, NULL, &size, &rate) == noErr && rate > 0.0) {
+        out->sample_rate = (uint32_t)(rate + 0.5);
+    }
+    out->channels = stream_channels(dev, kAudioObjectPropertyScopeInput);
+    out->volume_percent = input_volume_percent(dev);
+    out->muted = input_muted(dev);
     return true;
 }
 

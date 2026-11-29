@@ -314,3 +314,53 @@ fn parses_pactl_bluetooth_profile_switches_and_disconnects() {
         ResumeCheck::AbortDisconnected
     );
 }
+
+#[test]
+fn parses_pactl_inputs_and_flags_closed_lid_builtin_mic() {
+    let sources = "51\talsa_output.pci-0000_00_1f.3.analog-stereo.monitor\tPipeWire\ts32le 2ch 48000Hz\tIDLE\n\
+                   52\talsa_input.pci-0000_00_1f.3.analog-stereo\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n\
+                   60\talsa_input.usb-Display_Audio-00.mono-fallback\tPipeWire\ts16le 1ch 48000Hz\tSUSPENDED\n";
+    let parsed =
+        parse_pactl_input_state("alsa_input.usb-Display_Audio-00.mono-fallback\n", sources);
+    assert_eq!(
+        parsed.default_uid,
+        "alsa_input.usb-Display_Audio-00.mono-fallback"
+    );
+    assert_eq!(parsed.sample_rate, 48_000);
+    assert_eq!(parsed.channels, 1);
+    assert_eq!(
+        parsed.devices,
+        vec![
+            "alsa_input.pci-0000_00_1f.3.analog-stereo",
+            "alsa_input.usb-Display_Audio-00.mono-fallback",
+        ]
+    );
+
+    let empty = parse_pactl_input_state(
+        "",
+        "51\talsa_output.pci.monitor\tPipeWire\ts32le 2ch 48000Hz\tIDLE\n",
+    );
+    assert!(empty.default_uid.is_empty());
+    assert!(empty.devices.is_empty());
+
+    let mut mac_builtin = InputState {
+        default_uid: "BuiltInMicrophoneDevice".into(),
+        default_name: "Built-in Microphone".into(),
+        built_in: true,
+        sample_rate: 48_000,
+        channels: 1,
+        volume_percent: Some(35),
+        muted: Some(false),
+        clamshell_closed: Some(true),
+        devices: vec![
+            "External Display Microphone".into(),
+            "Built-in Microphone".into(),
+        ],
+    };
+    assert!(built_in_mic_closed_lid(&mac_builtin));
+    mac_builtin.clamshell_closed = Some(false);
+    assert!(!built_in_mic_closed_lid(&mac_builtin));
+    mac_builtin.clamshell_closed = Some(true);
+    mac_builtin.built_in = false;
+    assert!(!built_in_mic_closed_lid(&mac_builtin));
+}

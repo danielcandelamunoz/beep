@@ -34,6 +34,23 @@ pub(crate) struct OutputState {
     pub mic_input_active: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InputState {
+    pub default_uid: String,
+    pub default_name: String,
+    pub built_in: bool,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub volume_percent: Option<u8>,
+    pub muted: Option<bool>,
+    pub clamshell_closed: Option<bool>,
+    pub devices: Vec<String>,
+}
+
+pub(crate) fn built_in_mic_closed_lid(input: &InputState) -> bool {
+    input.built_in && input.clamshell_closed == Some(true)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResumeCheck {
     /// Output is back in non-call mode and ready for media playback.
@@ -107,6 +124,9 @@ pub(crate) trait MediaBackend: Send + Sync + 'static {
     type Paused: Send + 'static;
 
     async fn output_state(&self) -> Option<OutputState>;
+    async fn input_state(&self) -> Option<InputState> {
+        None
+    }
     async fn device_present(&self, device_id: &str) -> bool;
     async fn pause_if_playing(&self) -> Option<Self::Paused>;
     async fn resume(&self, paused: Self::Paused);
@@ -249,6 +269,7 @@ impl<B: MediaBackend> Coordinator<B> {
         let id = Uuid::new_v4();
         let mut inner = self.inner.lock().await;
         inner.bump();
+        let label = window.clone();
         inner.leases.insert(id, window);
 
         if let Some(existing) = inner.active.as_mut() {
@@ -256,11 +277,9 @@ impl<B: MediaBackend> Coordinator<B> {
             return id;
         }
 
-        let baseline = self
-            .backend
-            .output_state()
-            .await
-            .unwrap_or_else(unknown_output_state);
+        let (output, input) = tokio::join!(self.backend.output_state(), self.backend.input_state());
+        let baseline = output.unwrap_or_else(unknown_output_state);
+        log_mic_lease(&label, input.as_ref(), &baseline);
         let paused_system = self.backend.pause_if_playing().await;
         if paused_system.is_some() || page_paused {
             inner.active = Some(PausedSession {
@@ -353,6 +372,52 @@ fn unknown_output_state() -> OutputState {
         sample_rate: 0,
         channels: 0,
         mic_input_active: false,
+    }
+}
+
+fn log_mic_lease(window: &str, input: Option<&InputState>, output: &OutputState) {
+    let Some(inp) = input else {
+        log::info!(
+            "dictation mic lease window={window} output={:?} output_kind={:?} output_rate={}Hz output_channels={}",
+            output.device_id,
+            output.kind,
+            output.sample_rate,
+            output.channels,
+        );
+        return;
+    };
+
+    if inp.default_uid.is_empty() {
+        log::warn!(
+            "dictation mic lease window={window}: no default audio input device (inputs={:?}, output={:?} {:?})",
+            inp.devices,
+            output.device_id,
+            output.kind,
+        );
+        return;
+    }
+
+    log::info!(
+        "dictation mic lease window={window} default_input={:?} uid={:?} built_in={} rate={}Hz channels={} volume_pct={:?} muted={:?} clamshell_closed={:?} inputs={:?} output={:?} output_kind={:?}",
+        inp.default_name,
+        inp.default_uid,
+        inp.built_in,
+        inp.sample_rate,
+        inp.channels,
+        inp.volume_percent,
+        inp.muted,
+        inp.clamshell_closed,
+        inp.devices,
+        output.device_id,
+        output.kind,
+    );
+
+    if built_in_mic_closed_lid(inp) {
+        log::warn!(
+            "dictation default input {:?} is the built-in microphone while the laptop lid is closed; macOS hardware-disconnects it until an external microphone is selected (available inputs: {:?})",
+            inp.default_name,
+            inp.devices,
+        );
     }
 }
 
@@ -515,11 +580,63 @@ fn classify_sink_name(name: &str) -> OutputKind {
     }
 }
 
+#[cfg(any(
+    test,
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+pub(crate) fn parse_pactl_input_state(default_source: &str, sources_short: &str) -> InputState {
+    let target = default_source.trim();
+    let mut devices = Vec::new();
+    let mut matched: Option<(String, u32, u16)> = None;
+
+    for line in sources_short.lines() {
+        let mut cols = line.split('\t');
+        let Some(_id) = cols.next() else {
+            continue;
+        };
+        let Some(raw_name) = cols.next() else {
+            continue;
+        };
+        let name = raw_name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let is_monitor = name.ends_with(".monitor");
+        let _driver = cols.next();
+        let spec = cols.next().unwrap_or("");
+        let (rate, channels) = parse_sample_spec(spec);
+        if !is_monitor {
+            devices.push(name.to_owned());
+        }
+        if name == target || (target.is_empty() && !is_monitor && matched.is_none()) {
+            matched = Some((name.to_owned(), rate, channels));
+        }
+    }
+
+    let (default_uid, sample_rate, channels) = matched.unwrap_or_default();
+    let built_in = default_uid.starts_with("alsa_input.");
+    InputState {
+        default_name: default_uid.clone(),
+        default_uid,
+        built_in,
+        sample_rate,
+        channels,
+        volume_percent: None,
+        muted: None,
+        clamshell_closed: None,
+        devices,
+    }
+}
+
 // ----- macOS backend -----
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::{MediaBackend, OutputKind, OutputState, OutputWatch};
+    use super::{InputState, MediaBackend, OutputKind, OutputState, OutputWatch};
     use async_trait::async_trait;
     use std::{
         ffi::{CStr, CString, c_char, c_void},
@@ -539,8 +656,22 @@ mod platform {
         mic_input_active: bool,
     }
 
+    #[repr(C)]
+    struct BeepMacInputState {
+        uid: [c_char; 256],
+        name: [c_char; 256],
+        devices: [c_char; 1024],
+        sample_rate: u32,
+        channels: u16,
+        volume_percent: i16,
+        muted: i8,
+        clamshell_closed: i8,
+        built_in: bool,
+    }
+
     unsafe extern "C" {
         fn beep_macos_output_state(out: *mut BeepMacOutputState) -> bool;
+        fn beep_macos_input_state(out: *mut BeepMacInputState) -> bool;
         fn beep_macos_device_present(uid: *const c_char) -> bool;
         fn beep_macos_pause_media(out_procs: *mut u32, cap: usize, out_len: *mut usize) -> bool;
         fn beep_macos_resume_media(procs: *const u32, len: usize) -> bool;
@@ -635,6 +766,66 @@ mod platform {
             .flatten()
         }
 
+        async fn input_state(&self) -> Option<InputState> {
+            tokio::task::spawn_blocking(|| {
+                let mut raw = BeepMacInputState {
+                    uid: [0; 256],
+                    name: [0; 256],
+                    devices: [0; 1024],
+                    sample_rate: 0,
+                    channels: 0,
+                    volume_percent: -1,
+                    muted: -1,
+                    clamshell_closed: -1,
+                    built_in: false,
+                };
+                // SAFETY: `raw` is a valid writable `BeepMacInputState` on the stack.
+                if !unsafe { beep_macos_input_state(&mut raw) } {
+                    return None;
+                }
+                // SAFETY: `beep_macos_input_state` zero-initializes and NUL-terminates all char buffers.
+                let default_uid = unsafe { CStr::from_ptr(raw.uid.as_ptr()) }
+                    .to_string_lossy()
+                    .into_owned();
+                let default_name = unsafe { CStr::from_ptr(raw.name.as_ptr()) }
+                    .to_string_lossy()
+                    .into_owned();
+                let devices_raw = unsafe { CStr::from_ptr(raw.devices.as_ptr()) }
+                    .to_string_lossy()
+                    .into_owned();
+                let devices = devices_raw
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                let volume_percent = u8::try_from(raw.volume_percent).ok();
+                let muted = match raw.muted {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                };
+                let clamshell_closed = match raw.clamshell_closed {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                };
+                Some(InputState {
+                    default_uid,
+                    default_name,
+                    built_in: raw.built_in,
+                    sample_rate: raw.sample_rate,
+                    channels: raw.channels,
+                    volume_percent,
+                    muted,
+                    clamshell_closed,
+                    devices,
+                })
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+
         async fn device_present(&self, device_id: &str) -> bool {
             let Ok(c_uid) = CString::new(device_id) else {
                 return false;
@@ -706,7 +897,10 @@ mod platform {
     target_os = "openbsd"
 ))]
 mod platform {
-    use super::{MediaBackend, OutputState, OutputWatch, pactl_device_present, parse_pactl_state};
+    use super::{
+        InputState, MediaBackend, OutputState, OutputWatch, pactl_device_present,
+        parse_pactl_input_state, parse_pactl_state,
+    };
     use async_trait::async_trait;
     use std::{process::Stdio, time::Duration};
     use tokio::{
@@ -792,6 +986,17 @@ mod platform {
 
         async fn output_state(&self) -> Option<OutputState> {
             read_pactl_snapshot().await.map(|(state, _)| state)
+        }
+
+        async fn input_state(&self) -> Option<InputState> {
+            let (default_source, sources_short) = tokio::join!(
+                run_pactl(&["get-default-source"]),
+                run_pactl(&["list", "sources", "short"]),
+            );
+            Some(parse_pactl_input_state(
+                default_source.as_deref().unwrap_or(""),
+                sources_short.as_deref()?,
+            ))
         }
 
         async fn device_present(&self, device_id: &str) -> bool {

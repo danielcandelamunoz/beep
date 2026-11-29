@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
-import { Channel, invoke, logError } from "../../ui/tauri.ts";
+import { Channel, invoke, logError, logInfo } from "../../ui/tauri.ts";
 import { APPLE, onPhone } from "../../ui/platform.ts";
 import { motionAllowed } from "../../ui/motion.ts";
 import { Icon } from "../../ui/icons.tsx";
@@ -32,7 +32,13 @@ export function DictateButton({ field, host }: Props) {
 }
 
 /// The microphone while it records.
-interface Mic { stream: MediaStream; context: AudioContext; analyser: AnalyserNode; levels: Uint8Array<ArrayBuffer> }
+interface Mic {
+  stream: MediaStream;
+  context: AudioContext;
+  analyser: AnalyserNode;
+  levels: Uint8Array<ArrayBuffer>;
+  detach: () => void;
+}
 
 /// One dictation, from the press to its last transcript.
 interface Run {
@@ -395,9 +401,42 @@ function canHoldTarget(field: HTMLTextAreaElement | null, box: HTMLElement | nul
   return visible.at(-1) === button;
 }
 
+async function audioInputLabels(): Promise<string[]> {
+  if (typeof navigator.mediaDevices?.enumerateDevices !== "function") return [];
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter(device => device.kind === "audioinput").map(device => device.label || device.deviceId || "unnamed");
+  } catch {
+    return [];
+  }
+}
+
 async function openMic(take: (pcm: Int16Array) => void, lost: () => void): Promise<Mic> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (error: unknown) {
+    const inputs = await audioInputLabels();
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    logError(`dictation mic failed: ${JSON.stringify({ error: detail, inputs })}`);
+    throw error;
+  }
+
   const context = new AudioContext();
+  if (context.state === "suspended") await context.resume().catch(() => {});
+  const tracks = stream.getAudioTracks();
+  const primary = tracks[0];
+  void audioInputLabels().then(inputs => {
+    logInfo(`dictation mic opened: ${JSON.stringify({
+      label: primary?.label ?? "",
+      muted: primary?.muted ?? false,
+      state: primary?.readyState ?? "none",
+      sampleRate: context.sampleRate,
+      contextState: context.state,
+      inputs,
+    })}`);
+  });
+
   const source = context.createMediaStreamSource(stream);
   const analyser = context.createAnalyser();
   analyser.fftSize = 256;
@@ -414,12 +453,27 @@ async function openMic(take: (pcm: Int16Array) => void, lost: () => void): Promi
   source.connect(processor);
   processor.connect(mute);
   mute.connect(context.destination);
-  for (const track of stream.getAudioTracks()) track.addEventListener("ended", lost);
 
-  return { stream, context, analyser, levels: new Uint8Array(analyser.frequencyBinCount) };
+  const listeners = tracks.map(track => {
+    const onEnded = () => {
+      logError(`dictation mic disconnected: ${JSON.stringify({ label: track.label, muted: track.muted, state: track.readyState })}`);
+      lost();
+    };
+    track.addEventListener("ended", onEnded);
+    return () => track.removeEventListener("ended", onEnded);
+  });
+
+  return {
+    stream,
+    context,
+    analyser,
+    levels: new Uint8Array(analyser.frequencyBinCount),
+    detach: () => { for (const off of listeners) off(); },
+  };
 }
 
 async function closeMic(mic: Mic): Promise<void> {
+  mic.detach();
   for (const track of mic.stream.getTracks()) track.stop();
   await mic.context.close().catch(() => {});
 }

@@ -154,14 +154,38 @@ pub(crate) enum AudioCommand {
     Stop,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AudioStats {
+    pub chunks: usize,
+    pub bytes: usize,
+    pub peak: u16,
+}
+
+impl AudioStats {
+    pub(crate) fn record(&mut self, pcm: &[u8]) {
+        self.chunks = self.chunks.saturating_add(1);
+        self.bytes = self.bytes.saturating_add(pcm.len());
+        for pair in pcm.as_chunks::<2>().0 {
+            let amp = i16::from_le_bytes(*pair).unsigned_abs();
+            if amp > self.peak {
+                self.peak = amp;
+            }
+        }
+    }
+}
+
 /// The next microphone chunk, or `None` once the user stops or the session limit is reached.
-pub(crate) fn next_audio(command: Option<AudioCommand>, sent: &mut usize) -> Option<Bytes> {
+pub(crate) fn next_audio(command: Option<AudioCommand>, stats: &mut AudioStats) -> Option<Bytes> {
     let Some(AudioCommand::Append(pcm)) = command else {
         return None;
     };
 
-    *sent = sent.saturating_add(pcm.len());
-    (*sent <= MAX_SESSION_PCM_BYTES).then_some(pcm)
+    if stats.bytes.saturating_add(pcm.len()) > MAX_SESSION_PCM_BYTES {
+        return None;
+    }
+
+    stats.record(&pcm);
+    Some(pcm)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -648,22 +672,34 @@ pub(crate) async fn run_local(
     model_id: LocalModelId,
     model_path: PathBuf,
     mut audio: mpsc::Receiver<AudioCommand>,
+    stats: &mut AudioStats,
     emit: &mut (impl FnMut(DictationEvent) + Send),
 ) -> std::result::Result<bool, String> {
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+    let mut worker_stats = *stats;
     let worker = tokio::task::spawn_blocking(move || {
-        stream_blocking(&local, model_id, &model_path, &mut audio, |event| {
-            let _ = event_tx.send(event);
-        })
+        let outcome = stream_blocking(
+            &local,
+            model_id,
+            &model_path,
+            &mut audio,
+            &mut worker_stats,
+            |event| {
+                let _ = event_tx.send(event);
+            },
+        );
+        (outcome, worker_stats)
     });
 
     while let Some(event) = event_rx.recv().await {
         emit(event);
     }
 
-    worker
+    let (outcome, final_stats) = worker
         .await
-        .map_err(|e| format!("Local dictation stopped unexpectedly: {e}"))?
+        .map_err(|e| format!("Local dictation stopped unexpectedly: {e}"))?;
+    *stats = final_stats;
+    outcome
 }
 
 fn stream_blocking(
@@ -671,6 +707,7 @@ fn stream_blocking(
     model_id: LocalModelId,
     model_path: &Path,
     audio: &mut mpsc::Receiver<AudioCommand>,
+    stats: &mut AudioStats,
     mut emit: impl FnMut(DictationEvent),
 ) -> std::result::Result<bool, String> {
     let model = local.load_or_cached(model_id, model_path)?;
@@ -687,11 +724,10 @@ fn stream_blocking(
     emit(DictationEvent::Ready);
 
     let mut samples = Vec::new();
-    let mut sent: usize = 0;
     let mut stopped = false;
 
     while !stopped {
-        let Some(first) = next_audio(audio.blocking_recv(), &mut sent) else {
+        let Some(first) = next_audio(audio.blocking_recv(), stats) else {
             break;
         };
 
@@ -701,7 +737,7 @@ fn stream_blocking(
 
         while batch_bytes < MAX_COALESCED_PCM_BYTES {
             match audio.try_recv() {
-                Ok(command) => match next_audio(Some(command), &mut sent) {
+                Ok(command) => match next_audio(Some(command), stats) {
                     Some(more) => {
                         batch_bytes = batch_bytes.saturating_add(more.len());
                         pcm16_to_f32(&more, &mut samples);

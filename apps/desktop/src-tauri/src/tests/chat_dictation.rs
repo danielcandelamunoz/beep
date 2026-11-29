@@ -1,6 +1,7 @@
 use super::*;
 use crate::chat::local_dictation::{
-    LocalModelId, ModelPaths, installed_model_path, pcm16_to_f32, split_stream_words,
+    AudioStats, LocalModelId, ModelPaths, installed_model_path, next_audio, pcm16_to_f32,
+    split_stream_words,
 };
 use futures::SinkExt as _;
 use hyper::{Request, body::Incoming as IncomingBody, server::conn::http1, service::service_fn};
@@ -96,6 +97,54 @@ fn stream_word_splitting_and_pcm_conversion_preserve_boundaries() {
     let mut samples = Vec::new();
     pcm16_to_f32(&[0, 0x40, 0, 0x80], &mut samples);
     assert_eq!(samples, vec![0.5, -1.0]);
+
+    let mut stats = AudioStats::default();
+    assert!(
+        next_audio(
+            Some(AudioCommand::Append(Bytes::from_static(&[0, 0, 0, 0]))),
+            &mut stats
+        )
+        .is_some()
+    );
+    assert_eq!(
+        stats,
+        AudioStats {
+            chunks: 1,
+            bytes: 4,
+            peak: 0
+        }
+    );
+    assert!(
+        next_audio(
+            Some(AudioCommand::Append(Bytes::from_static(&[0, 0x80, 5, 0]))),
+            &mut stats
+        )
+        .is_some()
+    );
+    assert_eq!(
+        stats,
+        AudioStats {
+            chunks: 2,
+            bytes: 8,
+            peak: 32_768
+        }
+    );
+    assert!(next_audio(Some(AudioCommand::Stop), &mut stats).is_none());
+
+    assert_eq!(
+        Target::Local {
+            model: LocalModelId::ParakeetUnified
+        }
+        .to_string(),
+        "local:parakeet-unified"
+    );
+    assert_eq!(
+        Target::ElevenLabs {
+            model: "scribe_v3_live".into()
+        }
+        .to_string(),
+        "elevenlabs:scribe_v3_live"
+    );
 }
 
 #[test]
@@ -182,6 +231,7 @@ async fn elevenlabs_realtime_streams_partial_and_committed_transcripts() {
 
     let mut events = Vec::new();
     run_dictation(
+        Uuid::new_v4(),
         Target::ElevenLabs {
             model: "scribe_v3_live".into(),
         },

@@ -12,6 +12,7 @@ fn main() {
             .flag("-fobjc-arc")
             .compile("window_spaces");
         println!("cargo:rustc-link-lib=framework=CoreAudio");
+        println!("cargo:rustc-link-lib=framework=IOKit");
         println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
 
         // rustc links macOS binaries with `-nodefaultlibs`, omitting Clang's

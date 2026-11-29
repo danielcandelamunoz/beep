@@ -6,7 +6,7 @@
 use crate::store::lock;
 use crate::{
     chat::local_dictation::{
-        AudioCommand, DictationEvent, LocalDictation, LocalModelId, ModelPaths,
+        AudioCommand, AudioStats, DictationEvent, LocalDictation, LocalModelId, ModelPaths,
         installed_model_path, next_audio, run_local,
     },
     error::{DesktopError, Result},
@@ -19,7 +19,13 @@ use flashmind_llm::{ElevenLabsProvider, MistralProvider, elevenlabs, mistral};
 use futures::StreamExt as _;
 use secrecy::SecretString;
 use std::sync::Arc;
-use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    fmt,
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use tauri::{Manager as _, State, Window, ipc::Channel};
 use tokio::{sync::mpsc, time::timeout};
 use url::Url;
@@ -41,6 +47,16 @@ pub(crate) enum Target {
     Local { model: LocalModelId },
     ElevenLabs { model: String },
     Mistral { model: String },
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Local { model } => write!(f, "{model}"),
+            Self::ElevenLabs { model } => write!(f, "elevenlabs:{model}"),
+            Self::Mistral { model } => write!(f, "mistral:{model}"),
+        }
+    }
 }
 
 pub(crate) enum Credential {
@@ -102,6 +118,7 @@ impl Dictations {
     fn abort(&self, id: Uuid) {
         let mut sessions = lock(&self.sessions);
         if let Some(running) = sessions.remove(&id) {
+            log::info!("dictation cancelled id={id} window={}", running.window);
             running.task.abort();
         }
     }
@@ -150,17 +167,25 @@ pub async fn dictation_start(
         chosen.as_deref(),
         |id| installed_paths.get(&id).cloned(),
         |provider| desk.api_key_secret(provider),
-    )?;
+    )
+    .inspect_err(|e| {
+        log::warn!(
+            "dictation start refused window={} model={chosen:?}: {e}",
+            window.label()
+        );
+    })?;
 
     let id = Uuid::new_v4();
     let (audio_tx, audio_rx) = mpsc::channel(AUDIO_QUEUE);
     let label = window.label().to_owned();
     let app = window.app_handle().clone();
     let local_state = Arc::clone(&local);
+    log::info!("dictation started id={id} window={label} target={target}");
 
     dictations.start(id, label, audio_tx, || {
         tauri::async_runtime::spawn(async move {
             run_dictation(
+                id,
                 target,
                 credential,
                 local_state,
@@ -328,6 +353,7 @@ pub(crate) fn parse_target(model: &str) -> Result<Target> {
 }
 
 pub(crate) async fn run_dictation(
+    id: Uuid,
     target: Target,
     credential: Credential,
     local: Arc<LocalDictation>,
@@ -335,22 +361,66 @@ pub(crate) async fn run_dictation(
     mut emit: impl FnMut(DictationEvent) + Send,
     urls: Urls,
 ) {
+    let started = Instant::now();
+    let target_label = target.to_string();
+    let mut stats = AudioStats::default();
+    let mut notify = |event: DictationEvent| {
+        if matches!(event, DictationEvent::Ready) {
+            log::info!(
+                "dictation ready id={id} target={target_label} startup_ms={}",
+                started.elapsed().as_millis(),
+            );
+        }
+        emit(event);
+    };
+
     let outcome = match (target, credential) {
         (Target::Local { model }, Credential::Local(path)) => {
-            run_local(local, model, path, audio, &mut emit).await
+            run_local(local, model, path, audio, &mut stats, &mut notify).await
         }
         (Target::ElevenLabs { model }, Credential::ApiKey(secret)) => {
-            run_elevenlabs(&urls.elevenlabs, model, secret, audio, &mut emit).await
+            run_elevenlabs(
+                &urls.elevenlabs,
+                model,
+                secret,
+                audio,
+                &mut stats,
+                &mut notify,
+            )
+            .await
         }
         (Target::Mistral { model }, Credential::ApiKey(secret)) => {
-            run_mistral(&urls.mistral, model, secret, audio, &mut emit).await
+            run_mistral(&urls.mistral, model, secret, audio, &mut stats, &mut notify).await
         }
         _ => Err("Mismatched dictation credential.".into()),
     };
 
+    let elapsed_ms = started.elapsed().as_millis();
     match outcome {
-        Ok(nothing_heard) => emit(DictationEvent::Done { nothing_heard }),
-        Err(message) => emit(DictationEvent::Error { message }),
+        Ok(nothing_heard) => {
+            log::info!(
+                "dictation finished id={id} target={target_label} nothing_heard={nothing_heard} chunks={} bytes={} peak={} elapsed_ms={elapsed_ms}",
+                stats.chunks,
+                stats.bytes,
+                stats.peak,
+            );
+            if nothing_heard && stats.chunks > 0 && stats.peak == 0 {
+                log::warn!(
+                    "dictation id={id} captured {} bytes of pure silence (peak=0); microphone may be hardware-muted or disconnected",
+                    stats.bytes,
+                );
+            }
+            notify(DictationEvent::Done { nothing_heard });
+        }
+        Err(message) => {
+            log::warn!(
+                "dictation failed id={id} target={target_label} chunks={} bytes={} peak={} elapsed_ms={elapsed_ms}: {message}",
+                stats.chunks,
+                stats.bytes,
+                stats.peak,
+            );
+            notify(DictationEvent::Error { message });
+        }
     }
 }
 
@@ -392,6 +462,7 @@ async fn run_elevenlabs(
     model: String,
     secret: SecretString,
     mut audio: mpsc::Receiver<AudioCommand>,
+    stats: &mut AudioStats,
     emit: &mut (impl FnMut(DictationEvent) + Send),
 ) -> std::result::Result<bool, String> {
     let provider = ElevenLabsProvider::new(secret)
@@ -407,10 +478,9 @@ async fn run_elevenlabs(
     emit(DictationEvent::Ready);
 
     let mut transcript = Transcript::default();
-    let mut sent = 0;
     loop {
         tokio::select! {
-            command = audio.recv() => match next_audio(command, &mut sent) {
+            command = audio.recv() => match next_audio(command, stats) {
                 Some(pcm) => sink
                     .send(pcm)
                     .await
@@ -451,6 +521,9 @@ fn apply_elevenlabs(
             transcript.commit(&text);
             emit(transcript.event());
         }
+        elevenlabs::TranscriptionEvent::Warning(warning) => {
+            log::warn!("ElevenLabs dictation warning: {warning}");
+        }
         _ => {}
     }
 }
@@ -460,6 +533,7 @@ async fn run_mistral(
     model: String,
     secret: SecretString,
     mut audio: mpsc::Receiver<AudioCommand>,
+    stats: &mut AudioStats,
     emit: &mut (impl FnMut(DictationEvent) + Send),
 ) -> std::result::Result<bool, String> {
     let provider = MistralProvider::new(secret)
@@ -474,10 +548,9 @@ async fn run_mistral(
     emit(DictationEvent::Ready);
 
     let mut transcript = Transcript::default();
-    let mut sent = 0;
     loop {
         tokio::select! {
-            command = audio.recv() => match next_audio(command, &mut sent) {
+            command = audio.recv() => match next_audio(command, stats) {
                 Some(pcm) => sink
                     .send(pcm)
                     .await
