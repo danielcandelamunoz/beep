@@ -1,5 +1,5 @@
 import type { LiveMode } from "../../stores/project/projectlive.ts";
-import { RunsView } from "./runs-view.tsx";
+import { RunsView, type SyncedAt } from "./runs-view.tsx";
 import type { AgentButtonOpts, SessionState } from "./composer.tsx";
 import type { AgentButtonItem } from "../review/feedback-view.tsx";
 import type { ProjectPick } from "../../stores/agents/agentmodels.ts";
@@ -20,7 +20,7 @@ import { openMenu, type MenuItem } from "../../ui/menu.tsx";
 import type { TileData } from "../../screens/project/board.ts";
 import { PageCache, REFRESH_MS, type SectionStore } from "../../ui/pagecache.ts";
 import {
-  Bounded, DetailCache, HOVER_MS, ahead, detailDue, detailKey, hostLabel, limited, runChip, runKey, runsCount, reuseList,
+  Bounded, DetailCache, HOVER_MS, ahead, detailDue, detailKey, hostLabel, limited, runChip, runKey, runsCount, reuseList, unsynced,
 } from "../../stores/project/runs-state.ts";
 
 export { runKey };
@@ -247,6 +247,27 @@ export function makeRuns(deps: RunDeps) {
   let unfollow: (() => void) | undefined;
   let hover: ReturnType<typeof setTimeout> | null = null;
 
+  /// Who follows each project's time the runs were read, so only its label draws when that alone changes.
+  const syncListeners = new Map<string, Set<() => void>>();
+  const syncedOf = new Map<string, SyncedAt>();
+  const synced = (id: string): SyncedAt => {
+    let at = syncedOf.get(id);
+
+    if (!at) {
+      at = {
+        read: () => of(id).data?.synced_at ?? null,
+        follow: listener => {
+          const listeners = syncListeners.get(id) ?? new Set<() => void>();
+          syncListeners.set(id, listeners.add(listener));
+          return () => { listeners.delete(listener); };
+        },
+      };
+      syncedOf.set(id, at);
+    }
+
+    return at;
+  };
+
   /// A project's runs, from the cache until they are read.
   const of = (id: string) => {
     let s = all.get(id);
@@ -313,7 +334,9 @@ export function makeRuns(deps: RunDeps) {
   }
 
   function keepList(id: string, s: ProjectRuns, data: RunsRow) {
+    const was = s.data?.synced_at;
     s.data = reuseList(s.data, data);
+    if (s.data.synced_at !== was) for (const listener of syncListeners.get(id) ?? []) listener();
     s.error = "";
     kept.put(id, data);
   }
@@ -327,8 +350,8 @@ export function makeRuns(deps: RunDeps) {
   function settle(id: string, s: ProjectRuns, was: string, hostsWere: string, drawn = false) {
     if (s.data) readAhead(id, s.data);
     // A read that changed nothing draws nothing.
-    if (drawn || JSON.stringify([s.data, s.error]) !== was) redraw();
-    if (JSON.stringify(s.data?.hosts ?? []) !== hostsWere) deps.hostsChanged?.();
+    if (drawn || JSON.stringify([unsynced(s.data), s.error]) !== was) redraw();
+    if (JSON.stringify(unsynced(s.data)?.hosts ?? []) !== hostsWere) deps.hostsChanged?.();
   }
 
   /// Takes the runs, and the opened run's details, that a project update pushed, as the newest.
@@ -354,7 +377,7 @@ export function makeRuns(deps: RunDeps) {
 
     if (!runs) return;
     pushes.set(id, (pushes.get(id) ?? 0) + 1);
-    const was = JSON.stringify([s.data, s.error]), hostsWere = JSON.stringify(s.data?.hosts ?? []);
+    const was = JSON.stringify([unsynced(s.data), s.error]), hostsWere = JSON.stringify(unsynced(s.data)?.hosts ?? []);
     if ("error" in runs) failList(s, runs.error);
     else keepList(id, s, runs.value);
 
@@ -469,7 +492,7 @@ export function makeRuns(deps: RunDeps) {
     ensure(id);
     schedule(id);
     return <div className="pj-actions" id="sec-actions" key={id}><RunsView
-      data={s.data} error={s.error} only={s.only ?? null} open={s.open} mode={deps.mode?.(id) ?? null}
+      data={s.data} synced={synced(id)} error={s.error} only={s.only ?? null} open={s.open} mode={deps.mode?.(id) ?? null}
       refresh={() => { void load(id, true); }}
       filter={(state: string | null) => { s.only = state; redraw(); }}
       toggle={(run: RunRow) => toggle(id, run)} hover={(run: RunRow) => hovered(id, run)}

@@ -325,14 +325,12 @@ async fn poll(app: AppHandle, fleet: Arc<beep_fleet::Session>, project_id: Uuid,
                 false
             }
         };
+        // The times read change on every read: they alone send the runs, for the page's label,
+        // and the page does not draw for them.
         let runs_changed = match runs {
             Ok(runs) => {
-                let mut compared = runs.clone();
-                for host in &mut compared.hosts {
-                    host.synced_at = None;
-                }
-                let changed = before_runs.as_ref() != Some(&compared);
-                before_runs = Some(compared);
+                let changed = before_runs.as_ref() != Some(&runs);
+                before_runs = Some(runs.clone());
                 changed.then_some(runs)
             }
             Err(error) => {

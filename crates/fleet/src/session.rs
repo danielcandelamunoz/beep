@@ -52,7 +52,7 @@ const GOING_FRESH: Duration = Duration::from_secs(5);
 /// reads the host.
 const RUN_GOING_FRESH: Duration = Duration::from_secs(4);
 /// How long a finished run's details are fresh. A run started again shows changed in the list,
-/// and the page then asks past this copy.
+/// and that read of the list makes this copy stale.
 const RUN_DONE_FRESH: Duration = Duration::from_secs(3600);
 /// Runs' details kept, over every project.
 const MAX_RUN_DETAILS: usize = 64;
@@ -123,6 +123,20 @@ impl<K: Hash + Eq + Clone, T: Clone> Cache<K, T> {
             .get_mut(key)
         {
             held.at = Some(Instant::now());
+        }
+    }
+
+    /// Makes every read whose key `stale` picks stale, so the next call reads it again.
+    fn expire(&self, stale: impl Fn(&K, &T) -> bool) {
+        for (key, held) in self
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter_mut()
+        {
+            if stale(key, &held.value) {
+                held.at = None;
+            }
         }
     }
 
@@ -481,7 +495,7 @@ impl Session {
         self.preserve_runs(&key, &mut read);
 
         if started == self.epoch.load(Ordering::Relaxed) {
-            self.runs.put(key, read.clone());
+            self.put_runs(key, &read);
         }
 
         Ok(read)
@@ -506,7 +520,14 @@ impl Session {
         }
 
         let started = self.epoch.load(Ordering::Relaxed);
-        let read = self.desk().await?.run(project, host, id).await?;
+        let read = match self.desk().await?.run(project, host, id).await {
+            Ok(read) => read,
+            Err(e) => {
+                // The copy held is no longer what the host says: the next call reads again.
+                self.run_details.expire(|held, _| held == &key);
+                return Err(e);
+            }
+        };
 
         if started == self.epoch.load(Ordering::Relaxed) {
             self.run_details
@@ -514,6 +535,20 @@ impl Session {
         }
 
         Ok(read)
+    }
+
+    /// Keeps `read` as the project's runs. A run opened before whose entry in the list now
+    /// differs (a re-run, a new conclusion) has a stale detail, read again on the next call.
+    fn put_runs(&self, project: String, read: &HostedRuns) {
+        self.run_details.expire(|(name, host, id), held| {
+            name == &project
+                && read.runs.iter().any(|listed| {
+                    listed.run.id == *id
+                        && host.as_ref().is_none_or(|h| h == &listed.host)
+                        && listed.run != held.run
+                })
+        });
+        self.runs.put(project, read.clone());
     }
 
     fn run_gate(&self, project: &str) -> Arc<AsyncMutex<()>> {
@@ -589,7 +624,7 @@ impl Session {
             if let Some(read) = read
                 && kept
             {
-                this.runs.put(key.clone(), read.clone());
+                this.put_runs(key.clone(), &read);
                 let _ = this.changes.send(Changed::Project {
                     project: key,
                     read: ProjectRead::Runs(read),

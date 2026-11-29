@@ -42,7 +42,14 @@ export function reuseRows<T>(old: readonly T[] | null | undefined, next: readonl
   return rows.length === old.length && rows.every((row, i) => row === old[i]) ? old as T[] : rows;
 }
 
-/// The list `next` with the rows, hosts and the whole list of `old` kept where they did not change.
+/// `d` with the times its hosts were read left out, which change on every read.
+export function unsynced(d: RunsRow | undefined) {
+  return d && { ...d, synced_at: null, hosts: d.hosts?.map(h => ({ ...h, synced_at: null })) };
+}
+
+/// The list `next` with the rows, hosts and the whole list of `old` kept where they did not
+/// change. The times read do not count: when only they differ, `old` stays the list and takes
+/// the new times in place, for the label that shows them.
 export function reuseList(old: RunsRow | undefined, next: RunsRow): RunsRow {
   if (!old) return next;
   const merged: RunsRow = {
@@ -51,7 +58,10 @@ export function reuseList(old: RunsRow | undefined, next: RunsRow): RunsRow {
     checks: reuseRows(old.checks, next.checks, c => `${c.host ?? ""}#${c.number}`),
     ...(next.hosts && { hosts: reuseRows(old.hosts, next.hosts, h => h.host) }),
   };
-  return JSON.stringify(merged) === JSON.stringify(old) ? old : merged;
+  if (JSON.stringify(unsynced(merged)) !== JSON.stringify(unsynced(old))) return merged;
+  old.synced_at = next.synced_at;
+  old.hosts?.forEach((h, i) => { h.synced_at = next.hosts?.[i]?.synced_at ?? null; });
+  return old;
 }
 
 /// Not done yet.

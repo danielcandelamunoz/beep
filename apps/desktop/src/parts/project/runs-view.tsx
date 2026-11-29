@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import type { LiveMode } from "../../stores/project/projectlive.ts";
 import { formatAgo } from "../../ui/format.ts";
 import type { RunDetail, RunRow, RunsRow } from "./runs.tsx";
@@ -5,8 +6,11 @@ import { going, hostCounts, hostLabel, progressText, runChip, runKey, runsCount,
 import { Button, EmptyPanel, onRowKey, SectionHead, Spinner } from "../../ui/kit.tsx";
 import { AgentButton, type AgentButtonItem } from "../review/feedback-view.tsx";
 
+/// The time the runs were last read, followed so its label alone draws when only it changes.
+export interface SyncedAt { read(): number | null; follow(listener: () => void): () => void }
+
 export interface RunsViewProps {
-  data: RunsRow | undefined; error: string; only: string | null; open: string | null; mode: LiveMode | null;
+  data: RunsRow | undefined; synced: SyncedAt; error: string; only: string | null; open: string | null; mode: LiveMode | null;
   refresh(): void; filter(state: string | null): void; toggle(run: RunRow): void; hover(run: RunRow): void; leave(): void; menu(event: MouseEvent, run: RunRow): void;
   detail(run: RunRow): { data: RunDetail | null; error: string }; fix(detail: RunDetail): AgentButtonItem; openUrl(url: string): void;
 }
@@ -15,6 +19,10 @@ const marks: Record<string, string> = {
   failed: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>',
   cancelled: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M7 12h10"/></svg>',
 };
+function Synced({ at }: { at: SyncedAt }) {
+  const time = useSyncExternalStore(at.follow, at.read);
+  return time ? <small className="sw-age">synced {formatAgo(time, "since")}</small> : null;
+}
 function Mode({ value }: { value: LiveMode | null }) {
   if (!value) return null;
   const title = value.live ? "Live: updates through a webhook" : value.why ? `Polling: ${value.why}` : "Polling every few minutes. Live needs admin rights on the repository.";
@@ -25,7 +33,7 @@ export function RunsView(p: RunsViewProps) {
   const current = d?.runs.filter(r => going(r.state)) ?? [], finished = d?.runs.filter(r => !going(r.state)) ?? [];
   const states = [...new Set(finished.map(r => r.state))].sort(), only = p.only && states.includes(p.only) ? p.only : null;
   const panel = (rows: RunRow[]) => <div className="cc-panel pj-runbox">{rows.map(r => <Run key={runKey(r)} run={r} p={p} />)}</div>;
-  return <><div className="cc-sec"><h4>Actions</h4>{perHost.length ? perHost.map(c => <small key={c.host} className={c.error ? "hosterr" : undefined}>{c.text}</small>) : !!d?.runs.length && <small>{runsCount(d.runs)}</small>}{d?.synced_at ? <small className="sw-age">synced {formatAgo(d.synced_at, "since")}</small> : null}<Mode value={p.mode} /><Button look="quiet" small onClick={p.refresh}>Refresh</Button></div>
+  return <><div className="cc-sec"><h4>Actions</h4>{perHost.length ? perHost.map(c => <small key={c.host} className={c.error ? "hosterr" : undefined}>{c.text}</small>) : !!d?.runs.length && <small>{runsCount(d.runs)}</small>}<Synced at={p.synced} /><Mode value={p.mode} /><Button look="quiet" small onClick={p.refresh}>Refresh</Button></div>
     {d === undefined ? <EmptyPanel text="Reading the runs…" /> : <>
       {d.rate_limited_until && d.rate_limited_until > Date.now() ? <div className="cc-note"><span className="ddot warn" /><span>The host's rate limit for your token is low, so live progress waits until {new Date(d.rate_limited_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</span></div> : null}
       {!d.runs.length ? <EmptyPanel error={!!why} text={why || "No workflow runs yet."} /> : <>{why && <div className="cc-err">{why}</div>}<SectionHead title="Running"><small>{current.length}</small></SectionHead>{current.length ? panel(current) : <EmptyPanel text="Nothing running." />}<SectionHead title="Finished"><small>{finished.length}</small></SectionHead>{states.length > 1 && <div className="pj-labels">{states.map(state => <Button key={state} className={`pj-tag lab${state === only ? " on" : ""}`} onClick={() => p.filter(state === only ? null : state)}>{runChip(state).text} {finished.filter(r => r.state === state).length}</Button>)}</div>}{finished.length ? panel(only ? finished.filter(r => r.state === only) : finished) : <EmptyPanel text="No finished runs." />}</>}

@@ -128,3 +128,14 @@ fn a_read_of_the_same_lists_is_kept_without_a_change() {
     keep_lists(&cache, &changes, "a".into(), read);
     assert!(heard.try_recv().is_ok());
 }
+
+#[test]
+fn an_expired_read_is_stale_and_the_others_are_not() {
+    let cache: Cache<u8, u8> = Cache::default();
+    cache.put(1, 10);
+    cache.put(2, 20);
+    cache.expire(|key, _| *key == 1);
+    let hour = Duration::from_secs(3600);
+    assert_eq!(cache.get(&1, hour), Some((10, true)));
+    assert_eq!(cache.get(&2, hour), Some((20, false)));
+}

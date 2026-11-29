@@ -76,3 +76,12 @@ test("rows that did not change keep their objects, and an unchanged list is the 
   const list = { runs: [], checks: [{ number: 4, state: "passed" as const, progress: null }], synced_at: 1, error: null, rate_limited_until: null };
   assert.equal(reuseList(list, { ...list, checks: list.checks.map(c => ({ ...c })) }), list);
 });
+
+test("a list that differs only in the times read stays the old one and takes the new times", () => {
+  const host = { host: "github.com", kind: "github" as const, repo: "a/b", primary: true, synced_at: 1, error: null, rate_limited_until: null };
+  const list = { runs: [], checks: [], synced_at: 1, error: null, rate_limited_until: null, hosts: [host] };
+  const kept = reuseList(list, { ...list, synced_at: 2, hosts: [{ ...host, synced_at: 2 }] });
+  assert.equal(kept, list);
+  assert.equal(list.synced_at, 2);
+  assert.equal(list.hosts[0]?.synced_at, 2);
+});
