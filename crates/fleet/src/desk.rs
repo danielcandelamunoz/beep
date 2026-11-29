@@ -51,6 +51,8 @@ pub struct Desk {
     pub(crate) settle: Duration,
     /// Where GitHub's API is, when it is not github.com.
     pub(crate) github_api: Option<String>,
+    /// Takes the project lists this desk reads, for the session's pages.
+    pub(crate) lists_share: Option<crate::session::ListsShare>,
 }
 
 impl Desk {
@@ -69,6 +71,7 @@ impl Desk {
             hosts,
             settle: crate::usage_cache::SETTLE,
             github_api: None,
+            lists_share: None,
         })
     }
 

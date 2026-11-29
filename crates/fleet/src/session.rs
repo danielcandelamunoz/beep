@@ -191,6 +191,48 @@ impl<K: Hash + Eq + Clone, T: Clone> Cache<K, T> {
     }
 }
 
+/// Keeps `read` as the project's lists, and tells the follower when they differ from the ones
+/// held, apart from the time they were read.
+fn keep_lists(
+    lists: &Cache<String, LabeledProjectLists>,
+    changes: &UnboundedSender<Changed>,
+    project: String,
+    read: LabeledProjectLists,
+) {
+    let same = lists.get(&project, Duration::MAX).is_some_and(|(held, _)| {
+        let (mut held, mut now) = (held, read.clone());
+        held.lists.synced_at = None;
+        now.lists.synced_at = None;
+        held == now
+    });
+    lists.put(project.clone(), read.clone());
+
+    if !same {
+        let _ = changes.send(Changed::Project {
+            project,
+            read: ProjectRead::Lists(read),
+        });
+    }
+}
+
+/// Where Home's reads of a project's lists go, so the project page does not read them again.
+#[derive(Clone)]
+pub(crate) struct ListsShare {
+    lists: Arc<Cache<String, LabeledProjectLists>>,
+    changes: UnboundedSender<Changed>,
+    epoch: Arc<AtomicU64>,
+    /// The epoch the desk was opened in: a read after a [`Session::forget`] is not kept.
+    started: u64,
+}
+
+impl ListsShare {
+    pub(crate) fn keep(&self, project: &str, read: &LabeledProjectLists) {
+        if self.started == self.epoch.load(Ordering::Relaxed) {
+            keep_lists(&self.lists, &self.changes, project.to_owned(), read.clone());
+        }
+    }
+}
+
 /// What a session is set up with; the default is what the app uses.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -282,7 +324,7 @@ pub struct Session {
     changes: UnboundedSender<Changed>,
     /// The feed's one reader, until the follower takes it.
     follower: Mutex<Option<UnboundedReceiver<Changed>>>,
-    lists: Cache<String, LabeledProjectLists>,
+    lists: Arc<Cache<String, LabeledProjectLists>>,
     runs: Cache<String, HostedRuns>,
     run_reads: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
     /// Runs opened, by project, host and run id.
@@ -294,7 +336,7 @@ pub struct Session {
     following: AtomicUsize,
     /// Rises when what was read may no longer be what a read would give, so a read that started
     /// before is not kept.
-    epoch: AtomicU64,
+    epoch: Arc<AtomicU64>,
     /// Bounds the background reads.
     limit: Arc<Semaphore>,
     /// The background reads, owned here: they stop with the session.
@@ -322,14 +364,14 @@ impl Session {
             hosts: DesktopHosts::new(changes.clone())?,
             changes,
             follower: Mutex::new(Some(follower)),
-            lists: Cache::default(),
+            lists: Arc::default(),
             runs: Cache::default(),
             run_reads: Mutex::default(),
             run_details: Cache::default(),
             spent: Spent::new(saved),
             spend_waited: AtomicBool::new(false),
             following: AtomicUsize::new(0),
-            epoch: AtomicU64::new(0),
+            epoch: Arc::default(),
             limit: Arc::new(Semaphore::new(READS_AT_ONCE)),
             tasks: Mutex::default(),
             checkouts_synced: AtomicBool::new(false),
@@ -344,6 +386,12 @@ impl Session {
             .map_err(|_| FleetError::NoMesh("still opening".into()))??;
         desk.settle = self.options.settle;
         desk.github_api.clone_from(&self.options.github_api);
+        desk.lists_share = Some(ListsShare {
+            lists: self.lists.clone(),
+            changes: self.changes.clone(),
+            epoch: self.epoch.clone(),
+            started: self.epoch.load(Ordering::Relaxed),
+        });
 
         if !self.checkouts_synced.swap(true, Ordering::Relaxed)
             && let Err(e) = desk.sync_all_checkouts().await
@@ -390,6 +438,25 @@ impl Session {
         Ok(read)
     }
 
+    /// Reads the lists unless a read younger than `age` is held, and tells of a change, so what
+    /// Home read a moment ago is not read again.
+    pub async fn lists_within(self: &Arc<Self>, project: &str, age: Duration) -> Result<()> {
+        let key = project.to_owned();
+
+        if self.lists.get(&key, age).is_some_and(|(_, stale)| !stale) {
+            return Ok(());
+        }
+
+        let started = self.epoch.load(Ordering::Relaxed);
+        let read = self.project_lists(project).await?;
+
+        if started == self.epoch.load(Ordering::Relaxed) {
+            keep_lists(&self.lists, &self.changes, key, read);
+        }
+
+        Ok(())
+    }
+
     async fn project_lists(&self, project: &str) -> Result<LabeledProjectLists> {
         let desk = self.desk().await?;
         desk.refresh_repository_source(project).await;
@@ -421,11 +488,7 @@ impl Session {
             if let Some(read) = read
                 && kept
             {
-                this.lists.put(key.clone(), read.clone());
-                let _ = this.changes.send(Changed::Project {
-                    project: key,
-                    read: ProjectRead::Lists(read),
-                });
+                keep_lists(&this.lists, &this.changes, key, read);
             }
         });
     }

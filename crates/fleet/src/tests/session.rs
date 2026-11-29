@@ -1,5 +1,5 @@
 use super::*;
-use beep_proto::{RunState, WorkflowRun};
+use beep_proto::{ProjectLists, RunState, WorkflowRun};
 
 #[test]
 fn a_failed_read_dates_the_last_one_so_the_next_try_waits_for_its_age() {
@@ -100,4 +100,31 @@ fn spent_hear_ignores_timestamp_only_plan_updates() {
     assert!(spent.hear(vec![plan(now, 10.0)]));
     assert!(!spent.hear(vec![plan(now + Duration::from_secs(30), 10.0)]));
     assert!(spent.hear(vec![plan(now + Duration::from_secs(60), 15.0)]));
+}
+
+#[test]
+fn a_read_of_the_same_lists_is_kept_without_a_change() {
+    let cache: Cache<String, LabeledProjectLists> = Cache::default();
+    let (changes, mut heard) = mpsc::unbounded_channel();
+    let mut read = LabeledProjectLists {
+        lists: ProjectLists {
+            pull_requests: Vec::new(),
+            prs_error: None,
+            issues: Vec::new(),
+            issues_error: None,
+            synced_at: Some(SystemTime::UNIX_EPOCH),
+        },
+        pr_labels: Vec::new(),
+    };
+
+    keep_lists(&cache, &changes, "a".into(), read.clone());
+    assert!(heard.try_recv().is_ok());
+
+    read.lists.synced_at = Some(SystemTime::now());
+    keep_lists(&cache, &changes, "a".into(), read.clone());
+    assert!(heard.try_recv().is_err());
+
+    read.lists.prs_error = Some("down".into());
+    keep_lists(&cache, &changes, "a".into(), read);
+    assert!(heard.try_recv().is_ok());
 }

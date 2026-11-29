@@ -11,6 +11,7 @@ use crate::{
     },
 };
 use beep_fleet::{Changed, ProjectRead};
+use beep_proto::ProjectRunDetail;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     sync::{Arc, Mutex},
@@ -22,6 +23,8 @@ use uuid::Uuid;
 
 /// How often a polled project's page reads the host again.
 const POLL_EVERY: Duration = Duration::from_secs(120);
+/// How long a read of the lists, by Home or the page, spares the poll its own.
+const SHARED_FOR: Duration = Duration::from_secs(90);
 /// Why a mesh project is not live.
 const POLLING_WHY: &str = "Beep reads the host every couple of minutes while this page shows.";
 
@@ -289,28 +292,32 @@ pub(crate) fn changed(app: &AppHandle, changed: Changed) {
     }
 }
 
-/// Tells the page of a mesh project that it polls, then to read again every [`POLL_EVERY`].
+/// Tells the page of a mesh project that it polls, then reads the host again every
+/// [`POLL_EVERY`]. The lists come back through [`changed`] when they differ, and a read Home made
+/// a moment ago is not repeated. The runs and each selected run's detail signal when they differ.
 async fn poll(app: AppHandle, fleet: Arc<beep_fleet::Session>, project_id: Uuid, project: String) {
-    let mut before_lists = None;
     let mut before_runs = None;
+    let mut before_details: BTreeMap<SelectedRun, ProjectRunDetail> = BTreeMap::new();
     let mut ticks = interval(POLL_EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
         ticks.tick().await;
-        let (lists, runs) = tokio::join!(fleet.lists(&project, true), fleet.runs(&project, true));
-        let lists_changed = match lists {
-            Ok(mut lists) => {
-                lists.lists.synced_at = None;
-                let changed = before_lists.as_ref() != Some(&lists);
-                before_lists = Some(lists);
-                changed
-            }
-            Err(error) => {
-                log::debug!("project lists source: {error}");
-                false
-            }
-        };
+        let selected = app.state::<Followed>().selected(project_id);
+        let details = selected.iter().map(|run| async {
+            let read = fleet.run(&project, run.host.as_deref(), run.id, true).await;
+            (run.clone(), read)
+        });
+        let (lists, runs, details) = tokio::join!(
+            fleet.lists_within(&project, SHARED_FOR),
+            fleet.runs(&project, true),
+            futures::future::join_all(details),
+        );
+
+        if let Err(error) = lists {
+            log::debug!("project lists source: {error}");
+        }
+
         let runs_changed = match runs {
             Ok(runs) => {
                 let changed = before_runs.as_ref() != Some(&runs);
@@ -322,18 +329,29 @@ async fn poll(app: AppHandle, fleet: Arc<beep_fleet::Session>, project_id: Uuid,
                 false
             }
         };
+        let mut detail_changed = false;
+        before_details.retain(|run, _| selected.contains(run));
 
-        if lists_changed || runs_changed || !app.state::<Followed>().selected(project_id).is_empty()
-        {
+        for (run, read) in details {
+            match read {
+                Ok(detail) => {
+                    detail_changed |= before_details.get(&run) != Some(&detail);
+                    before_details.insert(run, detail);
+                }
+                Err(error) => log::debug!("project run source: {error}"),
+            }
+        }
+
+        if runs_changed || detail_changed {
             emit(
                 &app,
                 &LiveRow {
                     project_id,
                     live: Some(false),
                     polling_why: Some(POLLING_WHY.into()),
-                    lists: lists_changed,
-                    runs: runs_changed || !app.state::<Followed>().selected(project_id).is_empty(),
-                    lists_read: before_lists.clone().filter(|_| lists_changed),
+                    lists: false,
+                    runs: true,
+                    lists_read: None,
                     runs_read: before_runs.clone().filter(|_| runs_changed),
                     views: Vec::new(),
                 },
@@ -379,6 +397,8 @@ pub(crate) async fn emit_snapshot(app: &AppHandle, mut row: LiveRow) {
     }
 
     if row.runs {
+        // A detail the poll just read is not read again; a changed list reads it now.
+        let refresh = row.runs_read.is_some();
         let runs = match row.runs_read.take() {
             Some(read) => Ok(crate::projects::runs::RunsRow::from(read)),
             None => {
@@ -405,7 +425,7 @@ pub(crate) async fn emit_snapshot(app: &AppHandle, mut row: LiveRow) {
                     project_id,
                     run.id,
                     run.host,
-                    Some(true),
+                    Some(refresh),
                 )
                 .await;
                 (args, read)
