@@ -45,7 +45,7 @@ pub struct Skills {
     /// Rung when another machine says its skills changed.
     nudge: Arc<Notify>,
     /// The skill libraries installed here, which this sync leaves out.
-    libraries: Libraries,
+    libraries: Arc<Libraries>,
 }
 
 impl Default for Skills {
@@ -56,7 +56,7 @@ impl Default for Skills {
             conflicts: Arc::new(watch::Sender::new(Vec::new())),
             picks: Arc::new(watch::Sender::new(BTreeMap::new())),
             nudge: Arc::new(Notify::new()),
-            libraries: Libraries::default(),
+            libraries: Arc::default(),
         }
     }
 }
@@ -74,7 +74,7 @@ impl Skills {
         self.home.as_ref()
     }
 
-    pub(crate) fn libraries(&self) -> &Libraries {
+    pub(crate) fn libraries(&self) -> &Arc<Libraries> {
         &self.libraries
     }
 }

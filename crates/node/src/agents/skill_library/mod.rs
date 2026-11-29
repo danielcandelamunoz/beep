@@ -19,18 +19,14 @@ use iroh::EndpointId;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::OnceLock,
 };
 use tokio::sync::watch;
 
 /// What the installer shares with `skill-library/1` and with skill sync, which leaves the
-/// skills it installed globally out. Every clone shares one.
-#[derive(Clone)]
+/// skills it installed globally out. Held in an `Arc`, so every holder shares one.
+#[derive(Default)]
 pub(crate) struct Libraries {
-    shared: Arc<Shared>,
-}
-
-struct Shared {
     /// The node's own folder, set when the installer starts.
     dir: OnceLock<PathBuf>,
     /// What the last pass could not fetch or install.
@@ -38,18 +34,6 @@ struct Shared {
     /// The names of the skills installed in the agents' own skills folders; none before the
     /// installer read its record.
     global: watch::Sender<Option<BTreeSet<String>>>,
-}
-
-impl Default for Libraries {
-    fn default() -> Self {
-        Self {
-            shared: Arc::new(Shared {
-                dir: OnceLock::new(),
-                problems: watch::Sender::new(Vec::new()),
-                global: watch::Sender::new(None),
-            }),
-        }
-    }
 }
 
 /// The other members online now.
@@ -67,7 +51,7 @@ impl Libraries {
     /// installer read its record, the record in the node's folder `node_dir` is read here.
     /// Blocks.
     pub(crate) fn global_names(&self, node_dir: &Path) -> BTreeSet<String> {
-        if let Some(names) = watched::read_sent(&self.shared.global, Clone::clone) {
+        if let Some(names) = watched::read_sent(&self.global, Clone::clone) {
             return names;
         }
 

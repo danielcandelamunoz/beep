@@ -53,12 +53,12 @@ pub(crate) async fn follow(
     mesh: Mesh,
     dir: PathBuf,
     home: Option<PathBuf>,
-    libraries: Libraries,
+    libraries: Arc<Libraries>,
     placed: Arc<Sessions>,
     events: Hub,
 ) {
     // The same folder each time the task starts over.
-    let _ = libraries.shared.dir.set(dir.clone());
+    let _ = libraries.dir.set(dir.clone());
     let Some(home) = home else {
         return;
     };
@@ -77,10 +77,7 @@ pub(crate) async fn follow(
             return;
         }
     };
-    libraries
-        .shared
-        .global
-        .send_replace(Some(record.global_names()));
+    libraries.global.send_replace(Some(record.global_names()));
     let mut said = None;
 
     loop {
@@ -226,10 +223,7 @@ impl Pass<'_> {
             Err(e) => log::warn!("skill libraries: installing stopped: {e}"),
         }
 
-        libraries
-            .shared
-            .global
-            .send_replace(Some(record.global_names()));
+        libraries.global.send_replace(Some(record.global_names()));
         self.tell(libraries, &problems);
         problems
     }
@@ -402,7 +396,7 @@ impl Pass<'_> {
 
     /// Logs each problem that is new, and keeps them for `Request::Problems`.
     fn tell(&self, libraries: &Libraries, problems: &[Problem]) {
-        let before = watched::read_sent(&libraries.shared.problems, Clone::clone);
+        let before = watched::read_sent(&libraries.problems, Clone::clone);
 
         for problem in problems.iter().filter(|problem| !before.contains(problem)) {
             match &problem.skill {
@@ -420,7 +414,7 @@ impl Pass<'_> {
             }
         }
 
-        libraries.shared.problems.send_replace(problems.to_vec());
+        libraries.problems.send_replace(problems.to_vec());
     }
 }
 
@@ -429,14 +423,13 @@ pub(crate) async fn serve(
     mut tx: LinkTx,
     mut rx: LinkRx,
     home: Option<PathBuf>,
-    libraries: Libraries,
+    libraries: Arc<Libraries>,
 ) -> Result<()> {
     let request: Request = timeout(READ_LIMIT, rx.recv())
         .await
         .context("the peer sent no request")??
         .context("the stream closed before its request")?;
     let dir = libraries
-        .shared
         .dir
         .get()
         .cloned()
@@ -459,7 +452,7 @@ pub(crate) async fn serve(
             Reply::Found { libraries: found }
         }
         Request::Problems {} => Reply::Problems {
-            problems: watched::read_sent(&libraries.shared.problems, Clone::clone),
+            problems: watched::read_sent(&libraries.problems, Clone::clone),
         },
         Request::Files {
             url,
