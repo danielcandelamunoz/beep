@@ -768,26 +768,24 @@ impl Actor {
             Event::PermissionRequest(message, responder) => {
                 let request =
                     RequestPermissionRequest::parse_message(message.method(), message.params())
-                        .map(|request| acp::Permission {
-                            question: watched::read_sent(&self.live, |live| {
-                                live.question(&request)
-                            }),
-                            plan: acp::plan_of(&request),
+                        .map(|request| {
+                            (
+                                watched::read_sent(&self.live, |live| live.question(&request)),
+                                acp::plan_of(&request),
+                            )
                         });
-                let permission = match request {
-                    Ok(permission) => permission,
+                let (question, plan) = match request {
+                    Ok(asked) => asked,
                     Err(error) => {
                         responder.respond_with_error(error)?;
                         return Ok(());
                     }
                 };
-                let Some(responder) =
-                    self.plan_ready(permission.plan, &permission.question, *responder)
-                else {
+                let Some(responder) = self.plan_ready(plan, &question, *responder) else {
                     return Ok(());
                 };
-                if let Some(responder) = self.allow(&permission.question, responder)? {
-                    self.ask(permission.question, responder);
+                if let Some(responder) = self.allow(&question, responder)? {
+                    self.ask(question, responder);
                 }
             }
             Event::Elicitation(message, responder) => {

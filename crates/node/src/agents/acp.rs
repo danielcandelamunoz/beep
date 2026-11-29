@@ -9,7 +9,6 @@ mod tasks;
 mod transport;
 
 pub(super) use elicitation::{Answer, Fields, Form};
-pub(super) use permissions::Permission;
 pub(super) use permissions::{allow_option, cancelled, plan_of, selected};
 pub(super) use prompt::{Prompt, SteeringOutcome, prompt, steering};
 pub(super) use session::{

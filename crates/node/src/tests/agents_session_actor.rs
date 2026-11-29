@@ -7,12 +7,10 @@ fn actor() -> Actor {
     let (live, _) = watch::channel(Live::default());
     Actor {
         live,
-        node: Node {
-            alerts: Arc::default(),
-            checkouts: Arc::default(),
-            stopping: Arc::default(),
-            running: None,
-        },
+        alerts: Arc::default(),
+        checkouts: Arc::default(),
+        node_stopping: Arc::default(),
+        occupied: None,
         moving: false,
         agent: "test-agent".into(),
         acp_session: Some(SessionId::new("session-test")),

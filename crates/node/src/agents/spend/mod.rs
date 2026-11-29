@@ -37,13 +37,6 @@ const MAX_REPORTS: usize = 500;
 /// What the scan has reported of each session, as its latest report stands.
 pub(crate) type Reports = BTreeMap<(AgentSlug, SessionId), SessionSpend>;
 
-/// The task that reads the logs while any stream follows them. The last
-/// follower to drop it ends the task.
-#[derive(Debug)]
-pub(crate) struct Scan {
-    _task: AbortOnDropHandle<()>,
-}
-
 /// Tells the scan the agents' logs changed: the rings of the agents' event
 /// hub, while the file watcher behind them runs.
 pub(crate) struct LogChanges {
@@ -99,8 +92,9 @@ pub(crate) struct Spend {
     ledger: Mutex<Option<Ledger>>,
     /// What the passes reported, for every stream that follows.
     reports: watch::Sender<Reports>,
-    /// The scan while some stream holds it. Held only to join or start one.
-    scan: Mutex<Weak<Scan>>,
+    /// The task that reads the logs, while some stream holds it; the last
+    /// follower to drop it ends the task. Held only to join or start one.
+    scan: Mutex<Weak<AbortOnDropHandle<()>>>,
 }
 
 impl Spend {
@@ -128,16 +122,16 @@ impl Spend {
 
     /// Follows what sessions spent. One task reads the logs when `logs` says
     /// they changed, at most every `SPEND_GAP`, for all followers while any
-    /// holds the returned `Scan`; the reports are as the last pass left them.
+    /// holds the returned task; the reports are as the last pass left them.
     pub(crate) fn follow(
         self: &Arc<Self>,
         logs: LogChanges,
-    ) -> (Arc<Scan>, watch::Receiver<Reports>) {
+    ) -> (Arc<AbortOnDropHandle<()>>, watch::Receiver<Reports>) {
         let mut running = lock(&self.scan);
         let scan = running.upgrade().unwrap_or_else(|| {
-            let scan = Arc::new(Scan {
-                _task: AbortOnDropHandle::new(tokio::spawn(self.clone().scan_on(logs))),
-            });
+            let scan = Arc::new(AbortOnDropHandle::new(tokio::spawn(
+                self.clone().scan_on(logs),
+            )));
             *running = Arc::downgrade(&scan);
             scan
         });

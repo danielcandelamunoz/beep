@@ -60,12 +60,6 @@ pub(in crate::agents) fn cancelled() -> RequestPermissionResponse {
     RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
 }
 
-/// The question to show, and an optional plan to approve.
-pub(in crate::agents) struct Permission {
-    pub question: beep_proto::node::agent::Question,
-    pub plan: Option<String>,
-}
-
 #[cfg(test)]
 #[path = "../../tests/agents_acp_permissions.rs"]
 mod tests;
