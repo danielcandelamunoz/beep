@@ -29,11 +29,10 @@ import {
   timelineStore,
   toggleTimelineGroup,
 } from "../../parts/timeline/timeline-controller.ts";
-import { projectRows } from "../../stores/project/projectrows.ts";
 import { Button, EmptyPanel, Spinner } from "../../ui/kit.tsx";
 import { Dropdown } from "../../ui/dropdown.tsx";
 import { HarnessIcon, Icon } from "../../ui/icons.tsx";
-import { useDialogRef } from "../../ui/parts.tsx";
+import { dialogOpen, useDialogRef } from "../../ui/parts.tsx";
 import { go } from "../../parts/center/nav.ts";
 
 interface HoverTip {
@@ -50,9 +49,21 @@ const ALL_PROJECTS = "__all__";
 
 /// Horizontal Gantt timeline for PRs, CI runs, and multi-machine agent sessions.
 export function TimelineScreen() {
-  const store = useStore(timelineStore);
-  const now = useMemo(() => Date.now(), [store.version, store.refreshedAt, store.filter, store.pxPerMin]);
-  const model = useMemo(() => deriveTimelineModel(store, now), [store, now]);
+  const filter = useStore(timelineStore, s => s.filter);
+  const pxPerMin = useStore(timelineStore, s => s.pxPerMin);
+  const runsByProject = useStore(timelineStore, s => s.runsByProject);
+  const listsByProject = useStore(timelineStore, s => s.listsByProject);
+  const version = useStore(timelineStore, s => s.version);
+  const refreshedAt = useStore(timelineStore, s => s.refreshedAt);
+  const loading = useStore(timelineStore, s => s.loading);
+  const error = useStore(timelineStore, s => s.error);
+  const collapsed = useStore(timelineStore, s => s.collapsed);
+  const selectedId = useStore(timelineStore, s => s.selectedId);
+
+  const model = useMemo(
+    () => deriveTimelineModel({ filter, pxPerMin, runsByProject, listsByProject }, Date.now()),
+    [filter, pxPerMin, runsByProject, listsByProject, version, refreshedAt],
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
   const centeredOnce = useRef(false);
   const [tip, setTip] = useState<HoverTip | null>(null);
@@ -60,15 +71,15 @@ export function TimelineScreen() {
   const flatRows = useMemo(() => {
     const out: TimelineRow[] = [];
     for (const group of model.groups) {
-      if (store.collapsed[group.id]) continue;
+      if (collapsed[group.id]) continue;
       out.push(...group.rows);
     }
     return out;
-  }, [model.groups, store.collapsed]);
+  }, [model.groups, collapsed]);
 
   const selectedRow = useMemo(
-    () => flatRows.find(r => r.id === store.selectedId) ?? null,
-    [flatRows, store.selectedId],
+    () => flatRows.find(r => r.id === selectedId) ?? null,
+    [flatRows, selectedId],
   );
 
   const centerOnNow = useCallback(() => {
@@ -79,31 +90,32 @@ export function TimelineScreen() {
   }, [model.nowX]);
 
   useEffect(() => {
-    if (centeredOnce.current || !model.allRowCount) return;
+    if (centeredOnce.current || !model.groups.length) return;
     centeredOnce.current = true;
     requestAnimationFrame(centerOnNow);
-  }, [model.allRowCount, centerOnNow]);
+  }, [model.groups.length, centerOnNow]);
 
-  // Keyboard shortcuts when the Timeline view is active
+  // Keyboard shortcuts when the Timeline view is active and no menu/sheet is open
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (dialogOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
 
-      if (e.key === "Escape" && store.selectedId) {
+      if (e.key === "Escape" && selectedRow) {
         e.preventDefault();
         selectTimelineRow(null);
         return;
       }
       if (e.key === "[" || e.key === "-") {
         e.preventDefault();
-        setTimelineZoom(store.pxPerMin / 1.25);
+        setTimelineZoom(pxPerMin / 1.25);
         return;
       }
       if (e.key === "]" || e.key === "=") {
         e.preventDefault();
-        setTimelineZoom(store.pxPerMin * 1.25);
+        setTimelineZoom(pxPerMin * 1.25);
         return;
       }
       if (e.key === "0" || e.key === "t") {
@@ -118,34 +130,31 @@ export function TimelineScreen() {
       }
       if ((e.key === "ArrowDown" || e.key === "j") && flatRows.length) {
         e.preventDefault();
-        const at = flatRows.findIndex(r => r.id === store.selectedId);
+        const at = flatRows.findIndex(r => r.id === selectedId);
         selectTimelineRow(flatRows[(at + 1) % flatRows.length]);
         return;
       }
       if ((e.key === "ArrowUp" || e.key === "k") && flatRows.length) {
         e.preventDefault();
-        const at = flatRows.findIndex(r => r.id === store.selectedId);
+        const at = flatRows.findIndex(r => r.id === selectedId);
         selectTimelineRow(flatRows[at <= 0 ? flatRows.length - 1 : at - 1]);
         return;
       }
       if (e.key === "Enter" && selectedRow) {
+        const interactive = target?.closest("button, [role=button], a");
+        if (interactive && !interactive.classList.contains("tlg-row-l")) return;
         e.preventDefault();
         if (!openTimelineSession(selectedRow)) openTimelineProject(selectedRow);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [flatRows, selectedRow, store.pxPerMin, store.selectedId, centerOnNow]);
+  }, [flatRows, selectedRow, pxPerMin, selectedId, centerOnNow]);
 
-  const projectOptions = useMemo(() => {
-    const names = new Set<string>();
-    for (const p of projectRows() ?? []) names.add(p.name);
-    for (const g of model.groups) for (const r of g.rows) names.add(r.project);
-    return [
-      { id: ALL_PROJECTS, label: "All projects" },
-      ...[...names].sort((a, b) => a.localeCompare(b)).map(name => ({ id: name, label: name })),
-    ];
-  }, [model.groups]);
+  const projectOptions = useMemo(() => [
+    { id: ALL_PROJECTS, label: "All projects" },
+    ...model.allProjectNames.map(name => ({ id: name, label: name })),
+  ], [model.allProjectNames]);
 
   const showSegTip = (e: MouseEvent, row: TimelineRow, seg: TimelineSegment) => {
     setTip({
@@ -189,9 +198,9 @@ export function TimelineScreen() {
     <div className="tlg-bar">
       <button
         type="button"
-        className={`tlg-pill${store.filter.onlyNeedYou ? " active" : ""}`}
-        aria-pressed={store.filter.onlyNeedYou}
-        onClick={() => setTimelineFilter({ onlyNeedYou: !store.filter.onlyNeedYou })}
+        className={`tlg-pill${filter.onlyNeedYou ? " active" : ""}`}
+        aria-pressed={filter.onlyNeedYou}
+        onClick={() => setTimelineFilter({ onlyNeedYou: !filter.onlyNeedYou })}
       >
         <span className={`tlg-dot ${model.summary.needYou ? "warn" : "ok"}`} />
         <b className="tlg-num">{model.summary.needYou}</b>
@@ -229,56 +238,52 @@ export function TimelineScreen() {
         <Dropdown
           label="Project"
           options={projectOptions}
-          value={store.filter.project ?? ALL_PROJECTS}
+          value={filter.project ?? ALL_PROJECTS}
           onChange={v => setTimelineFilter({ project: v === ALL_PROJECTS ? null : v })}
         />
         <DisplayMenu
-          showAgents={store.filter.showAgents}
-          showEtas={store.filter.showEtas}
-          showShipped={store.filter.showShipped}
+          showAgents={filter.showAgents}
+          showEtas={filter.showEtas}
+          showShipped={filter.showShipped}
         />
-        <Button look="quiet" small disabled={store.pxPerMin <= ZOOM_MIN} title="Zoom out ([)" aria-label="Zoom out" onClick={() => setTimelineZoom(store.pxPerMin / 1.25)}>-</Button>
-        <Button look="quiet" small disabled={store.pxPerMin >= ZOOM_MAX} title="Zoom in (])" aria-label="Zoom in" onClick={() => setTimelineZoom(store.pxPerMin * 1.25)}>+</Button>
+        <Button look="quiet" small disabled={pxPerMin <= ZOOM_MIN} title="Zoom out ([)" aria-label="Zoom out" onClick={() => setTimelineZoom(pxPerMin / 1.25)}>-</Button>
+        <Button look="quiet" small disabled={pxPerMin >= ZOOM_MAX} title="Zoom in (])" aria-label="Zoom in" onClick={() => setTimelineZoom(pxPerMin * 1.25)}>+</Button>
         <Button look="quiet" small title="Scroll to Now (0)" onClick={centerOnNow}>Now</Button>
-        <Button look="quiet" small disabled={store.loading} title={store.refreshedAt ? `Refresh (r) · as of ${formatClock(store.refreshedAt)}` : "Refresh (r)"} aria-label="Refresh" onClick={() => void loadTimeline(true)}>
-          {store.loading ? <Spinner dot /> : <Icon name="sync" size={12} />}
+        <Button look="quiet" small disabled={loading} title={refreshedAt ? `Refresh (r) · as of ${formatClock(refreshedAt)}` : "Refresh (r)"} aria-label="Refresh" onClick={() => void loadTimeline(true)}>
+          {loading ? <Spinner dot /> : <Icon name="sync" size={12} />}
         </Button>
       </div>
     </div>
 
     <div className="tlg-body">
       <div className="tlg-wrap" ref={wrapRef}>
-        {store.error && !model.allRowCount ? (
-          <EmptyPanel
-            title="Timeline unavailable"
-            error
-            text={<>
-              <span>{store.error}</span>
-              <Button look="primary" small onClick={() => void loadTimeline(true)}>Retry</Button>
-            </>}
-          />
+        {error && !model.allRowCount ? (
+          <div className="tlg-empty">
+            <EmptyPanel title="Timeline unavailable" text={error} error />
+            <Button look="primary" small onClick={() => void loadTimeline(true)}>Retry</Button>
+          </div>
         ) : !model.groups.length ? (
-          store.loading ? (
+          loading ? (
             <EmptyPanel spin text="Reading pull requests, checks, and sessions…" />
           ) : (
-            <EmptyPanel
-              title={store.filter.onlyNeedYou ? "Nothing needs you right now" : "Nothing on the timeline yet"}
-              text={<>
-                <span>{store.filter.onlyNeedYou
+            <div className="tlg-empty">
+              <EmptyPanel
+                title={filter.onlyNeedYou ? "Nothing needs you right now" : "Nothing on the timeline yet"}
+                text={filter.onlyNeedYou
                   ? "All open pull requests and active agent sessions are clear."
-                  : "Open pull requests, CI runs, and active agent sessions across your projects appear here."}</span>
-                {store.filter.onlyNeedYou
-                  ? <Button look="primary" small onClick={() => setTimelineFilter({ onlyNeedYou: false })}>Show all items</Button>
-                  : <Button look="primary" small onClick={() => go("projects", { project: null })}>Open Projects</Button>}
-              </>}
-            />
+                  : "Open pull requests, CI runs, and active agent sessions across your projects appear here."}
+              />
+              {filter.onlyNeedYou
+                ? <Button look="primary" small onClick={() => setTimelineFilter({ onlyNeedYou: false })}>Show all items</Button>
+                : <Button look="primary" small onClick={() => go("projects", { project: null })}>Open Projects</Button>}
+            </div>
           )
         ) : (
           <GanttCanvas
             model={model}
-            collapsed={store.collapsed}
-            selectedId={store.selectedId}
-            showAgents={store.filter.showAgents}
+            collapsed={collapsed}
+            selectedId={selectedId}
+            showAgents={filter.showAgents}
             onHoverSeg={showSegTip}
             onHoverAgent={showAgentTip}
             onLeave={() => setTip(null)}
@@ -363,7 +368,7 @@ function GanttCanvas({
     </div>
     <div className="tlg-ruler">
       {model.pins.map(pin => (
-        <span key={`${pin.at}:${pin.label}`} className="tlg-pin" style={{ left: pin.x }} title={pin.label} />
+        <span key={pin.id} className="tlg-pin" style={{ left: pin.x }} title={pin.label} />
       ))}
       {model.ticks.map(t => Math.abs(t.x - model.nowX) < 30 ? null : (
         <span key={t.at} className="tlg-tick" style={{ left: t.x }}>{t.label}</span>
@@ -399,7 +404,19 @@ function GanttCanvas({
               aria-current={selected ? "true" : undefined}
               onClick={() => selectTimelineRow(row)}
               onDoubleClick={() => { if (!openTimelineSession(row)) openTimelineProject(row); }}
-              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectTimelineRow(row); } }}
+              onKeyDown={e => {
+                if (e.key === " ") {
+                  e.preventDefault();
+                  selectTimelineRow(row);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (selected) {
+                    if (!openTimelineSession(row)) openTimelineProject(row);
+                  } else {
+                    selectTimelineRow(row);
+                  }
+                }
+              }}
             >
               <span className="tlg-row-ic">
                 {row.agent?.working ? <Spinner dot /> : <Icon name={row.kind === "pr" ? "pr" : row.kind === "session" ? "branch" : "run"} size={13} />}
@@ -434,11 +451,11 @@ function GanttCanvas({
             >
               {row.openedAt >= model.minAt && <span className="tlg-mdot" style={{ left: xAt(model, row.openedAt) }} />}
               {row.segments.map(seg => {
-                const left = xAt(model, seg.from);
-                const width = Math.max(8, xAt(model, seg.to) - left);
+                const left = xAt(model, seg.drawFrom);
+                const width = Math.max(8, xAt(model, seg.drawTo) - left);
                 return <div
                   key={seg.id}
-                  className={`tlg-seg ${seg.kind}${seg.clampedLeft ? " clamped" : ""}`}
+                  className={`tlg-seg ${seg.kind}${seg.clampedLeft ? " clamped" : ""}${seg.clampedRight ? " clamped-r" : ""}`}
                   style={{ left, width }}
                   onMouseMove={e => onHoverSeg(e, row, seg)}
                   onMouseLeave={onLeave}
@@ -450,18 +467,15 @@ function GanttCanvas({
                 <span className="tlg-mdot ship" style={{ left: xAt(model, row.deployedAt) }} />
               )}
               {row.callout && (
-                <span
-                  className={`tlg-callout ${row.callout.tone}`}
-                  style={{ left: (row.group === "shipped" ? xAt(model, row.callout.at) : Math.max(model.nowX, xAt(model, row.callout.at))) + 8 }}
-                >
+                <span className={`tlg-callout ${row.callout.tone}`} style={{ left: xAt(model, row.callout.at) + 8 }}>
                   {row.callout.text}
                 </span>
               )}
 
               {showAgents && row.agent && row.agent.spans.length > 0 && <div className="tlg-subtrack">
                 {row.agent.spans.map(sp => {
-                  const left = xAt(model, sp.from);
-                  const width = Math.max(8, xAt(model, sp.to) - left);
+                  const left = xAt(model, sp.drawFrom);
+                  const width = Math.max(8, xAt(model, sp.drawTo) - left);
                   return <div
                     key={sp.id}
                     className={`tlg-aspan ${sp.kind}${sp.live ? " live" : ""}`}
@@ -484,11 +498,10 @@ function GanttCanvas({
 }
 
 function TimelineInspector({ row }: { row: TimelineRow }) {
-  const store = useStore(timelineStore);
   const key = row.runId !== null ? runDetailKey(row.project, row.runId, row.runHost) : null;
-  const detail = key ? store.runDetails[key] : null;
-  const loading = key ? !!store.detailLoading[key] : false;
-  const detailError = key ? store.detailErrors[key] : null;
+  const detail = useStore(timelineStore, s => (key ? s.runDetails[key] ?? null : null));
+  const loading = useStore(timelineStore, s => (key ? !!s.detailLoading[key] : false));
+  const detailError = useStore(timelineStore, s => (key ? s.detailErrors[key] ?? null : null));
 
   return <aside className="tlg-drawer" aria-label="Timeline details">
     <div className="tlg-dhead">

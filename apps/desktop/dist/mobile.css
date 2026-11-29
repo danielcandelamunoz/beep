@@ -324,3 +324,4 @@ body.mobile .fs-conflict .acts { flex: 1 1 100% }
 body.mobile .cc-top .tools:has(> .dbtn:only-child) { flex: none }
 /* Room under the last row so the floating new-agent button never covers it. */
 body.mobile:has(.cc-top .pj-tool.fab) :is(.cc-view:not(.split), .cc-view.split .pj-board, .pj-split > .pj-det) { padding-bottom: calc(88px + env(safe-area-inset-bottom)) }
+body.mobile .tlg-screen { display: none }

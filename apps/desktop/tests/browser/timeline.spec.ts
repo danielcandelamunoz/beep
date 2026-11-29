@@ -127,10 +127,12 @@ test("timeline opens from sidebar, groups PRs and sessions, filters, and opens i
   await expect(screen.getByText("chore(ci): cache workspace builds")).toBeHidden();
   await needBtn.click();
 
-  // Display menu opens and closes cleanly on Escape
+  // Display menu opens, blocks Timeline shortcuts while open, and closes cleanly on Escape
   await screen.getByRole("button", { name: "Display options" }).click();
   const menu = page.getByRole("menu", { name: "Display options" });
   await expect(menu).toBeVisible();
+  await page.keyboard.press("j");
+  await expect(page.getByRole("complementary", { name: "Timeline details" })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 

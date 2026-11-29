@@ -261,7 +261,7 @@ subscribeChanges(topic("forge"), { deliver: "each", receive: event => {
   if ("error" in pushed) console.warn("open PRs and issues:", pushed.error);
 
   takeGit(pushed);
-} }, { when: () => currentLocation()?.view === "home" });
+} }, { when: () => { const v = currentLocation()?.view; return v === "home" || v === "timeline"; } });
 subscribeChanges(topic("telemetry"), { deliver: "each", receive: event => {
   if (!event.data) return;
   telemetry = event.data as Telemetry;

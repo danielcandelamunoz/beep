@@ -92,11 +92,20 @@ function bump() {
 }
 
 let wired = false;
+/// Set when `loadTimeline` ran before `state.home` was loaded, so the first `homeDataChanged` triggers project reads.
+let waitingForHomeProjects = false;
+
 function wireSubscriptions() {
   if (wired) return;
   wired = true;
   const onChange = () => {
-    if (currentLocation()?.view === "timeline") bump();
+    if (currentLocation()?.view !== "timeline") return;
+    if (waitingForHomeProjects && projectRows() !== null) {
+      waitingForHomeProjects = false;
+      void loadTimeline(false);
+      return;
+    }
+    bump();
   };
   homeDataChanged.follow(onChange);
   listsChanged.follow(onChange);
@@ -118,23 +127,44 @@ async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T)
 }
 
 let activeLoad: Promise<void> | null = null;
+let loadSeq = 0;
 
 /// Seeds from any kept project pages immediately, then reads fresh PR, CI, and session data.
+/// Uses a monotonic sequence number so a newer refresh always supersedes an older in-flight read.
 export async function loadTimeline(refresh = false): Promise<void> {
   wireSubscriptions();
   seedFromPageCache();
 
   if (activeLoad && !refresh) return activeLoad;
-  timelineStore.setState({ loading: true, error: null });
+  const seq = ++loadSeq;
+  if (refresh) {
+    timelineStore.setState({ loading: true, error: null, runDetails: {}, detailErrors: {} });
+  } else {
+    timelineStore.setState({ loading: true, error: null });
+  }
 
   let task: Promise<void> | null = null;
   task = (async () => {
     try {
-      await Promise.allSettled([ensureHome(), ensureSessions(), refresh ? refreshGit() : (!state.git ? refreshGit() : Promise.resolve())]);
+      ensureHome();
+      await Promise.allSettled([
+        ensureSessions(),
+        refresh || !state.git ? refreshGit() : Promise.resolve(),
+      ]);
+      if (seq !== loadSeq) return;
 
-      const rows = (projectRows() ?? []).filter(p => p.imported);
+      const allProjects = projectRows();
+      if (allProjects === null) {
+        waitingForHomeProjects = true;
+      } else {
+        waitingForHomeProjects = false;
+      }
+
+      const rows = (allProjects ?? []).filter(p => p.imported);
       const runsUpdate: Record<string, RunsRow> = {};
       const listsUpdate: Record<string, ProjectListsRow> = {};
+      let firstError: string | null = null;
+      let anySucceeded = false;
 
       await mapBounded(rows, MAX_CONCURRENT_PROJECTS, async project => {
         const projectId = localProjectId(project.name);
@@ -142,23 +172,46 @@ export async function loadTimeline(refresh = false): Promise<void> {
           invoke<RunsRow>("center_project_runs", { projectId, refresh }),
           invoke<ProjectListsRow | null>("center_project_lists", { projectId, refresh }),
         ]);
+        if (seq !== loadSeq) return;
         if (runsRes.status === "fulfilled" && runsRes.value) {
           runsUpdate[project.name] = runsRes.value;
+          anySucceeded = true;
+        } else if (runsRes.status === "rejected" && !firstError) {
+          firstError = reason(runsRes.reason);
         }
         if (listsRes.status === "fulfilled" && listsRes.value) {
           listsUpdate[project.name] = listsRes.value;
+          anySucceeded = true;
+        } else if (listsRes.status === "rejected" && !firstError) {
+          firstError = reason(listsRes.reason);
         }
       });
+
+      if (seq !== loadSeq) return;
+      const error = !anySucceeded && (firstError ?? state.gitError ?? state.error);
 
       timelineStore.setState(s => ({
         runsByProject: { ...s.runsByProject, ...runsUpdate },
         listsByProject: { ...s.listsByProject, ...listsUpdate },
         loading: false,
+        error: error || null,
         refreshedAt: Date.now(),
         version: s.version + 1,
       }));
+
+      // On manual refresh, also re-fetch the currently open drawer's run detail
+      if (refresh) {
+        const cur = timelineStore.getState();
+        if (cur.selectedId) {
+          const model = deriveTimelineModel(cur);
+          const openRow = model.groups.flatMap(g => g.rows).find(r => r.id === cur.selectedId);
+          if (openRow && openRow.runId !== null && openRow.projectId) {
+            void loadRunDetail(openRow.project, openRow.projectId, openRow.runId, openRow.runHost, true);
+          }
+        }
+      }
     } catch (e) {
-      timelineStore.setState({ loading: false, error: reason(e) });
+      if (seq === loadSeq) timelineStore.setState({ loading: false, error: reason(e) });
     } finally {
       if (activeLoad === task) activeLoad = null;
     }
@@ -226,21 +279,21 @@ export function runDetailKey(project: string, runId: number, host: string | null
 export function selectTimelineRow(row: TimelineRow | null) {
   timelineStore.setState({ selectedId: row?.id ?? null });
   if (row && row.runId !== null && row.projectId) {
-    void loadRunDetail(row.project, row.projectId, row.runId, row.runHost);
+    void loadRunDetail(row.project, row.projectId, row.runId, row.runHost, false);
   }
 }
 
-async function loadRunDetail(project: string, projectId: string, runId: number, host: string | null) {
+async function loadRunDetail(project: string, projectId: string, runId: number, host: string | null, refresh: boolean) {
   const key = runDetailKey(project, runId, host);
   const s = timelineStore.getState();
-  if (s.runDetails[key] || s.detailLoading[key]) return;
+  if (!refresh && (s.runDetails[key] || s.detailLoading[key])) return;
   timelineStore.setState(cur => ({ detailLoading: { ...cur.detailLoading, [key]: true } }));
   try {
     const detail = await invoke<RunDetail>("center_project_run", {
       projectId,
       runId,
       host,
-      refresh: false,
+      refresh,
     });
     timelineStore.setState(cur => {
       const nextErr = { ...cur.detailErrors };
@@ -278,8 +331,13 @@ function visibleTopSessions(): AgentSession[] {
   return sessions.filter(s => sessionVisible(s) && !s.assistant && !s.parent && !s.reviewer && !s.background);
 }
 
+export type TimelineModelInput = Pick<
+  TimelineStoreState,
+  "filter" | "pxPerMin" | "runsByProject" | "listsByProject"
+>;
+
 /// Builds the full Timeline model from live Beep stores and fetched project runs/PRs.
-export function deriveTimelineModel(store: TimelineStoreState, now = Date.now()): TimelineModel {
+export function deriveTimelineModel(store: TimelineModelInput, now = Date.now()): TimelineModel {
   const allProjects = projectRows() ?? [];
   const projects: TimelineProject[] = allProjects.map((p, index) => ({
     id: p.imported ? localProjectId(p.name) : null,
@@ -317,6 +375,7 @@ export function deriveTimelineModel(store: TimelineStoreState, now = Date.now())
       reviewRequested: item.review_requested,
       review: normalizeReview(item.review),
       checksFailing: item.checks_failing,
+      hasStatusMetadata: true,
       openedAt: item.opened_at ?? item.updated_at,
       updatedAt: item.updated_at,
       branch: null,
@@ -329,7 +388,9 @@ export function deriveTimelineModel(store: TimelineStoreState, now = Date.now())
       const key = `${projectName}#${pr.number}`;
       const existing = prMap.get(key);
       if (existing) {
-        if (!existing.openedAt || pr.created_at < existing.openedAt) existing.openedAt = pr.created_at;
+        if (pr.created_at > 0 && (!existing.openedAt || pr.created_at < existing.openedAt)) {
+          existing.openedAt = pr.created_at;
+        }
         continue;
       }
       const parsed = repoFromUrl(pr.url);
@@ -347,6 +408,7 @@ export function deriveTimelineModel(store: TimelineStoreState, now = Date.now())
         reviewRequested: false,
         review: "none",
         checksFailing: false,
+        hasStatusMetadata: false,
         openedAt: pr.created_at,
         updatedAt: pr.created_at,
         branch: null,
@@ -354,18 +416,37 @@ export function deriveTimelineModel(store: TimelineStoreState, now = Date.now())
     }
   }
 
-  // Collect workflow runs across projects and sync failing check hints onto PRs
+  // Collect workflow runs across projects and wire `ChecksRow.run_id` back to PRs + runs
   const runs: TimelineRun[] = [];
   for (const [projectName, row] of Object.entries(store.runsByProject)) {
     const projectId = projectByRepo.get(projectName.toLowerCase())?.id ?? localProjectId(projectName);
+    const projectRuns = new Map<string, TimelineRun>();
+    const projectRunsById = new Map<number, TimelineRun>();
+
+    for (const r of row.runs ?? []) {
+      const tr = toTimelineRun(projectName, projectId, r);
+      runs.push(tr);
+      projectRuns.set(`${r.host ?? ""}#${r.id}`, tr);
+      if (!projectRunsById.has(r.id)) projectRunsById.set(r.id, tr);
+    }
 
     for (const chk of row.checks ?? []) {
       const pr = prMap.get(`${projectName}#${chk.number}`);
-      if (pr && chk.state === "failed") pr.checksFailing = true;
-    }
-
-    for (const r of row.runs ?? []) {
-      runs.push(toTimelineRun(projectName, projectId, r));
+      if (pr) {
+        if (chk.state === "failed") pr.checksFailing = true;
+        pr.hasStatusMetadata = true;
+      }
+      if (chk.run_id !== undefined) {
+        const matchedRun = projectRuns.get(`${chk.host ?? ""}#${chk.run_id}`) ?? projectRunsById.get(chk.run_id);
+        if (matchedRun) {
+          if (!matchedRun.pullRequests.includes(chk.number)) {
+            matchedRun.pullRequests = [...matchedRun.pullRequests, chk.number];
+          }
+          if (pr && !pr.branch && matchedRun.branch && matchedRun.branch !== "main" && matchedRun.branch !== "master" && !matchedRun.branch.startsWith("gh-readonly-queue/")) {
+            pr.branch = matchedRun.branch;
+          }
+        }
+      }
     }
   }
 
@@ -453,7 +534,7 @@ function toTimelineRun(project: string, projectId: string, r: RunRow): TimelineR
           stepName: r.progress.step?.name ?? null,
         }
       : null,
-    pullRequests: r.pull_requests ?? [],
+    pullRequests: r.pull_requests ? [...r.pull_requests] : [],
   };
 }
 
@@ -496,32 +577,28 @@ export function fixTimelineRow(row: TimelineRow) {
   if (row.url) void openUrl(row.url);
 }
 
-/// Opens the row's project page on its PRs or Actions tile, or its URL externally.
+/// Opens the row's URL externally, falling back to its project tile.
 export function openTimelineExternal(row: TimelineRow) {
   if (row.url) {
     void openUrl(row.url);
     return;
   }
-  if (row.projectId) {
-    go("projects", {
-      project: row.project,
-      tile: row.runId ? "runs" : "prs",
-      run: row.runId && row.runHost ? { id: row.runId, host: row.runHost } : null,
-    });
-  }
+  openTimelineProject(row);
 }
 
+/// Opens the row's PR or Actions run inside the project page.
 export function openTimelineProject(row: TimelineRow) {
   if (!row.projectId) return;
+  if (row.kind === "pr") {
+    go("projects", {
+      project: row.project,
+      tile: row.prNumber !== null ? `pr:${row.prNumber}` : "prs",
+    });
+    return;
+  }
   go("projects", {
     project: row.project,
-    tile: row.runId ? "runs" : "prs",
-    run: row.runId && row.runHost ? { id: row.runId, host: row.runHost } : null,
+    tile: row.runId !== null ? "actions" : "prs",
+    run: row.runId !== null && row.runHost ? { id: row.runId, host: row.runHost } : null,
   });
-}
-
-/// Counts actionable Timeline items for the sidebar badge, using currently loaded state.
-export function timelineNeedYouCount(): number {
-  const model = deriveTimelineModel(timelineStore.getState());
-  return model.summary.needYou;
 }

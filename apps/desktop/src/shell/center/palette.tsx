@@ -94,6 +94,7 @@ const ACTION_ICONS: Record<string, keyof typeof ICONS | keyof typeof IC> = {
   home: "home",
   projects: "project",
   terminals: "term",
+  timeline: "timeline",
   new_terminal: "term",
   coding_agents: "agent_session",
   project_sessions: "agent_session",

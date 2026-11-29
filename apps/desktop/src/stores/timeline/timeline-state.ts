@@ -47,6 +47,8 @@ export interface TimelinePr {
   reviewRequested: boolean;
   review: "none" | "approved" | "changes_requested";
   checksFailing: boolean;
+  /// True when review/check status came from `git_items` (false for bare `center_project_lists` rows).
+  hasStatusMetadata: boolean;
   openedAt: number;
   updatedAt: number;
   branch: string | null;
@@ -110,8 +112,12 @@ export interface TimelineFilter {
 export interface TimelineSegment {
   id: string;
   kind: SegmentKind;
+  /// Real unclamped timestamps, used for hover tooltips and summaries.
   from: number;
   to: number;
+  /// Clamped timestamps within `[minAt, maxAt]`, used for canvas rendering.
+  drawFrom: number;
+  drawTo: number;
   label: string;
   title: string;
   desc: string;
@@ -119,14 +125,19 @@ export interface TimelineSegment {
   runId: number | null;
   runHost: string | null;
   clampedLeft: boolean;
+  clampedRight: boolean;
 }
 
 export interface AgentActivitySpan {
   id: string;
   kind: "work" | "asking";
   live: boolean;
+  /// Real unclamped timestamps, used for hover tooltips.
   from: number;
   to: number;
+  /// Clamped timestamps within `[minAt, maxAt]`, used for canvas rendering.
+  drawFrom: number;
+  drawTo: number;
   prompt: string;
   detail: string;
 }
@@ -166,7 +177,6 @@ export interface TimelineRow {
   progressPct: number | null;
   needYou: boolean;
   openedAt: number;
-  mergedAt: number | null;
   deployedAt: number | null;
   segments: TimelineSegment[];
   callout: { at: number; text: string; tone: StatusTone } | null;
@@ -204,6 +214,7 @@ export interface TimelineTick {
 }
 
 export interface TimelinePin {
+  id: string;
   at: number;
   x: number;
   label: string;
@@ -221,6 +232,8 @@ export interface TimelineModel {
   summary: TimelineSummary;
   groups: TimelineGroup[];
   allRowCount: number;
+  /// Every project present before filtering, so the project picker stays complete.
+  allProjectNames: string[];
 }
 
 export interface TimelineInput {
@@ -283,6 +296,10 @@ export function isMergeQueueBranch(branch: string): boolean {
   return branch.startsWith("gh-readonly-queue/");
 }
 
+function validTs(ts: number | null | undefined, fallback: number): number {
+  return typeof ts === "number" && Number.isFinite(ts) && ts > 0 ? ts : fallback;
+}
+
 /// Short duration like `45s`, `12m`, or `1h 24m`.
 export function formatDuration(ms: number): string {
   const clamped = Math.max(0, Math.round(ms));
@@ -316,6 +333,7 @@ export function workflowMedians(runs: readonly TimelineRun[]): Map<string, numbe
   const buckets = new Map<string, number[]>();
   for (const run of runs) {
     if (run.state !== "passed" || run.startedAt === null || run.finishedAt === null) continue;
+    if (run.startedAt <= 0 || run.finishedAt <= 0) continue;
     const dur = run.finishedAt - run.startedAt;
     if (dur < 5_000 || dur > 4 * HOUR_MS) continue;
     const key = `${run.project}\n${run.workflow}`;
@@ -333,7 +351,7 @@ export function workflowMedians(runs: readonly TimelineRun[]): Map<string, numbe
 
 /// Remaining ETA in ms for a running workflow, using workflow history or progress ratio.
 export function estimateRemainingMs(run: TimelineRun, medians: Map<string, number>, now: number): number {
-  const elapsed = run.startedAt ? Math.max(0, now - run.startedAt) : 0;
+  const elapsed = run.startedAt && run.startedAt > 0 ? Math.max(0, now - run.startedAt) : 0;
   const med = medians.get(`${run.project}\n${run.workflow}`);
   if (med !== undefined) {
     return Math.max(MIN_MS, med - elapsed);
@@ -365,10 +383,17 @@ function matchSessionProject(session: TimelineSession, projects: readonly Timeli
   return null;
 }
 
+function sessionPriority(a: TimelineSession, b: TimelineSession): number {
+  const rank = (s: TimelineSession) => (s.asking ? 3 : isSessionActive(s.status) ? 2 : 1);
+  return rank(b) - rank(a) || b.lastActivity - a.lastActivity;
+}
+
 function buildAgentLink(session: TimelineSession, now: number): TimelineAgentLink {
   const working = isSessionActive(session.status);
-  const end = working ? now : Math.max(session.startedAt + MIN_MS, session.lastActivity);
-  const start = Math.min(session.startedAt, end - MIN_MS);
+  const lastActivity = validTs(session.lastActivity, now);
+  const end = working ? now : lastActivity;
+  const rawStart = validTs(session.startedAt, end - MIN_MS);
+  const start = Math.min(rawStart, end - MIN_MS);
   const prompt = session.asking && session.questionText
     ? session.questionText
     : session.doing ?? session.title ?? `${session.agent} session`;
@@ -376,7 +401,7 @@ function buildAgentLink(session: TimelineSession, now: number): TimelineAgentLin
     ? "Waiting for your answer"
     : working
       ? session.doing ?? "Working"
-      : `Last active ${formatClock(session.lastActivity)}`;
+      : `Last active ${formatClock(lastActivity)}`;
 
   const spans: AgentActivitySpan[] = [{
     id: `${session.key}:span`,
@@ -384,6 +409,8 @@ function buildAgentLink(session: TimelineSession, now: number): TimelineAgentLin
     live: working && !session.asking,
     from: start,
     to: end,
+    drawFrom: start,
+    drawTo: end,
     prompt,
     detail,
   }];
@@ -424,12 +451,18 @@ function segmentKindForRun(run: TimelineRun, isDeploy: boolean): SegmentKind {
 function segmentLabelForRun(run: TimelineRun, durMs: number, isDeploy: boolean): string {
   const dur = formatDuration(durMs);
   if (isMergeQueueBranch(run.branch)) {
-    return run.state === "failed" ? `ejected ${dur}` : isRunningState(run.state) ? `Queue ${dur}` : `Queue ${dur}`;
+    return run.state === "failed" ? `ejected ${dur}` : `Queue ${dur}`;
   }
   if (isDeploy) return isRunningState(run.state) ? `${run.workflow} ${dur}` : `live ${dur}`;
   if (run.state === "failed") return `${run.workflow} ${dur}`;
   if (isRunningState(run.state)) return `Checks ${dur}`;
   return `passed ${dur}`;
+}
+
+function runSortKey(run: TimelineRun, now: number): number {
+  if (run.startedAt && run.startedAt > 0) return run.startedAt;
+  if (isRunningState(run.state)) return now;
+  return run.finishedAt && run.finishedAt > 0 ? run.finishedAt : 0;
 }
 
 function buildPrRow(
@@ -442,13 +475,15 @@ function buildPrRow(
   now: number,
   showEtas: boolean,
 ): TimelineRow {
-  const sortedRuns = [...matchedRuns].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+  const openedAt = validTs(pr.openedAt, validTs(pr.updatedAt, now - MIN_MS));
+  const sortedRuns = [...matchedRuns].sort((a, b) => runSortKey(a, now) - runSortKey(b, now));
   const latestRun = sortedRuns.at(-1) ?? null;
   const activeRun = [...sortedRuns].reverse().find(r => isRunningState(r.state)) ?? null;
   const latestFailed = [...sortedRuns].reverse().find(r => r.state === "failed") ?? null;
   const isQueue = activeRun ? isMergeQueueBranch(activeRun.branch) : false;
   const checksFailed = (!activeRun && (pr.checksFailing || latestRun?.state === "failed"));
   const agent = linkedSession ? buildAgentLink(linkedSession, now) : null;
+  const hasKnownChecks = pr.hasStatusMetadata || sortedRuns.length > 0;
 
   let group: TimelineGroupId;
   if (isQueue) group = "shipping";
@@ -459,19 +494,30 @@ function buildPrRow(
   else group = "ready";
 
   const segments: TimelineSegment[] = [];
-  let cursor = pr.openedAt;
+  let cursor = openedAt;
 
   for (const run of sortedRuns) {
-    const start = run.startedAt ?? pr.openedAt;
-    const end = run.finishedAt ?? now;
-    if (end <= start) continue;
+    const running = isRunningState(run.state);
+    const start = run.startedAt && run.startedAt > 0
+      ? run.startedAt
+      : running
+        ? now - MIN_MS
+        : run.finishedAt && run.finishedAt > 0
+          ? run.finishedAt - MIN_MS
+          : null;
+    if (start === null) continue;
+    const rawEnd = run.finishedAt && run.finishedAt > 0 ? run.finishedAt : now;
+    if (rawEnd < start) continue;
+    const drawEnd = Math.max(start + MIN_MS, rawEnd);
     const kind = segmentKindForRun(run, false);
-    const dur = Math.max(MIN_MS, end - start);
+    const dur = Math.max(1_000, rawEnd - start);
     segments.push({
       id: `run:${run.key}`,
       kind,
       from: start,
-      to: end,
+      to: rawEnd,
+      drawFrom: start,
+      drawTo: drawEnd,
       label: segmentLabelForRun(run, dur, false),
       title: run.workflow,
       desc: run.progress
@@ -481,8 +527,9 @@ function buildPrRow(
       runId: run.id,
       runHost: run.host,
       clampedLeft: false,
+      clampedRight: false,
     });
-    cursor = Math.max(cursor, end);
+    cursor = Math.max(cursor, drawEnd);
   }
 
   // Fill post-run waiting window up to `now` when checks are not currently running
@@ -490,30 +537,33 @@ function buildPrRow(
     const waitMs = now - cursor;
     const waitKind: SegmentKind =
       group === "review" ? "review"
-        : group === "ready" ? "ready"
+        : group === "ready" && hasKnownChecks ? "ready"
           : "idle";
     const waitLabel =
       group === "review" ? `In review ${formatDuration(waitMs)}`
-        : group === "ready" ? `Ready ${formatDuration(waitMs)}`
+        : group === "ready" && hasKnownChecks ? `Ready ${formatDuration(waitMs)}`
           : "";
     const waitDesc =
       group === "review" ? "Waiting on review or requested changes."
-        : group === "ready" ? "Checks green and ready to merge."
+        : group === "ready" && hasKnownChecks ? "Checks green and ready to merge."
           : checksFailed ? "Checks failed; waiting for a fix."
-            : "Waiting for next check run.";
+            : "Open pull request; no check runs recorded yet.";
 
     segments.push({
       id: `wait:${pr.key}`,
       kind: waitKind,
       from: cursor,
       to: now,
+      drawFrom: cursor,
+      drawTo: now,
       label: waitLabel,
-      title: group === "review" ? "In review" : group === "ready" ? "Ready to merge" : "Waiting",
+      title: group === "review" ? "In review" : group === "ready" && hasKnownChecks ? "Ready to merge" : "Waiting",
       desc: waitDesc,
       stateLabel: group,
       runId: latestRun?.id ?? null,
       runHost: latestRun?.host ?? null,
       clampedLeft: false,
+      clampedRight: false,
     });
   }
 
@@ -527,6 +577,8 @@ function buildPrRow(
       kind: isQueue ? "eta" : "eta-ci",
       from: now,
       to: etaEnd,
+      drawFrom: now,
+      drawTo: etaEnd,
       label: `+${formatDuration(remaining)}`,
       title: `${activeRun.workflow} ETA`,
       desc: "Estimated remaining duration from recent completed runs.",
@@ -534,6 +586,7 @@ function buildPrRow(
       runId: activeRun.id,
       runHost: activeRun.host,
       clampedLeft: false,
+      clampedRight: false,
     });
   }
 
@@ -554,7 +607,9 @@ function buildPrRow(
     const rem = estimateRemainingMs(activeRun, medians, now);
     statusText = "In queue";
     statusTone = "queue";
-    statusSub = activeRun.progress ? `${activeRun.progress.jobsDone}/${activeRun.progress.jobs} jobs` : formatDuration(now - (activeRun.startedAt ?? now));
+    statusSub = activeRun.progress
+      ? `${activeRun.progress.jobsDone}/${activeRun.progress.jobs} jobs`
+      : formatDuration(now - validTs(activeRun.startedAt, now));
     callout = { at: etaEnd ?? now, text: `merges in ${formatDuration(rem)}`, tone: "ship" };
   } else if (group === "failing") {
     const failName = latestFailed?.workflow ?? "checks failed";
@@ -571,14 +626,24 @@ function buildPrRow(
     callout = { at: now, text: pr.review === "changes_requested" ? "address feedback" : "review PR", tone: "warn" };
   } else if (group === "ready") {
     const waitMs = Math.max(MIN_MS, now - cursor);
-    statusText = `ready ${formatDuration(waitMs)}`;
-    statusTone = "ok";
-    statusSub = pr.review === "approved" ? "approved" : "checks green";
-    needYou = pr.authored || pr.review === "approved";
-    callout = { at: now, text: "ready to merge", tone: "ok" };
+    if (hasKnownChecks) {
+      statusText = `ready ${formatDuration(waitMs)}`;
+      statusTone = "ok";
+      statusSub = pr.review === "approved" ? "approved" : "checks green";
+      needYou = pr.authored || pr.review === "approved";
+      callout = { at: now, text: "ready to merge", tone: "ok" };
+    } else {
+      statusText = `open ${formatDuration(waitMs)}`;
+      statusTone = "muted";
+      statusSub = "no checks yet";
+      needYou = false;
+      callout = { at: now, text: "open", tone: "muted" };
+    }
   } else if (group === "running" && activeRun) {
     const rem = estimateRemainingMs(activeRun, medians, now);
-    statusText = `running ${formatDuration(now - (activeRun.startedAt ?? now))}`;
+    statusText = activeRun.startedAt && activeRun.startedAt > 0
+      ? `running ${formatDuration(now - activeRun.startedAt)}`
+      : "queued";
     statusTone = "muted";
     statusSub = activeRun.progress ? `${activeRun.progress.jobsDone}/${activeRun.progress.jobs} jobs` : activeRun.workflow;
     callout = { at: etaEnd ?? now, text: `done in ${formatDuration(rem)}`, tone: "muted" };
@@ -612,8 +677,7 @@ function buildPrRow(
     statusSub,
     progressPct: activeRun ? progressPercent(activeRun.progress) : null,
     needYou,
-    openedAt: pr.openedAt,
-    mergedAt: null,
+    openedAt,
     deployedAt: null,
     segments,
     callout,
@@ -629,19 +693,27 @@ function buildMainRunRow(
   now: number,
   showEtas: boolean,
 ): TimelineRow | null {
-  const start = run.startedAt;
-  if (start === null) return null;
   const going = isRunningState(run.state);
-  const end = run.finishedAt ?? now;
+  const start = run.startedAt && run.startedAt > 0
+    ? run.startedAt
+    : going
+      ? now - MIN_MS
+      : null;
+  if (start === null) return null;
+  const end = run.finishedAt && run.finishedAt > 0 ? run.finishedAt : now;
+  if (end < start) return null;
   if (!going && now - end > RECENT_SHIPPED_MS) return null;
 
   const group: TimelineGroupId = going ? "shipping" : run.state === "failed" ? "failing" : "shipped";
-  const dur = Math.max(MIN_MS, end - start);
+  const dur = Math.max(1_000, end - start);
+  const drawEnd = Math.max(start + MIN_MS, end);
   const segments: TimelineSegment[] = [{
     id: `run:${run.key}`,
     kind: segmentKindForRun(run, true),
     from: start,
     to: end,
+    drawFrom: start,
+    drawTo: drawEnd,
     label: segmentLabelForRun(run, dur, true),
     title: run.workflow,
     desc: `${run.workflow} on ${run.branch}`,
@@ -649,6 +721,7 @@ function buildMainRunRow(
     runId: run.id,
     runHost: run.host,
     clampedLeft: false,
+    clampedRight: false,
   }];
 
   let etaEnd: number | null = null;
@@ -662,6 +735,8 @@ function buildMainRunRow(
         kind: "eta",
         from: now,
         to: etaEnd,
+        drawFrom: now,
+        drawTo: etaEnd,
         label: `+${formatDuration(rem)}`,
         title: `${run.workflow} ETA`,
         desc: "Estimated remaining build/deploy duration.",
@@ -669,13 +744,14 @@ function buildMainRunRow(
         runId: run.id,
         runHost: run.host,
         clampedLeft: false,
+        clampedRight: false,
       });
     }
     callout = { at: etaEnd ?? now, text: `live in ${formatDuration(rem)}`, tone: "ship" };
   } else if (run.state === "failed") {
     callout = { at: now, text: `${run.workflow} failed on ${run.branch}`, tone: "err" };
   } else {
-    callout = { at: end, text: `landed in ${formatDuration(dur)}`, tone: "muted" };
+    callout = { at: drawEnd, text: `landed in ${formatDuration(dur)}`, tone: "muted" };
   }
 
   return {
@@ -698,7 +774,6 @@ function buildMainRunRow(
     progressPct: going ? progressPercent(run.progress) : null,
     needYou: run.state === "failed",
     openedAt: start,
-    mergedAt: start,
     deployedAt: going || run.state === "failed" ? null : end,
     segments,
     callout,
@@ -713,10 +788,11 @@ function buildSessionRow(
   now: number,
 ): TimelineRow | null {
   const active = isSessionActive(session.status);
-  if (!active && now - session.lastActivity > RECENT_SESSION_MS) return null;
+  const lastActivity = validTs(session.lastActivity, now);
+  if (!active && now - lastActivity > RECENT_SESSION_MS) return null;
   const agent = buildAgentLink(session, now);
-  const end = active ? now : Math.max(session.startedAt + MIN_MS, session.lastActivity);
-  const start = Math.min(session.startedAt, end - MIN_MS);
+  const end = active ? now : lastActivity;
+  const start = Math.min(validTs(session.startedAt, end - MIN_MS), end - MIN_MS);
   const group: TimelineGroupId = session.asking ? "failing" : "working";
 
   const segments: TimelineSegment[] = [{
@@ -724,6 +800,8 @@ function buildSessionRow(
     kind: "idle",
     from: start,
     to: end,
+    drawFrom: start,
+    drawTo: end,
     label: "no PR yet",
     title: session.branch ? `Branch ${session.branch}` : "Local session",
     desc: session.asking ? (session.questionText ?? "Waiting for your answer.") : (session.doing ?? "Agent session active without an open PR."),
@@ -731,6 +809,7 @@ function buildSessionRow(
     runId: null,
     runHost: null,
     clampedLeft: false,
+    clampedRight: false,
   }];
 
   return {
@@ -753,12 +832,11 @@ function buildSessionRow(
     progressPct: null,
     needYou: session.asking,
     openedAt: start,
-    mergedAt: null,
     deployedAt: null,
     segments,
     callout: {
       at: end,
-      text: session.asking ? "agent asking" : active ? "agent working" : `idle ${formatDuration(now - session.lastActivity)}`,
+      text: session.asking ? "agent asking" : active ? "agent working" : `idle ${formatDuration(now - lastActivity)}`,
       tone: session.asking ? "warn" : active ? "ok" : "muted",
     },
     agent,
@@ -783,7 +861,7 @@ function groupSummary(id: TimelineGroupId, rows: readonly TimelineRow[], now: nu
     }
     case "review": return `${rows.length} waiting on review`;
     case "ready": {
-      const oldest = Math.min(...rows.map(r => r.segments.at(-1)?.from ?? now));
+      const oldest = Math.min(...rows.map(r => r.segments.at(-1)?.from ?? r.openedAt));
       return `longest ready ${formatDuration(Math.max(MIN_MS, now - oldest))}`;
     }
     case "running": {
@@ -805,15 +883,17 @@ function groupSummary(id: TimelineGroupId, rows: readonly TimelineRow[], now: nu
 }
 
 export function buildTimeline(input: TimelineInput): TimelineModel {
-  const { now, projects, prs, runs, sessions, filter } = input;
+  const { now, projects, prs, runs, filter } = input;
   const pxPerMin = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, input.pxPerMin));
   const projectMap = new Map(projects.map(p => [p.name, p]));
   const medians = workflowMedians(runs);
 
-  // Map each session to its project
+  // Order sessions so live asking/working sessions always win branch matching over older idle ones
+  const orderedSessions = [...input.sessions].sort(sessionPriority);
+
   const sessionProject = new Map<string, TimelineProject | null>();
   const projectActiveSessions = new Map<string, TimelineSession[]>();
-  for (const s of sessions) {
+  for (const s of orderedSessions) {
     const p = matchSessionProject(s, projects);
     sessionProject.set(s.key, p);
     if (p && isSessionActive(s.status)) {
@@ -823,8 +903,9 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
     }
   }
 
-  // Group runs by PR number and keep default-branch push runs separate
+  // Group runs by PR number (deduped) and keep default-branch push runs separate
   const runsByPr = new Map<string, TimelineRun[]>();
+  const seenPrRun = new Set<string>();
   const usedRunKeys = new Set<string>();
   const prBranches = new Map<string, string>();
 
@@ -832,14 +913,21 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
     if (pr.branch) prBranches.set(pr.key, pr.branch);
   }
 
+  const addPrRun = (prKey: string, run: TimelineRun) => {
+    const pair = `${prKey}\n${run.key}`;
+    if (seenPrRun.has(pair)) return;
+    seenPrRun.add(pair);
+    const list = runsByPr.get(prKey) ?? [];
+    list.push(run);
+    runsByPr.set(prKey, list);
+    usedRunKeys.add(run.key);
+  };
+
   for (const run of runs) {
-    for (const num of run.pullRequests) {
+    for (const num of new Set(run.pullRequests)) {
       const pr = prs.find(p => p.project === run.project && p.number === num);
       if (pr) {
-        const list = runsByPr.get(pr.key) ?? [];
-        list.push(run);
-        runsByPr.set(pr.key, list);
-        usedRunKeys.add(run.key);
+        addPrRun(pr.key, run);
         if (!prBranches.has(pr.key) && run.branch && !DEFAULT_BRANCHES.has(run.branch) && !isMergeQueueBranch(run.branch)) {
           prBranches.set(pr.key, run.branch);
         }
@@ -851,12 +939,7 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
   for (const run of runs) {
     if (usedRunKeys.has(run.key) || !run.branch || DEFAULT_BRANCHES.has(run.branch)) continue;
     const pr = prs.find(p => p.project === run.project && prBranches.get(p.key) === run.branch);
-    if (pr) {
-      const list = runsByPr.get(pr.key) ?? [];
-      list.push(run);
-      runsByPr.set(pr.key, list);
-      usedRunKeys.add(run.key);
-    }
+    if (pr) addPrRun(pr.key, run);
   }
 
   const matchedSessionKeys = new Set<string>();
@@ -864,10 +947,11 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
 
   for (const pr of prs) {
     const branch = prBranches.get(pr.key) ?? null;
-    // Match linked session: explicit PR URL first, then same project + branch
-    let linked = sessions.find(s => s.linkedPrUrl === pr.url) ?? null;
+    // Match linked session: explicit PR URL first, then same project + branch; never reuse a matched session
+    let linked = orderedSessions.find(s => !matchedSessionKeys.has(s.key) && s.linkedPrUrl === pr.url) ?? null;
     if (!linked && branch) {
-      linked = sessions.find(s => {
+      linked = orderedSessions.find(s => {
+        if (matchedSessionKeys.has(s.key)) return false;
         const sp = sessionProject.get(s.key);
         return sp?.name === pr.project && s.branch === branch;
       }) ?? null;
@@ -897,11 +981,16 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
   }
 
   // Standalone sessions not attached to an open PR
-  for (const s of sessions) {
+  for (const s of orderedSessions) {
     if (matchedSessionKeys.has(s.key)) continue;
     const row = buildSessionRow(s, sessionProject.get(s.key) ?? null, now);
     if (row) allRows.push(row);
   }
+
+  const allProjectNames = [...new Set([
+    ...projects.map(p => p.name),
+    ...allRows.map(r => r.project),
+  ])].sort((a, b) => a.localeCompare(b));
 
   // Compute summary over project-filtered (but not onlyNeedYou-filtered) rows so the top strip stays stable
   const projectScoped = filter.project
@@ -956,27 +1045,44 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
   let latest = now + (filter.showEtas ? DEFAULT_FUTURE_MS : COMPACT_FUTURE_MS);
   for (const row of visible) {
     for (const seg of row.segments) {
-      if (seg.from < earliest) earliest = seg.from;
-      if (seg.to > latest) latest = seg.to + 15 * MIN_MS;
+      if (seg.drawFrom < earliest) earliest = seg.drawFrom;
+      if (seg.drawTo > latest) latest = seg.drawTo + 15 * MIN_MS;
     }
     if (row.agent && filter.showAgents) {
       for (const sp of row.agent.spans) {
-        if (sp.from < earliest) earliest = sp.from;
+        if (sp.drawFrom < earliest) earliest = sp.drawFrom;
       }
     }
   }
   const minAt = Math.max(now - MAX_PAST_MS, earliest - 10 * MIN_MS);
   const maxAt = Math.min(now + 2 * HOUR_MS, latest);
 
-  // Clamp segments to [minAt, maxAt]
+  // Clamp draw coordinates to [minAt, maxAt] while keeping real `from`/`to` intact for tooltips and summaries
   for (const row of visible) {
     row.segments = row.segments
-      .filter(s => s.to > minAt && s.from < maxAt)
-      .map(s => s.from < minAt ? { ...s, from: minAt, clampedLeft: true } : s);
+      .filter(s => s.drawTo > minAt && s.drawFrom < maxAt)
+      .map(s => {
+        const clampedLeft = s.drawFrom < minAt;
+        const clampedRight = s.drawTo > maxAt;
+        return {
+          ...s,
+          drawFrom: clampedLeft ? minAt : s.drawFrom,
+          drawTo: clampedRight ? maxAt : s.drawTo,
+          clampedLeft,
+          clampedRight,
+        };
+      });
     if (row.agent) {
       row.agent.spans = row.agent.spans
-        .filter(sp => sp.to > minAt && sp.from < maxAt)
-        .map(sp => sp.from < minAt ? { ...sp, from: minAt } : sp);
+        .filter(sp => sp.drawTo > minAt && sp.drawFrom < maxAt)
+        .map(sp => ({
+          ...sp,
+          drawFrom: sp.drawFrom < minAt ? minAt : sp.drawFrom,
+          drawTo: sp.drawTo > maxAt ? maxAt : sp.drawTo,
+        }));
+    }
+    if (row.callout) {
+      row.callout = { ...row.callout, at: Math.max(minAt, Math.min(maxAt, row.callout.at)) };
     }
   }
 
@@ -1012,10 +1118,11 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
     ticks.push({ at: t, x: xOf(t), label: formatClock(t) });
   }
 
-  // Deploy pins on the ruler from shipped rows
+  // Deploy pins on the ruler from shipped rows (unique id per run)
   const pins: TimelinePin[] = shippedRows
     .filter(r => r.deployedAt !== null && r.deployedAt >= minAt && r.deployedAt <= maxAt)
     .map(r => ({
+      id: r.id,
       at: r.deployedAt!,
       x: xOf(r.deployedAt!),
       label: `${r.project} landed at ${formatClock(r.deployedAt!)}`,
@@ -1044,6 +1151,7 @@ export function buildTimeline(input: TimelineInput): TimelineModel {
     },
     groups,
     allRowCount: projectScoped.length,
+    allProjectNames,
   };
 }
 
