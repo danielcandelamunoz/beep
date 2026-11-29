@@ -8,37 +8,8 @@ use crate::{
     store::view_cache::{View, ViewCache},
 };
 use beep_fleet::{RenameRepositoryTarget, RepositoryRename, RepositoryRenameResult};
-use beep_proto::ImportedProject;
-use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
-
-/// One imported project as the window shows it.
-#[derive(Debug, Serialize)]
-pub struct ProjectRow {
-    /// `org/repo`.
-    name: String,
-    display_name: Option<String>,
-    url: String,
-    machine_id: String,
-    machine_name: String,
-    folder: String,
-    cloned: bool,
-}
-
-impl From<ImportedProject> for ProjectRow {
-    fn from(p: ImportedProject) -> Self {
-        Self {
-            name: p.project,
-            display_name: p.display_name,
-            url: p.url,
-            machine_id: p.machine_id,
-            machine_name: p.machine_name,
-            folder: p.folder,
-            cloned: p.cloned,
-        }
-    }
-}
 
 /// The projects pinned to the top of the sidebar, oldest pin first.
 #[tauri::command]

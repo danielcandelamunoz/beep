@@ -1,33 +1,11 @@
 //! The New project sheet: the git hosts a repository can go on, and making
 //! the project.
 
-use super::ProjectRow;
 use crate::{
     error::Result,
     fleet::projects::{FleetState, desk},
 };
-use beep_proto::{
-    CheckoutFailure, CreateProject, CreatedProject, NewRepository, ProjectFolder, ProjectForge,
-};
-use serde::Serialize;
-
-/// What making a project did, as the sheet shows it.
-#[derive(Debug, Serialize)]
-pub struct CreatedRow {
-    url: String,
-    imported: Vec<ProjectRow>,
-    failed: Vec<CheckoutFailure>,
-}
-
-impl From<CreatedProject> for CreatedRow {
-    fn from(c: CreatedProject) -> Self {
-        Self {
-            url: c.url,
-            imported: c.imported.into_iter().map(ProjectRow::from).collect(),
-            failed: c.failed,
-        }
-    }
-}
+use beep_proto::{CreateProject, CreatedProject, NewRepository, ProjectFolder, ProjectForge};
 
 /// The git hosts the user has a token for.
 #[tauri::command]
@@ -45,12 +23,12 @@ pub async fn create_project(
     repository: Option<NewRepository>,
     machine_ids: Vec<String>,
     folders: Option<Vec<ProjectFolder>>,
-) -> Result<CreatedRow> {
+) -> Result<CreatedProject> {
     let request = CreateProject {
         name,
         repository,
         machine_ids,
         folders: folders.unwrap_or_default(),
     };
-    Ok(desk(&fleet).await?.create(&request).await?.into())
+    Ok(desk(&fleet).await?.create(&request).await?)
 }

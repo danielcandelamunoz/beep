@@ -3,7 +3,6 @@
 //! projects of the checkouts the machines have. Each action does what the
 //! Add a project and New project sheets do.
 
-use super::create::CreatedRow;
 use crate::{
     fleet::{Fleet, files as direct, projects::desk},
     machines::list::MachineLists,
@@ -174,7 +173,7 @@ async fn run(app: &AppHandle, args: &str) -> Result<Value, String> {
             };
             let created = desk.create(&request).await.map_err(|e| e.to_string())?;
 
-            Ok(json!(CreatedRow::from(created)))
+            Ok(json!(created))
         }
         Action::Clone {
             url,

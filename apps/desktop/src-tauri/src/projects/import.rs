@@ -1,7 +1,6 @@
 //! The Add a project sheet: checkouts and host repositories to pick from,
 //! the folder choice, and importing a project onto a machine.
 
-use super::list::ProjectRow;
 use crate::{
     error::{DesktopError, Result},
     fleet::{
@@ -11,7 +10,7 @@ use crate::{
     machines::list::MachineLists,
 };
 use beep_fleet::ImportJob;
-use beep_proto::{BranchPlace, FoundProject, HostRepos, MachineFolder};
+use beep_proto::{BranchPlace, FoundProject, HostRepos, ImportedProject, MachineFolder};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::State;
@@ -125,7 +124,7 @@ pub async fn import_project(
     worktrees: Option<Vec<BranchPlace>>,
     parent: Option<String>,
     syncthing_files: Option<bool>,
-) -> Result<ProjectRow> {
+) -> Result<ImportedProject> {
     let machine_id = machine_id.filter(|id| !id.is_empty());
     let folder = folder.filter(|folder| !folder.trim().is_empty());
     let parent = parent.filter(|parent| !parent.trim().is_empty());
@@ -153,7 +152,7 @@ pub async fn import_project(
         machines.projections().forget_syncthing(&imported.project);
     }
 
-    Ok(imported.into())
+    Ok(imported)
 }
 
 /// One folder on `machine_id`, for completing a typed path: `path`, else

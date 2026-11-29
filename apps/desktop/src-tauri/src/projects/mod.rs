@@ -21,8 +21,6 @@ pub(crate) mod team;
 pub(crate) mod team_live;
 pub(crate) mod threads;
 
-pub(crate) use list::ProjectRow;
-
 use crate::error::DesktopError;
 use beep_proto::ApiError;
 

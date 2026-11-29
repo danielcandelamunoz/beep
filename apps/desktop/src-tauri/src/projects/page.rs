@@ -12,7 +12,6 @@ use crate::{
 };
 use beep_fleet::Session;
 use beep_proto::{ProjectMachine, SyncthingPlace, node::events::Topic};
-use serde::Serialize;
 use serde_json::json;
 use std::{collections::BTreeSet, sync::Arc};
 use tauri::{AppHandle, Manager, State, Window};
@@ -94,14 +93,9 @@ pub(crate) async fn page_views(app: &AppHandle, page: Page) -> Vec<View> {
 
             match page {
                 Page::Machines => match desk.project_machines(&project).await {
-                    Ok(machines) => views.extend(View::new(
-                        "project_machines",
-                        args.clone(),
-                        machines
-                            .into_iter()
-                            .map(ProjectMachineRow::from)
-                            .collect::<Vec<_>>(),
-                    )),
+                    Ok(machines) => {
+                        views.extend(View::new("project_machines", args.clone(), machines))
+                    }
                     Err(error) => views.push(View::failed(
                         "project_machines",
                         args.clone(),
@@ -208,35 +202,14 @@ pub(crate) async fn sync_detail_views(app: &AppHandle, names: BTreeSet<String>) 
         .collect()
 }
 
-/// One of the user's machines as a project's page lists it.
-#[derive(Debug, Serialize)]
-pub struct ProjectMachineRow {
-    #[serde(flatten)]
-    machine: ProjectMachine,
-    /// The mesh holds the project, so Add reaches this machine.
-    mesh: bool,
-}
-
-impl From<ProjectMachine> for ProjectMachineRow {
-    fn from(machine: ProjectMachine) -> Self {
-        Self {
-            machine,
-            mesh: true,
-        }
-    }
-}
-
 /// Every machine of the user's for `project`'s page: its folder there, or
 /// whether the machine is looking for one.
 #[tauri::command]
 pub async fn project_machines(
     fleet: FleetState<'_>,
     project: String,
-) -> Result<Option<Vec<ProjectMachineRow>>> {
-    let machines = desk(&fleet).await?.project_machines(&project).await?;
-    Ok(Some(
-        machines.into_iter().map(ProjectMachineRow::from).collect(),
-    ))
+) -> Result<Option<Vec<ProjectMachine>>> {
+    Ok(Some(desk(&fleet).await?.project_machines(&project).await?))
 }
 
 /// Puts `project` on `machine_id` in `folder`: the machine makes the folder and joins the

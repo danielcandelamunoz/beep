@@ -18,7 +18,6 @@ use crate::{
         session_lists::SessionRow,
         session_mirror::{Rows, SessionMirror},
     },
-    projects::ProjectRow,
 };
 use beep_proto::node::agent::LineChanges;
 use beep_proto::{
@@ -91,7 +90,7 @@ pub struct HomeView {
     running: Option<Vec<RunningRow>>,
     needs_you: Vec<NeedsYou>,
     /// The projects imported onto the user's machines.
-    projects: Option<Vec<ProjectRow>>,
+    projects: Option<Vec<ImportedProject>>,
 }
 
 /// A machine with what it reported and what runs on it.
@@ -347,8 +346,7 @@ fn home_view(parts: HomeParts) -> Result<HomeView> {
         }),
         running,
         needs_you: needs_you(sessions.iter().flatten()),
-        projects: section("projects", parts.projects)
-            .map(|projects| projects.into_iter().map(ProjectRow::from).collect()),
+        projects: section("projects", parts.projects),
     })
 }
 

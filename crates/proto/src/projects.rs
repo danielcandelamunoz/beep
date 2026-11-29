@@ -187,6 +187,7 @@ wire_structs! {
     /// A project imported onto one of the caller's machines.
     pub struct ImportedProject {
         /// `org/repo`.
+        #[serde(rename = "name")]
         pub project: String,
         /// The repository's web page, such as `https://github.com/org/repo`.
         pub url: String,
@@ -197,6 +198,7 @@ wire_structs! {
         pub folder: String,
         /// This import cloned it, rather than finding it already there.
         pub cloned: bool,
+        #[serde(with = "epoch_ms")]
         pub imported_at: SystemTime,
         /// A user-selected name, independent of the project's identity.
         #[serde(default)]
@@ -443,3 +445,7 @@ pub struct CreateProject {
     pub machine_ids: Vec<String>,
     pub folders: Vec<ProjectFolder>,
 }
+
+#[cfg(test)]
+#[path = "tests/projects_imported.rs"]
+mod imported_tests;
