@@ -11,21 +11,21 @@ fn changes_keep_every_affected_harness_until_the_batch_is_taken() {
         (Agent::Claude, claude.clone()),
         (Agent::Flsh, flsh),
     ];
-    let mut pending = Pending::default();
-    pending.record(&roots, &[codex]);
-    pending.record(&roots, &[claude]);
+    let mut pending = BTreeSet::new();
+    record_paths(&mut pending, &roots, &[codex.clone()], None);
+    record_paths(&mut pending, &roots, &[claude], None);
     let batch = std::mem::take(&mut pending);
-    assert_eq!(batch.agents, BTreeSet::from([Agent::Codex, Agent::Claude]));
-    assert!(pending.agents.is_empty());
+    assert_eq!(batch, BTreeSet::from([Agent::Codex, Agent::Claude]));
+    assert!(pending.is_empty());
 }
 
 #[test]
 fn shared_watched_roots_invalidate_each_owner() {
     let root = PathBuf::from("/srv/sessions");
     let roots = vec![(Agent::Codex, root.clone()), (Agent::Pi, root.clone())];
-    let mut pending = Pending::default();
-    pending.record(&roots, &[root]);
-    assert_eq!(pending.agents, BTreeSet::from([Agent::Codex, Agent::Pi]));
+    let mut pending = BTreeSet::new();
+    record_paths(&mut pending, &roots, &[root], None);
+    assert_eq!(pending, BTreeSet::from([Agent::Codex, Agent::Pi]));
 }
 
 #[test]
@@ -50,23 +50,34 @@ fn record_paths_ignores_logs_shm_and_empty_wal() {
         (Agent::Agy, agy.clone()),
         (Agent::Codex, codex.clone()),
     ];
-    let mut pending = Pending::default();
+    let mut pending = BTreeSet::new();
 
-    assert!(!pending.record_paths(
+    assert!(!record_paths(
+        &mut pending,
         &roots,
         &[opencode.clone(), agy.clone()],
         Some(&[opencode_log, shm, empty_wal.clone()]),
     ));
-    assert!(pending.agents.is_empty());
+    assert!(pending.is_empty());
 
     std::fs::write(&empty_wal, "wal-frames").unwrap();
-    assert!(pending.record_paths(&roots, std::slice::from_ref(&agy), Some(&[empty_wal]),));
-    assert_eq!(pending.agents, BTreeSet::from([Agent::Agy]));
+    assert!(record_paths(
+        &mut pending,
+        &roots,
+        std::slice::from_ref(&agy),
+        Some(&[empty_wal]),
+    ));
+    assert_eq!(pending, BTreeSet::from([Agent::Agy]));
 
-    pending.agents.clear();
+    pending.clear();
     let rollout = codex.join("2026/11/27/rollout-1.jsonl");
-    assert!(pending.record_paths(&roots, &[codex], Some(&[rollout])));
-    assert_eq!(pending.agents, BTreeSet::from([Agent::Codex]));
+    assert!(record_paths(
+        &mut pending,
+        &roots,
+        &[codex],
+        Some(&[rollout])
+    ));
+    assert_eq!(pending, BTreeSet::from([Agent::Codex]));
 }
 
 /// A bridge built from its five parts and nothing else, over `root`.

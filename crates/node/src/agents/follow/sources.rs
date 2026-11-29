@@ -156,7 +156,7 @@ impl EventBridge {
                 // Presence can change without a transcript write. Invalidate the
                 // matching listing before another harness's write reuses it.
                 if let Some(agent) = agent {
-                    crate::lock(&pending).agents.insert(agent);
+                    crate::lock(&pending).insert(agent);
                     let _ = dirty.try_send(());
                 }
 
@@ -233,7 +233,7 @@ impl EventBridge {
                 .collect::<Result<Vec<_>>>()?;
             let watched: Vec<_> = roots.iter().map(|(_, path)| path.clone()).collect();
             let (dirty, mut summaries) = mpsc::channel(1);
-            let pending = Arc::new(Mutex::new(Pending::default()));
+            let pending = Arc::new(Mutex::new(BTreeSet::<Agent>::new()));
             let summary_pending = pending.clone();
             let summary = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
                 let mut previous = None;
@@ -249,12 +249,12 @@ impl EventBridge {
 
                     let pending = std::mem::take(&mut *crate::lock(&summary_pending));
 
-                    if !pending.agents.is_empty() {
+                    if !pending.is_empty() {
                         // Unkeyed `agent` stays for log watchers (spend, search, claude).
                         // External session projections listen to harness-scoped `agent-log.<agent>`
                         // so writes in one harness do not dirty unrelated projections.
                         hub.changed(beep_proto::node::events::Topic::new("agent"));
-                        for agent in &pending.agents {
+                        for agent in &pending {
                             hub.changed(beep_proto::node::events::Topic::keyed(
                                 "agent-log",
                                 agent.as_ref(),
@@ -267,7 +267,7 @@ impl EventBridge {
                     let stale = if std::mem::take(&mut first) {
                         Agent::ALL.into_iter().collect()
                     } else {
-                        pending.agents
+                        pending
                     };
 
                     // The read publishes before the ping, so whoever it wakes
@@ -302,7 +302,12 @@ impl EventBridge {
                 move |changed_roots, _, changed_paths| {
                     let relevant = {
                         let mut pending = crate::lock(&changed);
-                        pending.record_paths(&roots, &changed_roots, changed_paths.as_deref())
+                        record_paths(
+                            &mut pending,
+                            &roots,
+                            &changed_roots,
+                            changed_paths.as_deref(),
+                        )
                     };
 
                     if relevant {

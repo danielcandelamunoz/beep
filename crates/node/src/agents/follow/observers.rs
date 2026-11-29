@@ -15,51 +15,42 @@ pub(crate) struct Sources {
     pub(super) paths: crate::events::paths::Paths,
     pub(super) processes:
         std::sync::Mutex<std::collections::HashMap<(String, SessionId), ProcessWatch>>,
-    pub(super) pending: Arc<Mutex<Pending>>,
+    /// The agents whose stores changed since the last summary.
+    pub(super) pending: Arc<Mutex<BTreeSet<Agent>>>,
     pub(super) dirty: mpsc::Sender<()>,
     /// Tells the occupancy the stores are read as they change.
     pub(super) _watching: Watching,
     pub(super) _summary: tokio_util::task::AbortOnDropHandle<()>,
 }
 
-#[derive(Default)]
-pub(super) struct Pending {
-    pub(super) agents: BTreeSet<Agent>,
-}
-
-impl Pending {
-    pub(super) fn record(&mut self, roots: &[(Agent, PathBuf)], changed: &[PathBuf]) {
-        self.agents.extend(
+/// Records into `pending` every agent whose watched root saw a relevant file
+/// change. Returns `false` when every reported path is noise (logs, `-shm`,
+/// empty `-wal`).
+pub(super) fn record_paths(
+    pending: &mut BTreeSet<Agent>,
+    roots: &[(Agent, PathBuf)],
+    changed_roots: &[PathBuf],
+    changed_paths: Option<&[PathBuf]>,
+) -> bool {
+    let Some(paths) = changed_paths else {
+        pending.extend(
             roots
                 .iter()
-                .filter_map(|(agent, path)| changed.contains(path).then_some(*agent)),
+                .filter_map(|(agent, path)| changed_roots.contains(path).then_some(*agent)),
         );
-    }
+        return !changed_roots.is_empty();
+    };
 
-    /// Records every agent whose watched root saw a relevant file change.
-    /// Returns `false` when every reported path is noise (logs, `-shm`, empty `-wal`).
-    pub(super) fn record_paths(
-        &mut self,
-        roots: &[(Agent, PathBuf)],
-        changed_roots: &[PathBuf],
-        changed_paths: Option<&[PathBuf]>,
-    ) -> bool {
-        let Some(paths) = changed_paths else {
-            self.record(roots, changed_roots);
-            return !changed_roots.is_empty();
-        };
-
-        let mut matched = false;
-        for (agent, root) in roots {
-            if changed_roots.contains(root)
-                && paths.iter().any(|path| relevant_path(*agent, root, path))
-            {
-                self.agents.insert(*agent);
-                matched = true;
-            }
+    let mut matched = false;
+    for (agent, root) in roots {
+        if changed_roots.contains(root)
+            && paths.iter().any(|path| relevant_path(*agent, root, path))
+        {
+            pending.insert(*agent);
+            matched = true;
         }
-        matched
     }
+    matched
 }
 
 fn non_empty_wal(path: &Path) -> bool {
