@@ -653,7 +653,7 @@ test("closing a child session opens its project instead of its parent", async t 
 
 test("closing removes list rows and counts before the reply, survives stale reads, and restores on refusal", async t => {
   agentsListDom(t);
-  const row = (machine_id: string) => ({ machine_id, machine_name: "build-box", id: "close-list", agent: "claude", title: machine_id, cwd: "/srv/project", status: "idle", external: false, question: null, doing: null, started_at: 0, last_activity: 0, persona: null });
+  const row = (machine_id: string) => ({ machine_id, machine_name: "build-box", id: "close-list", agent: "claude", title: machine_id, cwd: "/srv/project", status: "idle", external: false, question: null, doing: null, started_at: 0, last_activity: 0 });
   const closing = row("first-machine"), other = row("second-machine");
   const running = [{ ...closing, kind: "agent" as const }, { ...other, kind: "agent" as const }];
   answers.agent_sessions = [closing, other];

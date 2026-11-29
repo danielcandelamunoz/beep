@@ -72,7 +72,7 @@ const machine = "build-box";
 const folder = "/srv/project";
 const session = (id: string, title: string): BrowserSession => ({
   kind: "agent", machine_id: machine, machine_name: machine, id, agent: "codex", title, cwd: folder,
-  status: "working", doing: null, started_at: 1, last_activity: 1, external: false, question: null, persona: null,
+  status: "working", doing: null, started_at: 1, last_activity: 1, external: false, question: null,
 });
 const sessions: Fixture["sessions"] = [session("notice-one", "First notification"), session("notice-two", "Second notification")];
 const project: ProjectRow = { display_name: null, name: projectName, url: "https://example.test/example/widget", machine_id: machine, machine_name: machine, folder, cloned: true };

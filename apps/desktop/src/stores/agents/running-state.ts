@@ -1,16 +1,18 @@
 // What Home and the Projects page say about coding agents running or waiting:
 // their rows, lines and keys, apart from the DOM so it can be tested.
 import { base, formatAgo } from "../../ui/format.ts";
-import type { AgentSession, OpenAgent } from "./agents-state.ts";
+import type { AgentSession, OpenAgent, Persona } from "./agents-state.ts";
 import type { ProjectRow } from "../project/projects-state.ts";
 
 /// A coding agent's session running now: a Running now row (RunningAgent).
-export type RunningAgent = Pick<AgentSession, "machine_id" | "machine_name" | "id" | "agent" | "title" | "cwd" | "status" | "doing" | "reply_html" | "started_at" | "last_activity" | "external" | "subagents" | "persona"> & {
+export type RunningAgent = Pick<AgentSession, "machine_id" | "machine_name" | "id" | "agent" | "title" | "cwd" | "status" | "doing" | "reply_html" | "started_at" | "last_activity" | "external" | "subagents"> & {
   kind: "agent";
   /// The lines changed in its checkout when its last turn ended.
   changes?: { additions: number; deletions: number } | null;
   /// The named account it runs as; null for the agent's default one.
   account?: string | null;
+  /// The custom agent it runs as.
+  persona?: Persona | null;
 };
 
 /// A question a session waits on, such as whether to run a command.

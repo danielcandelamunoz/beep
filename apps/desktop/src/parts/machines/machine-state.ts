@@ -121,14 +121,17 @@ export function machinesReach(machines: readonly Pick<MachineCard, "online" | "c
 }
 
 /// The machines the app is still connecting to, by id, for the session rows on them.
-export const connection = createStore<{ ids: ReadonlySet<string>; reach: MachinesReach }>(() => ({ ids: new Set(), reach: "connecting" }));
+const connecting = createStore<{ ids: ReadonlySet<string>; reach: MachinesReach }>(() => ({ ids: new Set(), reach: "connecting" }));
+
+/// Read and follow the connecting machines; only `keepConnecting` writes them.
+export const connection: Pick<typeof connecting, "getState" | "subscribe"> = connecting;
 
 /// Takes which of `machines` are connecting; subscribers hear of a change.
 export function keepConnecting(machines: readonly Pick<MachineCard, "id" | "online" | "connecting" | "can_host">[] | null) {
-  const { ids, reach } = connection.getState();
+  const { ids, reach } = connecting.getState();
   const next = new Set((machines ?? []).filter(m => m.connecting).map(m => m.id)), nextReach = machinesReach(machines);
   if (nextReach === reach && next.size === ids.size && [...next].every(id => ids.has(id))) return;
-  connection.setState({ ids: next, reach: nextReach });
+  connecting.setState({ ids: next, reach: nextReach });
 }
 
 /// Settings, This Mac (`mac_control`): whether Beep may use it, where its
