@@ -1,13 +1,12 @@
 use super::*;
 use crate::chat::local_dictation::{
-    LocalDictation, LocalModelId, ModelPaths, installed_model_path, pcm16_to_f32,
-    split_stream_words,
+    LocalModelId, ModelPaths, installed_model_path, pcm16_to_f32, split_stream_words,
 };
 use futures::SinkExt as _;
 use hyper::{Request, body::Incoming as IncomingBody, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
-use std::{convert::Infallible, net::Ipv4Addr};
+use std::{convert::Infallible, net::Ipv4Addr, sync::Arc};
 use tempfile::tempdir;
 use tokio::net::TcpListener;
 use yawc::{Frame, UpgradeFut, WebSocket};
@@ -187,7 +186,7 @@ async fn elevenlabs_realtime_streams_partial_and_committed_transcripts() {
             model: "scribe_v3_live".into(),
         },
         Credential::ApiKey(SecretString::from("el-secret")),
-        LocalDictation::default(),
+        Arc::default(),
         rx,
         |event| events.push(event),
         urls_for(&base),

@@ -206,9 +206,25 @@ struct PausedSession<P> {
 struct Inner<P> {
     leases: HashMap<Uuid, String>,
     active: Option<PausedSession<P>>,
-    generation: u64,
+    /// Counts enters and releases; a watcher of the last release stops
+    /// waiting when it changes.
     generation_tx: watch::Sender<u64>,
-    _generation_rx: watch::Receiver<u64>,
+}
+
+impl<P> Inner<P> {
+    fn bump(&self) -> u64 {
+        self.generation_tx
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
+        watched::read_sent(&self.generation_tx, |&generation| generation)
+    }
+
+    /// With the last lease gone and a session paused: counts the release and
+    /// gives what the wait for the end of the call needs.
+    fn release(&self) -> Option<(OutputState, watch::Receiver<u64>, u64)> {
+        let baseline = self.active.as_ref()?.baseline.clone();
+        let expected_gen = self.bump();
+        Some((baseline, self.generation_tx.subscribe(), expected_gen))
+    }
 }
 
 pub(crate) struct Coordinator<B: MediaBackend> {
@@ -218,15 +234,13 @@ pub(crate) struct Coordinator<B: MediaBackend> {
 
 impl<B: MediaBackend> Coordinator<B> {
     pub(crate) fn new(backend: B) -> Self {
-        let (generation_tx, generation_rx) = watch::channel(0);
+        let (generation_tx, _) = watch::channel(0);
         Self {
             backend,
             inner: AsyncMutex::new(Inner {
                 leases: HashMap::new(),
                 active: None,
-                generation: 0,
                 generation_tx,
-                _generation_rx: generation_rx,
             }),
         }
     }
@@ -234,8 +248,7 @@ impl<B: MediaBackend> Coordinator<B> {
     pub(crate) async fn enter(&self, window: String, page_paused: bool) -> Uuid {
         let id = Uuid::new_v4();
         let mut inner = self.inner.lock().await;
-        inner.generation = inner.generation.wrapping_add(1);
-        let _ = inner.generation_tx.send(inner.generation);
+        inner.bump();
         inner.leases.insert(id, window);
 
         if let Some(existing) = inner.active.as_mut() {
@@ -268,13 +281,10 @@ impl<B: MediaBackend> Coordinator<B> {
             if !inner.leases.is_empty() {
                 return false;
             }
-            let Some(baseline) = inner.active.as_ref().map(|active| active.baseline.clone()) else {
+            let Some(release) = inner.release() else {
                 return false;
             };
-            inner.generation = inner.generation.wrapping_add(1);
-            let expected_gen = inner.generation;
-            let _ = inner.generation_tx.send(expected_gen);
-            (baseline, inner.generation_tx.subscribe(), expected_gen)
+            release
         };
 
         self.finish_when_ready(baseline, cancel_rx, expected_gen)
@@ -282,24 +292,21 @@ impl<B: MediaBackend> Coordinator<B> {
     }
 
     pub(crate) async fn clear_window(&self, window: &str) {
-        let pending = {
+        let (baseline, cancel_rx, expected_gen) = {
             let mut inner = self.inner.lock().await;
             let before = inner.leases.len();
             inner.leases.retain(|_, owner| owner != window);
             if inner.leases.len() == before || !inner.leases.is_empty() {
                 return;
             }
-            let Some(baseline) = inner.active.as_ref().map(|active| active.baseline.clone()) else {
+            let Some(release) = inner.release() else {
                 return;
             };
-            inner.generation = inner.generation.wrapping_add(1);
-            let expected_gen = inner.generation;
-            let _ = inner.generation_tx.send(expected_gen);
-            (baseline, inner.generation_tx.subscribe(), expected_gen)
+            release
         };
 
         let _ = self
-            .finish_when_ready(pending.0, pending.1, pending.2)
+            .finish_when_ready(baseline, cancel_rx, expected_gen)
             .await;
     }
 
@@ -317,7 +324,10 @@ impl<B: MediaBackend> Coordinator<B> {
 
         let session = {
             let mut inner = self.inner.lock().await;
-            if inner.generation != expected_gen || !inner.leases.is_empty() {
+            if watched::read_sent(&inner.generation_tx, |&generation| {
+                generation != expected_gen
+            }) || !inner.leases.is_empty()
+            {
                 return false;
             }
             inner.active.take()
@@ -1238,49 +1248,40 @@ mod platform {
     }
 }
 
-/// Process-wide media pause/resume coordinator across open desktop windows.
-#[derive(Clone)]
-pub struct MicMedia {
-    inner: Arc<Coordinator<platform::SystemBackend>>,
+/// The media coordinator of the app, across open desktop windows.
+pub(crate) type SystemMic = Arc<Coordinator<platform::SystemBackend>>;
+
+/// The coordinator over this computer's media.
+pub(crate) fn system() -> SystemMic {
+    Arc::new(Coordinator::new(platform::SystemBackend))
 }
 
-impl Default for MicMedia {
-    fn default() -> Self {
-        Self {
-            inner: Arc::new(Coordinator::new(platform::SystemBackend)),
-        }
-    }
-}
-
-impl MicMedia {
-    /// Releases any active microphone leases owned by a destroyed window.
-    pub fn clear_window(&self, window: &str) {
-        let coord = Arc::clone(&self.inner);
-        let owner = window.to_owned();
-        tauri::async_runtime::spawn(async move {
-            coord.clear_window(&owner).await;
-        });
-    }
+/// Releases any active microphone leases owned by a destroyed window.
+pub(crate) fn clear_window(coord: &SystemMic, window: &str) {
+    let coord = Arc::clone(coord);
+    let owner = window.to_owned();
+    tauri::async_runtime::spawn(async move {
+        coord.clear_window(&owner).await;
+    });
 }
 
 #[tauri::command]
-pub async fn dictation_mic_enter(
+pub(crate) async fn dictation_mic_enter(
     window: Window,
-    mic_media: State<'_, MicMedia>,
+    mic_media: State<'_, SystemMic>,
     page_paused: bool,
 ) -> std::result::Result<Uuid, String> {
     Ok(mic_media
-        .inner
         .enter(window.label().to_owned(), page_paused)
         .await)
 }
 
 #[tauri::command]
-pub async fn dictation_mic_leave(
-    mic_media: State<'_, MicMedia>,
+pub(crate) async fn dictation_mic_leave(
+    mic_media: State<'_, SystemMic>,
     id: Uuid,
 ) -> std::result::Result<bool, String> {
-    Ok(mic_media.inner.leave(id).await)
+    Ok(mic_media.leave(id).await)
 }
 
 #[cfg(test)]

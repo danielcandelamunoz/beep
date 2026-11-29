@@ -87,8 +87,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .manage(chat::dictation::Dictations::default())
-        .manage(chat::local_dictation::LocalDictation::default())
-        .manage(chat::mic_media::MicMedia::default());
+        .manage(Arc::new(chat::local_dictation::LocalDictation::default()))
+        .manage(chat::mic_media::system());
     #[cfg(target_os = "windows")]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
         if let Err(e) = center::open(app) {
@@ -202,7 +202,7 @@ pub fn run() {
                 #[cfg(desktop)]
                 app.state::<chat::dictation::Dictations>().clear(label);
                 #[cfg(desktop)]
-                app.state::<chat::mic_media::MicMedia>().clear_window(label);
+                chat::mic_media::clear_window(&app.state::<chat::mic_media::SystemMic>(), label);
                 center::window::forget(app, label);
                 center::closed(app, label);
             }
@@ -949,6 +949,7 @@ fn setup(
     app.manage(notices::Looks::new());
     app.manage(settings::gh_sign_in::GhSignIn::default());
     app.manage(agents::accounts::ClaudeSignIn::default());
+    #[cfg(not(mobile))]
     app.manage(platform::update::Updates::default());
     app.manage(agents::shown::AgentsShown::default());
     app.manage(center::window::OnScreen::default());

@@ -18,6 +18,7 @@ use bytes::Bytes;
 use flashmind_llm::{ElevenLabsProvider, MistralProvider, elevenlabs, mistral};
 use futures::StreamExt as _;
 use secrecy::SecretString;
+use std::sync::Arc;
 use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{Manager as _, State, Window, ipc::Channel};
 use tokio::{sync::mpsc, time::timeout};
@@ -126,7 +127,7 @@ pub async fn dictation_start(
     window: Window,
     fleet: FleetState<'_>,
     dictations: State<'_, Dictations>,
-    local: State<'_, LocalDictation>,
+    local: State<'_, Arc<LocalDictation>>,
     model: Option<String>,
     on_event: Channel<DictationEvent>,
 ) -> Result<Uuid> {
@@ -155,7 +156,7 @@ pub async fn dictation_start(
     let (audio_tx, audio_rx) = mpsc::channel(AUDIO_QUEUE);
     let label = window.label().to_owned();
     let app = window.app_handle().clone();
-    let local_state = local.inner().clone();
+    let local_state = Arc::clone(&local);
 
     dictations.start(id, label, audio_tx, || {
         tauri::async_runtime::spawn(async move {
@@ -329,7 +330,7 @@ pub(crate) fn parse_target(model: &str) -> Result<Target> {
 pub(crate) async fn run_dictation(
     target: Target,
     credential: Credential,
-    local: LocalDictation,
+    local: Arc<LocalDictation>,
     audio: mpsc::Receiver<AudioCommand>,
     mut emit: impl FnMut(DictationEvent) + Send,
     urls: Urls,

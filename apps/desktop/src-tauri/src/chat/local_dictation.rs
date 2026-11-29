@@ -202,9 +202,9 @@ impl ModelPaths {
 }
 
 struct ActiveDownload {
-    downloaded: Arc<AtomicU64>,
-    cancel: Arc<AtomicBool>,
-    subscribers: Arc<Mutex<Vec<Channel<LocalDownloadEvent>>>>,
+    downloaded: AtomicU64,
+    cancel: AtomicBool,
+    subscribers: Mutex<Vec<Channel<LocalDownloadEvent>>>,
 }
 
 struct LoadedModel {
@@ -213,26 +213,11 @@ struct LoadedModel {
     model: transcribe_cpp::Model,
 }
 
-struct Inner {
-    downloads: Mutex<HashMap<LocalModelId, ActiveDownload>>,
-    loaded: Mutex<Option<LoadedModel>>,
-}
-
 /// Shared state for local dictation downloads and cached model weights.
-#[derive(Clone)]
+#[derive(Default)]
 pub struct LocalDictation {
-    inner: Arc<Inner>,
-}
-
-impl Default for LocalDictation {
-    fn default() -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                downloads: Mutex::new(HashMap::new()),
-                loaded: Mutex::new(None),
-            }),
-        }
-    }
+    downloads: Mutex<HashMap<LocalModelId, Arc<ActiveDownload>>>,
+    loaded: Mutex<Option<LoadedModel>>,
 }
 
 impl LocalDictation {
@@ -254,7 +239,7 @@ impl LocalDictation {
     }
 
     fn active_progress(&self, model: LocalModelId) -> Option<u64> {
-        let downloads = lock(&self.inner.downloads);
+        let downloads = lock(&self.downloads);
         downloads
             .get(&model)
             .map(|active| active.downloaded.load(Ordering::Relaxed))
@@ -262,7 +247,7 @@ impl LocalDictation {
 
     fn cancel(&self, model: LocalModelId) {
         let removed = {
-            let mut downloads = lock(&self.inner.downloads);
+            let mut downloads = lock(&self.downloads);
             downloads.remove(&model)
         };
 
@@ -280,7 +265,7 @@ impl LocalDictation {
         INIT_LOGGING.call_once(transcribe_cpp::init_logging);
 
         {
-            let loaded = lock(&self.inner.loaded);
+            let loaded = lock(&self.loaded);
             if let Some(entry) = loaded.as_ref()
                 && entry.id == id
                 && entry.path == path
@@ -291,7 +276,7 @@ impl LocalDictation {
 
         let model = transcribe_cpp::Model::load(path)
             .map_err(|e| format!("Could not load {}: {e}", id.display_name()))?;
-        let mut loaded = lock(&self.inner.loaded);
+        let mut loaded = lock(&self.loaded);
         *loaded = Some(LoadedModel {
             id,
             path: path.to_path_buf(),
@@ -304,10 +289,10 @@ impl LocalDictation {
 #[tauri::command]
 pub async fn dictation_local_models(
     app: AppHandle,
-    local: State<'_, LocalDictation>,
+    local: State<'_, Arc<LocalDictation>>,
 ) -> Result<Vec<LocalModelStatus>> {
     let paths = ModelPaths::from_app(&app)?;
-    let state = local.inner().clone();
+    let state = Arc::clone(&local);
     tokio::task::spawn_blocking(move || state.statuses(&paths))
         .await
         .map_err(|e| DesktopError::Other(e.into()))
@@ -316,7 +301,7 @@ pub async fn dictation_local_models(
 #[tauri::command]
 pub async fn dictation_model_download(
     app: AppHandle,
-    local: State<'_, LocalDictation>,
+    local: State<'_, Arc<LocalDictation>>,
     model: String,
     on_event: Channel<LocalDownloadEvent>,
 ) -> Result<()> {
@@ -333,8 +318,8 @@ pub async fn dictation_model_download(
         return Ok(());
     }
 
-    let (downloaded, cancel, subscribers) = {
-        let mut downloads = lock(&local.inner.downloads);
+    let active = {
+        let mut downloads = lock(&local.downloads);
         if let Some(existing) = downloads.get(&id) {
             let so_far = existing.downloaded.load(Ordering::Relaxed);
             let _ = on_event.send(LocalDownloadEvent::Progress {
@@ -345,25 +330,19 @@ pub async fn dictation_model_download(
             return Ok(());
         }
 
-        let downloaded = Arc::new(AtomicU64::new(0));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let subscribers = Arc::new(Mutex::new(vec![on_event]));
-        downloads.insert(
-            id,
-            ActiveDownload {
-                downloaded: Arc::clone(&downloaded),
-                cancel: Arc::clone(&cancel),
-                subscribers: Arc::clone(&subscribers),
-            },
-        );
-        (downloaded, cancel, subscribers)
+        let active = Arc::new(ActiveDownload {
+            downloaded: AtomicU64::new(0),
+            cancel: AtomicBool::new(false),
+            subscribers: Mutex::new(vec![on_event]),
+        });
+        downloads.insert(id, Arc::clone(&active));
+        active
     };
 
     let client = http_client()?;
-    let state = local.inner().clone();
+    let state = Arc::clone(&local);
     tauri::async_runtime::spawn(async move {
-        let progress_subscribers = Arc::clone(&subscribers);
-        let progress_downloaded = Arc::clone(&downloaded);
+        let progress = Arc::clone(&active);
         let outcome = download_verified(
             &client,
             VerifiedDownload {
@@ -373,11 +352,11 @@ pub async fn dictation_model_download(
                 dest_dir: &paths.own_dir,
                 filename: id.filename(),
             },
-            &cancel,
+            &active.cancel,
             move |done, total| {
-                progress_downloaded.store(done, Ordering::Relaxed);
+                progress.downloaded.store(done, Ordering::Relaxed);
                 broadcast(
-                    &progress_subscribers,
+                    &progress.subscribers,
                     LocalDownloadEvent::Progress {
                         downloaded_bytes: done,
                         total_bytes: total,
@@ -388,10 +367,10 @@ pub async fn dictation_model_download(
         .await;
 
         let was_active = {
-            let mut downloads = lock(&state.inner.downloads);
+            let mut downloads = lock(&state.downloads);
             downloads
                 .get(&id)
-                .is_some_and(|active| Arc::ptr_eq(&active.cancel, &cancel))
+                .is_some_and(|current| Arc::ptr_eq(current, &active))
                 .then(|| downloads.remove(&id))
                 .flatten()
                 .is_some()
@@ -402,12 +381,12 @@ pub async fn dictation_model_download(
         }
 
         match outcome {
-            Ok(()) => broadcast(&subscribers, LocalDownloadEvent::Done),
+            Ok(()) => broadcast(&active.subscribers, LocalDownloadEvent::Done),
             Err(DownloadFailure::Cancelled) => {
-                broadcast(&subscribers, LocalDownloadEvent::Cancelled);
+                broadcast(&active.subscribers, LocalDownloadEvent::Cancelled);
             }
             Err(DownloadFailure::Failed(message)) => {
-                broadcast(&subscribers, LocalDownloadEvent::Error { message });
+                broadcast(&active.subscribers, LocalDownloadEvent::Error { message });
             }
         }
     });
@@ -417,7 +396,7 @@ pub async fn dictation_model_download(
 
 #[tauri::command]
 pub fn dictation_model_cancel_download(
-    local: State<'_, LocalDictation>,
+    local: State<'_, Arc<LocalDictation>>,
     model: String,
 ) -> Result<()> {
     let id = LocalModelId::from_str(&model)?;
@@ -665,7 +644,7 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 pub(crate) async fn run_local(
-    local: LocalDictation,
+    local: Arc<LocalDictation>,
     model_id: LocalModelId,
     model_path: PathBuf,
     mut audio: mpsc::Receiver<AudioCommand>,
