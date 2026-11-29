@@ -1792,11 +1792,12 @@ fn a_plugin_over_its_cpu_budget_is_stopped() {
         "#,
     );
     let start = Instant::now();
-    let meter = Arc::new(Meter::new(Duration::from_millis(25)));
-    let mut sandbox =
-        with_composer(Sandbox::load_metered(&fixture.dir(), start, meter.clone()).unwrap());
+    let mut sandbox = with_composer(Sandbox::load(&fixture.dir(), start).unwrap());
+    sandbox.meter = Meter::new(Duration::from_millis(25));
     // The meter now holds the whole budget, so any CPU the timer uses is over it.
-    meter.record(Instant::now(), Duration::from_millis(25));
+    sandbox
+        .meter
+        .record(Instant::now(), Duration::from_millis(25));
 
     let error = sandbox
         .fire_due(start + Duration::from_millis(20))
@@ -1807,15 +1808,13 @@ fn a_plugin_over_its_cpu_budget_is_stopped() {
         "{error}"
     );
     assert!(error.to_string().contains("budget is 25 ms"), "{error}");
-    assert!(meter.used(Instant::now()) > Duration::from_millis(25));
+    assert!(sandbox.meter.used(Instant::now()) > Duration::from_millis(25));
 }
 
 #[test]
 fn a_cheap_plugin_stays_within_the_default_budget() {
     let cat = cat_dir();
-    let meter = Arc::new(Meter::new(crate::meter::BUDGET));
-    let mut sandbox =
-        with_composer(Sandbox::load_metered(&cat, Instant::now(), meter.clone()).unwrap());
+    let mut sandbox = with_composer(Sandbox::load(&cat, Instant::now()).unwrap());
 
     for _ in 0..200 {
         sandbox.render().unwrap();
@@ -1828,7 +1827,7 @@ fn a_cheap_plugin_stays_within_the_default_budget() {
             .unwrap();
     }
 
-    assert!(meter.used(Instant::now()) < crate::meter::BUDGET);
+    assert!(sandbox.meter.used(Instant::now()) < BUDGET);
 }
 
 #[test]

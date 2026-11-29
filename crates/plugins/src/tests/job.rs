@@ -5,7 +5,6 @@ use serde_json::json;
 
 use super::*;
 use crate::instance::{ComposerContext, Instance, InstanceKey, SlotContext};
-use crate::meter::BUDGET;
 use crate::topic::{Delivery, Publication, Topic};
 use crate::ui::Node;
 
@@ -39,8 +38,7 @@ fn rig(hidden: bool) -> Rig {
     std::fs::write(dir.join("main.js"), MAIN).unwrap();
 
     let start = Instant::now();
-    let meter = Arc::new(Meter::new(BUDGET));
-    let sandbox = Sandbox::load_metered(&dir, start, meter.clone()).unwrap();
+    let sandbox = Sandbox::load(&dir, start).unwrap();
     let (sender, events) = mpsc::channel();
     let job = PluginJob {
         dir,
@@ -48,7 +46,6 @@ fn rig(hidden: bool) -> Rig {
         generation: 1,
         events: sender,
         mailbox: Arc::new(Mailbox::default()),
-        meter,
         hidden: Arc::new(AtomicBool::new(hidden)),
     };
     job.mailbox.set_instances(Arc::new(vec![Instance {

@@ -17,7 +17,7 @@ use crate::ident::{Permission, PluginId, Slot};
 use crate::instance::Instance;
 use crate::lock::locked;
 use crate::manifest::{Manifest, ManifestError};
-use crate::meter::Meter;
+use crate::meter::{BUDGET, Meter};
 use crate::source::{Imports, Sources};
 use crate::store::{DATA_DIR, Store};
 use crate::tool::{ToolCall, Tools};
@@ -92,7 +92,7 @@ pub(crate) struct Sandbox {
     subscriptions: Arc<Mutex<Subscriptions>>,
     tools: Arc<Mutex<Tools>>,
     budget: Budget,
-    meter: Arc<Meter>,
+    meter: Meter,
     images: Resolver,
     /// The images the last render used.
     shown_assets: Vec<Asset>,
@@ -177,17 +177,8 @@ impl Budget {
 
 impl Sandbox {
     /// Reads the plugin folder and runs its compiled JavaScript entry.
-    #[cfg(test)]
     pub(crate) fn load(dir: &Path, now: Instant) -> Result<Self, SandboxError> {
-        Self::load_metered(dir, now, Arc::new(Meter::new(crate::meter::BUDGET)))
-    }
-
-    /// Like `load`, counting the plugin's CPU time in `meter`.
-    pub(crate) fn load_metered(
-        dir: &Path,
-        now: Instant,
-        meter: Arc<Meter>,
-    ) -> Result<Self, SandboxError> {
+        let mut meter = Meter::new(BUDGET);
         let manifest = Manifest::read(dir)?;
         let root = dir.canonicalize().map_err(|source| SandboxError::Io {
             path: dir.to_path_buf(),
@@ -243,7 +234,7 @@ impl Sandbox {
         meter.record(Instant::now(), started.spent());
         let api = loaded?;
         drained?;
-        check_meter(&meter)?;
+        check_meter(&mut meter)?;
         if let Some(missing) = locked(&tools).unregistered() {
             return Err(SandboxError::Unregistered(missing));
         }
@@ -305,8 +296,8 @@ impl Sandbox {
         };
 
         for (id, _) in due {
-            self.enter(|ctx| {
-                let fire = self.api.fire.clone().restore(ctx)?;
+            self.enter(|ctx, api| {
+                let fire = api.fire.clone().restore(ctx)?;
                 caught(ctx, fire.call::<_, ()>((id,)))
             })?;
         }
@@ -321,16 +312,16 @@ impl Sandbox {
         let input = call.input.clone();
         let id = locked(&self.tools).start(call, now);
 
-        self.enter(|ctx| {
-            let run = self.api.tool.clone().restore(ctx)?;
+        self.enter(|ctx, api| {
+            let run = api.tool.clone().restore(ctx)?;
             caught(ctx, run.call::<_, ()>((id, name, input)))
         })
     }
 
     /// Hands an update to the callbacks subscribed to its topic.
     pub(crate) fn deliver(&mut self, delivery: &Delivery) -> Result<(), SandboxError> {
-        self.enter(|ctx| {
-            let emit = self.api.emit.clone().restore(ctx)?;
+        self.enter(|ctx, api| {
+            let emit = api.emit.clone().restore(ctx)?;
             caught(ctx, emit.call::<_, ()>((delivery.json(),)))
         })
     }
@@ -344,8 +335,8 @@ impl Sandbox {
     pub(crate) fn set_instances(&mut self, instances: &[Instance]) -> Result<(), SandboxError> {
         let json = serde_json::to_string(instances)?;
 
-        self.enter(|ctx| {
-            let set = self.api.instances.clone().restore(ctx)?;
+        self.enter(|ctx, api| {
+            let set = api.instances.clone().restore(ctx)?;
             caught(ctx, set.call::<_, ()>((json,)))
         })
     }
@@ -356,8 +347,8 @@ impl Sandbox {
         let id = Into::<f64>::into(event.id);
         let argument = event.action.argument();
 
-        self.enter(|ctx| {
-            let invoke = self.api.invoke.clone().restore(ctx)?;
+        self.enter(|ctx, api| {
+            let invoke = api.invoke.clone().restore(ctx)?;
             caught(ctx, invoke.call::<_, bool>((id, argument)))
         })?;
 
@@ -366,8 +357,8 @@ impl Sandbox {
 
     /// The placements to show, or `None` when nothing changed since the last call.
     pub(crate) fn render(&mut self) -> Result<Option<Vec<Placement>>, SandboxError> {
-        let entries = self.enter(|ctx| {
-            let render = self.api.render.clone().restore(ctx)?;
+        let entries = self.enter(|ctx, api| {
+            let render = api.render.clone().restore(ctx)?;
             caught(ctx, render.call::<_, Option<Vec<String>>>(()))
         })?;
         let Some(entries) = entries else {
@@ -421,19 +412,19 @@ impl Sandbox {
 
     /// Runs script code under the CPU budget, then drains promise jobs.
     fn enter<R>(
-        &self,
-        work: impl for<'js> FnOnce(&Ctx<'js>) -> Result<R, SandboxError>,
+        &mut self,
+        work: impl for<'js> FnOnce(&Ctx<'js>, &Api) -> Result<R, SandboxError>,
     ) -> Result<R, SandboxError> {
         let started = Cpu::start();
         self.budget.start();
-        let result = self.context.with(|ctx| work(&ctx));
+        let result = self.context.with(|ctx| work(&ctx, &self.api));
         let drained = drain_jobs(&self.runtime);
         self.budget.stop();
         self.meter.record(Instant::now(), started.spent());
 
         let value = result?;
         drained?;
-        check_meter(&self.meter)?;
+        check_meter(&mut self.meter)?;
 
         Ok(value)
     }
@@ -538,7 +529,7 @@ fn subscribe_functions<'js>(
 }
 
 /// Fails when the plugin used more CPU time than its budget in the last minute.
-fn check_meter(meter: &Meter) -> Result<(), SandboxError> {
+fn check_meter(meter: &mut Meter) -> Result<(), SandboxError> {
     let used = meter.used(Instant::now());
     if used > meter.budget() {
         return Err(SandboxError::OverBudget {

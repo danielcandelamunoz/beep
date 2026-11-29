@@ -20,7 +20,6 @@ use crate::job::{Event, PluginJob};
 use crate::lock::locked;
 use crate::managed::{Managed, Origin, Policy, Record, Verdict};
 use crate::manifest::{Activation, Manifest};
-use crate::meter::{BUDGET, Meter};
 use crate::state::PluginState;
 use crate::status::{Info, Lifecycle, PluginStatus, Registry};
 use crate::store::DATA_DIR;
@@ -1017,7 +1016,6 @@ impl Supervisor {
         let (wake, woken) = mpsc::sync_channel(1);
         let mailbox = Arc::new(Mailbox::default());
         mailbox.set_instances(self.instances.list());
-        let meter = Arc::new(Meter::new(BUDGET));
         let hidden = Arc::new(AtomicBool::new(self.windows.is_empty()));
         let job = PluginJob {
             dir: self.dir.join(id.to_string()),
@@ -1025,7 +1023,6 @@ impl Supervisor {
             generation,
             events: self.events.clone(),
             mailbox: Arc::clone(&mailbox),
-            meter: Arc::clone(&meter),
             hidden: Arc::clone(&hidden),
         };
 

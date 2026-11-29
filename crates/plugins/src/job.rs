@@ -12,7 +12,6 @@ use crate::event::Mailbox;
 use crate::event::UiEvent;
 use crate::ident::PluginId;
 use crate::instance::InstanceBatch;
-use crate::meter::Meter;
 use crate::sandbox::{Sandbox, SandboxError};
 use crate::tool::ToolCall;
 use crate::topic::{Delivery, Topic};
@@ -74,15 +73,13 @@ pub(crate) struct PluginJob {
     pub(crate) generation: u64,
     pub(crate) events: Sender<Event>,
     pub(crate) mailbox: Arc<Mailbox>,
-    pub(crate) meter: Arc<Meter>,
     /// Set by the supervisor while no window is visible.
     pub(crate) hidden: Arc<AtomicBool>,
 }
 
 impl PluginJob {
     pub(crate) fn run(self, woken: &Receiver<()>) {
-        let mut sandbox = match Sandbox::load_metered(&self.dir, Instant::now(), self.meter.clone())
-        {
+        let mut sandbox = match Sandbox::load(&self.dir, Instant::now()) {
             Ok(sandbox) => sandbox,
             Err(error) => return self.fail(&error),
         };

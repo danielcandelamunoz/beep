@@ -1,8 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-use crate::lock::locked;
 
 /// The window the CPU figure covers.
 pub(crate) const WINDOW: Duration = Duration::from_secs(60);
@@ -16,14 +13,14 @@ const MERGE: Duration = Duration::from_millis(250);
 /// amounts are CPU time measured by the sandbox.
 pub(crate) struct Meter {
     budget: Duration,
-    used: Mutex<VecDeque<(Instant, Duration)>>,
+    used: VecDeque<(Instant, Duration)>,
 }
 
 impl Meter {
     pub(crate) fn new(budget: Duration) -> Self {
         Self {
             budget,
-            used: Mutex::new(VecDeque::new()),
+            used: VecDeque::new(),
         }
     }
 
@@ -32,24 +29,22 @@ impl Meter {
     }
 
     /// Counts `spent` CPU time for an entry that ended at `now`.
-    pub(crate) fn record(&self, now: Instant, spent: Duration) {
-        let mut used = locked(&self.used);
-        Self::expire(&mut used, now);
+    pub(crate) fn record(&mut self, now: Instant, spent: Duration) {
+        Self::expire(&mut self.used, now);
 
-        match used.back_mut() {
+        match self.used.back_mut() {
             Some((at, total)) if now.saturating_duration_since(*at) < MERGE => {
                 *total = total.saturating_add(spent);
             }
-            _ => used.push_back((now, spent)),
+            _ => self.used.push_back((now, spent)),
         }
     }
 
     /// CPU time in the window that ends at `now`.
-    pub(crate) fn used(&self, now: Instant) -> Duration {
-        let mut used = locked(&self.used);
-        Self::expire(&mut used, now);
+    pub(crate) fn used(&mut self, now: Instant) -> Duration {
+        Self::expire(&mut self.used, now);
 
-        used.iter().fold(Duration::ZERO, |total, (_, spent)| {
+        self.used.iter().fold(Duration::ZERO, |total, (_, spent)| {
             total.saturating_add(*spent)
         })
     }
