@@ -109,7 +109,7 @@ test("session status shows the latest state for writable and read-only sessions"
   drawAgentBody(undefined, true);
   assert.equal(stateHost.textContent, "Waiting for you");
 
-  bar.querySelector("#agfield")?.remove();
+  showSessionBody(false);
   page.session.external = true;
   page.session.status = "ended";
   drawAgentBody();
@@ -452,7 +452,7 @@ test("drawing with no agent field leaves the queued messages unchanged", t => {
   setup();
   t.after(() => { disposeQueue(); forgetAgentFollows(); });
   hold("Held");
-  bar.querySelector("#agfield")?.remove();
+  showSessionBody(false);
   drawQueue();
   assert.deepEqual(AG.page?.queued_messages, ["Held"]);
 });
