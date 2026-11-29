@@ -249,7 +249,7 @@ impl Pair {
         });
         let folder = inviter_checkout.clone();
         let place = remote.clone();
-        inviter.with(|teams| teams.rosters.refresh([(repo(), team)].into()));
+        inviter.with(|teams| teams.refresh([(repo(), team)].into()));
         inviter.edit_home(|home| {
             home.mesh = Some(alice_mesh);
             home.projects.insert(
@@ -297,7 +297,7 @@ impl Pair {
     }
 
     fn inviter_pending(&self) -> Vec<TeamRecord> {
-        self.inviter.with(|teams| teams.rosters.pending())
+        self.inviter.with(|teams| teams.pending())
     }
 
     /// Sends a `Join` by hand from the joiner and reads the first answer.
@@ -404,9 +404,9 @@ fn invite(repo: TeamRepo) -> TeamMsg {
 /// The inviter's record with `carol` as a member on `device`.
 fn with_carol(pair: &Pair, carol: EndpointId, device: EndpointId) {
     pair.inviter.with(|teams| {
-        let mut team = teams.rosters.get(&repo()).unwrap().clone();
+        let mut team = teams.get(&repo()).unwrap().clone();
         team.members.push(member("carol", carol, device));
-        teams.rosters.refresh([(repo(), team)].into());
+        teams.refresh([(repo(), team)].into());
     });
 }
 
@@ -881,20 +881,12 @@ async fn roster_newcomer_needs_the_forge() {
     with_carol(&refusing, carol, device);
     let answer = refusing.tell(device, add_dave()).await;
     assert!(reason(answer).contains("not a collaborator"));
-    assert!(
-        !refusing
-            .inviter
-            .with(|teams| teams.rosters.allows(dave, &repo()))
-    );
+    assert!(!refusing.inviter.with(|teams| teams.allows(dave, &repo())));
 
     let vouching = Pair::new(SystemTime::now() + DAY).await;
     with_carol(&vouching, carol, device);
     assert_eq!(vouching.tell(device, add_dave()).await, None);
-    assert!(
-        vouching
-            .inviter
-            .with(|teams| teams.rosters.allows(dave, &repo()))
-    );
+    assert!(vouching.inviter.with(|teams| teams.allows(dave, &repo())));
 }
 
 #[test]
@@ -1201,9 +1193,9 @@ async fn member_roster_past_the_first_frame_limit_is_taken() {
         .collect();
     with_carol(&pair, carol, device);
     pair.inviter.with(|teams| {
-        let mut team = teams.rosters.get(&repo()).unwrap().clone();
+        let mut team = teams.get(&repo()).unwrap().clone();
         team.members.extend(others.iter().cloned());
-        teams.rosters.refresh([(repo(), team)].into());
+        teams.refresh([(repo(), team)].into());
     });
     let laptop = mesh_id();
     let mut moved = member("carol", carol, device);
@@ -1225,10 +1217,7 @@ async fn member_roster_past_the_first_frame_limit_is_taken() {
     tx.finish().await.unwrap();
 
     assert_eq!(rx.recv::<TeamMsg>().await.unwrap(), None);
-    assert!(
-        pair.inviter
-            .with(|teams| teams.rosters.allows(laptop, &repo()))
-    );
+    assert!(pair.inviter.with(|teams| teams.allows(laptop, &repo())));
 }
 
 /// A removal still owed stops once the member is let back in.
@@ -1240,8 +1229,8 @@ fn a_readmission_ends_a_removal_still_owed() {
     );
     let mut team = TeamRecord::new(repo(), vec![bob.clone(), carol.clone()]);
     team.remove(&carol.login);
-    let mut teams = Teams::default();
-    teams.rosters.refresh([(repo(), team.clone())].into());
+    let mut teams = Rosters::default();
+    teams.refresh([(repo(), team.clone())].into());
     let remove = TeamMsg::Remove {
         repo: repo(),
         login: carol.login.clone(),
@@ -1249,11 +1238,11 @@ fn a_readmission_ends_a_removal_still_owed() {
     assert!(owes(&teams, &bob, &remove));
 
     team.removed.clear();
-    teams.rosters.refresh([(repo(), team.clone())].into());
+    teams.refresh([(repo(), team.clone())].into());
     assert!(!owes(&teams, &bob, &remove));
 
     team.members.push(carol);
-    teams.rosters.refresh([(repo(), team)].into());
+    teams.refresh([(repo(), team)].into());
     assert!(!owes(&teams, &bob, &remove));
 }
 
@@ -1267,8 +1256,8 @@ fn the_removed_member_owes_their_removal() {
     );
     let mut team = TeamRecord::new(repo(), vec![bob, carol.clone()]);
     team.remove(&carol.login);
-    let mut teams = Teams::default();
-    teams.rosters.refresh([(repo(), team.clone())].into());
+    let mut teams = Rosters::default();
+    teams.refresh([(repo(), team.clone())].into());
     let remove = TeamMsg::Remove {
         repo: repo(),
         login: carol.login.clone(),
@@ -1276,7 +1265,7 @@ fn the_removed_member_owes_their_removal() {
     assert!(owes(&teams, &carol, &remove));
 
     team.members.push(carol.clone());
-    teams.rosters.refresh([(repo(), team)].into());
+    teams.refresh([(repo(), team)].into());
     assert!(!owes(&teams, &carol, &remove));
 }
 
@@ -1333,7 +1322,7 @@ async fn a_newcomer_waits_for_the_forge_to_say_yes() {
     let roster = dave_from(carol, None);
     let dave = |pair: &Pair| {
         pair.inviter.with(|teams| {
-            let record = teams.rosters.get(&repo()).unwrap();
+            let record = teams.get(&repo()).unwrap();
             record.members.iter().any(|m| m.login == login("dave"))
         })
     };

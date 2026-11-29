@@ -133,7 +133,7 @@ async fn a_followed_teammate_with_no_cards_is_online() {
     let device = || SecretKey::generate().public();
     let (bob, carol) = (member("bob", device()), member("carol", device()));
     let team = TeamRecord::new(repo(), vec![bob.clone(), carol]);
-    link.with(|teams| teams.rosters.refresh([(repo(), team)].into()));
+    link.with(|teams| teams.refresh([(repo(), team)].into()));
     link.publish(|served| {
         served.gateways.insert(repo(), me);
         let teammates = served.teammates.entry(repo()).or_default();
@@ -300,7 +300,7 @@ async fn acting_link(project: &str) -> TeamLink {
             },
         );
     });
-    link.with(|teams| teams.rosters.refresh([(repo(), team)].into()));
+    link.with(|teams| teams.refresh([(repo(), team)].into()));
     link.publish(|served| {
         served.gateways.insert(repo(), me);
     });

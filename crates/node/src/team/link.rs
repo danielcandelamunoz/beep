@@ -15,7 +15,6 @@ use super::{
     home::{Home, Invites, TeamForge},
     proof::{PROOF_CONTEXTS, ProofError},
     roster::{Refusal, Rosters},
-    served::ServedBoards,
 };
 use beep_mesh::TeamTicket;
 use beep_proto::node::events::{TEAM_CARDS_TOPIC, TEAM_INVITES_TOPIC, Topic};
@@ -27,7 +26,7 @@ use beep_proto::{
 use futures::future::join_all;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -65,14 +64,6 @@ pub(crate) enum TeamError {
     Link(#[from] anyhow::Error),
 }
 
-/// What the link keeps of this mesh's teams: the rosters. The rest has its
-/// own owner: `Asks` (a lock of its own), `Home` (the home task), `Served`
-/// (the gateway), `Invites` and the handed queues (small locks).
-#[derive(Default)]
-pub(crate) struct Teams {
-    pub(crate) rosters: Rosters,
-}
-
 /// What the asks read of the home and the served boards: see `TeamLink::seen`.
 pub(super) struct Seen {
     pub(super) own: Option<EndpointId>,
@@ -91,13 +82,15 @@ pub(crate) struct TeamLink {
 struct Inner {
     endpoint: Endpoint,
     forge: Arc<dyn TeamForge>,
-    teams: Mutex<Teams>,
+    /// The rosters of this mesh's teams. The rest has its own owner: `Asks`, `Home`
+    /// (the home task), `Served` (the gateway), `Invites` and the handed queues.
+    rosters: Mutex<Rosters>,
     /// The asks this device's sessions sent, and those it keeps as gateway.
     asks: Mutex<Asks>,
     /// This mesh as the mesh says it, published by the home task.
     home: watch::Sender<Home>,
     /// What the gateway serves, published by the gateway loop.
-    served: ServedBoards,
+    served: watch::Sender<Served>,
     /// Contacts' invites waiting for a desktop.
     invites: Mutex<Invites>,
     /// The pickup queues the gateways handed this device, for its gateway
@@ -116,10 +109,10 @@ impl TeamLink {
         let inner = Inner {
             endpoint,
             forge,
-            teams: Mutex::new(Teams::default()),
+            rosters: Mutex::new(Rosters::default()),
             asks: Mutex::default(),
             home: watch::channel(Home::default()).0,
-            served: ServedBoards::default(),
+            served: watch::channel(Served::default()).0,
             invites: Mutex::default(),
             queues: Mutex::default(),
             waiting: Notify::new(),
@@ -147,8 +140,8 @@ impl TeamLink {
     }
 
     /// Reads or changes what the link knows. Keep `f` short: it holds the lock.
-    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Teams) -> R) -> R {
-        f(&mut crate::lock(&self.inner.teams))
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Rosters) -> R) -> R {
+        f(&mut crate::lock(&self.inner.rosters))
     }
 
     /// Reads or changes the asks. Keep `f` short: it holds the lock.
@@ -158,8 +151,8 @@ impl TeamLink {
 
     /// Reads or changes the rosters and the asks together, for what checks one
     /// against the other. Rosters are locked first, always.
-    pub(crate) fn both<R>(&self, f: impl FnOnce(&mut Teams, &mut Asks) -> R) -> R {
-        let mut teams = crate::lock(&self.inner.teams);
+    pub(crate) fn both<R>(&self, f: impl FnOnce(&mut Rosters, &mut Asks) -> R) -> R {
+        let mut teams = crate::lock(&self.inner.rosters);
 
         f(&mut teams, &mut crate::lock(&self.inner.asks))
     }
@@ -187,7 +180,7 @@ impl TeamLink {
 
     /// `f` of what the gateway serves. Not inside another watch read.
     pub(crate) fn served<R>(&self, f: impl FnOnce(&Served) -> R) -> R {
-        self.inner.served.read(f)
+        read_sent(&self.inner.served, f)
     }
 
     /// What the asks read of the home and of what the gateway serves for
@@ -216,7 +209,21 @@ impl TeamLink {
     /// Changes what the gateway serves (publishes), for its readers: the gateway loop
     /// is the only caller. Keep `f` short: it holds the value.
     pub(crate) fn publish(&self, f: impl FnOnce(&mut Served)) {
-        let acting = self.inner.served.publish(self.me(), f);
+        let me = self.me();
+        let acting_in = |served: &Served| -> BTreeSet<TeamRepo> {
+            served
+                .gateways
+                .iter()
+                .filter(|(_, gateway)| **gateway == me)
+                .map(|(repo, _)| repo.clone())
+                .collect()
+        };
+        let mut acting = BTreeSet::new();
+        self.inner.served.send_modify(|served| {
+            acting = acting_in(served);
+            f(served);
+            acting.extend(acting_in(served));
+        });
 
         // The boards and the teammates' cards are what this device serves. A
         // team it stopped acting for rings too: its readers now get nothing.
@@ -298,13 +305,13 @@ impl TeamLink {
     /// Forgets all that the link knew, once the mesh and the tasks that
     /// owned it are gone.
     pub(crate) fn reset(&self) {
-        *crate::lock(&self.inner.teams) = Teams::default();
+        *crate::lock(&self.inner.rosters) = Rosters::default();
         *crate::lock(&self.inner.asks) = Asks::default();
         *crate::lock(&self.inner.invites) = Invites::default();
         crate::events::system().changed(Topic::new(TEAM_INVITES_TOPIC));
         crate::lock(&self.inner.queues).clear();
         self.inner.home.send_replace(Home::default());
-        self.inner.served.clear();
+        self.inner.served.send_replace(Served::default());
     }
 
     /// Returns once a roster or an invite waits for a desktop.
@@ -412,7 +419,7 @@ impl TeamLink {
 
     /// Whether `peer` is on `repo`'s team, which this device serves the board of.
     pub(crate) fn serves(&self, peer: EndpointId, repo: &TeamRepo) -> bool {
-        self.with(|teams| teams.rosters.allows(peer, repo))
+        self.with(|teams| teams.allows(peer, repo))
             && self.served(|served| served.boards.serves(repo))
     }
 
@@ -428,7 +435,7 @@ impl TeamLink {
         }
 
         let own = self.home(|home| home.mesh);
-        let applied = match self.with(|teams| teams.rosters.apply(peer, own, msg)) {
+        let applied = match self.with(|teams| teams.apply(peer, own, msg)) {
             Ok(applied) => applied,
             Err(refusal) => return refused(refusal.to_string()),
         };
@@ -443,7 +450,7 @@ impl TeamLink {
                     return refused(reason);
                 }
 
-                match self.with(|teams| teams.rosters.add(repo, peer, own, newcomer)) {
+                match self.with(|teams| teams.add(repo, peer, own, newcomer)) {
                     Ok(Some(_)) => self.wake(),
                     Ok(None) => {}
                     Err(refusal) => return refused(refusal.to_string()),
@@ -537,12 +544,12 @@ impl TeamLink {
 /// or are the one it removed, and its login is removed here and held by no
 /// member. A readmission ends it, so that it never takes off the member let
 /// back in.
-fn owes(teams: &Teams, member: &Member, msg: &TeamMsg) -> bool {
+fn owes(teams: &Rosters, member: &Member, msg: &TeamMsg) -> bool {
     let TeamMsg::Remove { repo, login } = msg else {
         return false;
     };
 
-    teams.rosters.get(repo).is_some_and(|record| {
+    teams.get(repo).is_some_and(|record| {
         let removed = |gone: &Removed| gone.login == *login;
         let on = record.members.iter().any(|on| on.mesh == member.mesh);
         let them = record

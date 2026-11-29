@@ -163,7 +163,7 @@ async fn here(link: &TeamLink, args: TeamAppArgs) -> Outcome {
             let own = link.home(|home| home.mesh);
             let login = link
                 .with(|teams| {
-                    let mut members = teams.rosters.get(&repo)?.members.iter();
+                    let mut members = teams.get(&repo)?.members.iter();
                     members
                         .find(|member| Some(member.mesh) == own)
                         .map(|member| member.login.clone())
@@ -208,7 +208,7 @@ fn cards_here(link: &TeamLink, repo: &TeamRepo) -> TeamCards {
         )
     });
     let (online, needs_you) = link.both(|teams, asks| {
-        let members = teams.rosters.get(repo).map(|record| record.members.iter());
+        let members = teams.get(repo).map(|record| record.members.iter());
         let online = members
             .into_iter()
             .flatten()
@@ -238,7 +238,7 @@ pub(crate) fn cards_of(link: &TeamLink, project: &str) -> Option<TeamCards> {
             .map(|(repo, _)| repo.clone())
     })?;
     let acts = link.served(|served| served.gateways.get(&repo) == Some(&link.me()));
-    let team = link.with(|teams| teams.rosters.get(&repo).is_some());
+    let team = link.with(|teams| teams.get(&repo).is_some());
 
     (acts && team).then(|| cards_here(link, &repo))
 }
@@ -249,7 +249,7 @@ fn tell(link: &TeamLink, repo: &TeamRepo, msg: TeamMsg) -> Outcome {
     let own = link.home(|home| home.mesh);
     let others = link
         .with(|teams| {
-            let members = teams.rosters.get(repo)?.members.iter();
+            let members = teams.get(repo)?.members.iter();
             let others = members.filter(|member| Some(member.mesh) != own);
             Some(others.cloned().collect())
         })

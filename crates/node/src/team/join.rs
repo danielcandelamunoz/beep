@@ -281,7 +281,7 @@ impl TeamLink {
         proof: &mut Option<(Checkout, Nonce)>,
     ) -> Result<TeamRecord, String> {
         let repo = &join.repo;
-        let team = self.with(|teams| teams.rosters.get(repo).cloned());
+        let team = self.with(|teams| teams.get(repo).cloned());
         let (checkout, own) = self.home(|home| (home.checkout(repo), home.mesh));
         let entry = Member {
             login: join.login.clone(),
@@ -303,7 +303,7 @@ impl TeamLink {
             return Err("This invite expired: ask for a new one".to_owned());
         }
 
-        self.with(|teams| teams.rosters.may_join(repo, peer, own, &entry))
+        self.with(|teams| teams.may_join(repo, peer, own, &entry))
             .map_err(|refusal| refusal.to_string())?;
         let checkout = checkout
             .ok_or_else(|| format!("This device has no checkout of {repo} to check with"))?;
@@ -355,7 +355,7 @@ impl TeamLink {
             ..entry
         };
         let admitted = self
-            .with(|teams| teams.rosters.admit(repo, peer, own, entry))
+            .with(|teams| teams.admit(repo, peer, own, entry))
             .map_err(|refusal| refusal.to_string());
 
         if admitted.is_ok() {

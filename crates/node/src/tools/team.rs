@@ -84,7 +84,7 @@ pub(super) fn team_of(node: &Node, session: &SessionId) -> Option<(TeamLink, Tea
     let link = node.team.clone();
     let folder = node.agents.sessions.folder_of(session)?;
     let repo = link.home(|home| home.team_of(&folder))?;
-    link.with(|teams| teams.rosters.get(&repo).is_some())
+    link.with(|teams| teams.get(&repo).is_some())
         .then_some((link, repo))
 }
 
@@ -254,10 +254,7 @@ fn outgoing(
     let card = full_id(session.link_name().as_ref(), &machine_name(Some(mesh)));
     let own = link.home(|home| home.mesh);
     let (login, to) = link.with(|teams| {
-        let record = teams
-            .rosters
-            .get(&repo)
-            .ok_or("This project has no team.")?;
+        let record = teams.get(&repo).ok_or("This project has no team.")?;
         let mut members = record.members.iter();
         let login = members
             .find(|member| Some(member.mesh) == own)
@@ -384,7 +381,7 @@ async fn team(link: &TeamLink, repo: &TeamRepo) -> Reply {
         })
         .and_then(|cards| {
             let members = link.with(|teams| {
-                let record = teams.rosters.get(repo)?;
+                let record = teams.get(repo)?;
                 Some(
                     record
                         .members
@@ -491,7 +488,7 @@ async fn handed_here(
     let folder = PathBuf::from(session.info().cwd);
     let repo = link.home(|home| home.team_of(&folder));
     let team = repo.and_then(|repo| {
-        let asks = link.with(|teams| teams.rosters.get(&repo).map(|record| record.asks))?;
+        let asks = link.with(|teams| teams.get(&repo).map(|record| record.asks))?;
         Some((repo, asks))
     });
     let (repo, asks) = team.ok_or_else(|| format!("{card} works on no team's project"))?;

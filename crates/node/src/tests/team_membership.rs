@@ -46,9 +46,9 @@ fn projects(devices: Vec<EndpointAddr>) -> BTreeMap<TeamRepo, Project> {
 fn bob_knows_the_team(pair: &Pair) {
     let record = pair
         .gateway
-        .with(|teams| teams.rosters.written(&repo()).unwrap().clone());
+        .with(|teams| teams.written(&repo()).unwrap().clone());
     pair.bob_link
-        .with(|teams| teams.rosters.refresh([(repo(), record)].into()));
+        .with(|teams| teams.refresh([(repo(), record)].into()));
     pair.bob_link
         .edit_home(|home| home.mesh = Some(pair.bob.mesh));
 }
@@ -118,10 +118,7 @@ async fn a_device_added_after_the_join_is_announced_and_taken() {
     timeout(Duration::from_secs(5), pair.gateway.waiting())
         .await
         .expect("the change waits for a desktop");
-    assert!(
-        pair.gateway
-            .with(|teams| teams.rosters.allows(added, &repo()))
-    );
+    assert!(pair.gateway.with(|teams| teams.allows(added, &repo())));
 
     // A teammate takes it from the gateway, a device already on the entry.
     let entry = membership.announced[&repo()].entry.clone();
@@ -130,10 +127,7 @@ async fn a_device_added_after_the_join_is_announced_and_taken() {
         members: vec![entry],
     };
     assert_eq!(pair.bob_link.answer(gateway, &roster).await.sent(), None);
-    assert!(
-        pair.bob_link
-            .with(|teams| teams.rosters.allows(added, &repo()))
-    );
+    assert!(pair.bob_link.with(|teams| teams.allows(added, &repo())));
 }
 
 #[tokio::test]
@@ -159,23 +153,17 @@ async fn a_teammate_offline_at_the_announcement_gets_it_later() {
     // keeps the one pending here.
     let _bob = online(&pair);
     pair.gateway.with(|teams| {
-        let mut record = teams.rosters.written(&repo()).unwrap().clone();
+        let mut record = teams.written(&repo()).unwrap().clone();
         record.asks = false;
-        teams.rosters.refresh([(repo(), record)].into());
+        teams.refresh([(repo(), record)].into());
     });
     later(&mut membership);
 
     membership.announce(&pair.gateway, &BTreeSet::new(), |_| true, teams, &projects);
 
-    assert!(
-        pair.gateway
-            .with(|teams| teams.rosters.allows(added, &repo()))
-    );
+    assert!(pair.gateway.with(|teams| teams.allows(added, &repo())));
     assert!(sent(&mut membership).await.is_empty());
-    assert!(
-        pair.bob_link
-            .with(|teams| teams.rosters.allows(added, &repo()))
-    );
+    assert!(pair.bob_link.with(|teams| teams.allows(added, &repo())));
 }
 
 #[tokio::test]
@@ -208,10 +196,10 @@ async fn a_teammate_offline_at_the_announcement_gets_it_after_the_gateway_moves(
     let entry = old.announced[&repo()].entry.clone();
     let mut written = pair
         .gateway
-        .with(|teams| teams.rosters.written(&repo()).unwrap().clone());
+        .with(|teams| teams.written(&repo()).unwrap().clone());
     written.members[0] = entry.clone();
     for link in [&pair.gateway, &added_link] {
-        link.with(|teams| teams.rosters.refresh([(repo(), written.clone())].into()));
+        link.with(|teams| teams.refresh([(repo(), written.clone())].into()));
         link.edit_home(|home| home.mesh = Some(pair.alice.mesh));
     }
     old.announce(&pair.gateway, &BTreeSet::new(), |_| true, &[], &projects);
@@ -235,10 +223,7 @@ async fn a_teammate_offline_at_the_announcement_gets_it_after_the_gateway_moves(
     later(&mut old);
     old.announce(&pair.gateway, &BTreeSet::new(), |_| true, &[], &projects);
     assert!(sent(&mut old).await.is_empty());
-    assert!(
-        pair.bob_link
-            .with(|teams| teams.rosters.allows(added, &repo()))
-    );
+    assert!(pair.bob_link.with(|teams| teams.allows(added, &repo())));
 
     // From then on he takes the new gateway's sends too.
     later(&mut new);
@@ -257,9 +242,9 @@ async fn a_member_who_lost_access_is_removed() {
     let pair = Pair::new().await;
     let carol = member("carol", SecretKey::generate().public());
     pair.gateway.with(|teams| {
-        let mut team = teams.rosters.get(&repo()).unwrap().clone();
+        let mut team = teams.get(&repo()).unwrap().clone();
         team.members.push(carol.clone());
-        teams.rosters.refresh([(repo(), team)].into());
+        teams.refresh([(repo(), team)].into());
     });
     let team = Team {
         repo: repo(),
@@ -274,8 +259,8 @@ async fn a_member_who_lost_access_is_removed() {
         .await
         .expect("the change waits for a desktop");
     let (record, pending) = pair.gateway.with(|teams| {
-        let record = teams.rosters.get(&repo()).unwrap().clone();
-        (record, teams.rosters.pending())
+        let record = teams.get(&repo()).unwrap().clone();
+        (record, teams.pending())
     });
     let logins: Vec<&ForgeLogin> = record.members.iter().map(|member| &member.login).collect();
     assert_eq!(logins, [&pair.alice.login, &pair.bob.login]);
@@ -290,7 +275,7 @@ async fn a_member_who_may_only_read_leaves() {
     let carol = member("carol", pair.gateway.endpoint().id());
     pair.gateway.with(|teams| {
         let record = TeamRecord::new(repo(), vec![pair.bob.clone(), carol.clone()]);
-        teams.rosters.refresh([(repo(), record)].into());
+        teams.refresh([(repo(), record)].into());
     });
     pair.gateway.edit_home(|home| home.mesh = Some(carol.mesh));
     let team = Team {
@@ -305,7 +290,7 @@ async fn a_member_who_may_only_read_leaves() {
     timeout(Duration::from_secs(5), pair.gateway.waiting())
         .await
         .expect("the change waits for a desktop");
-    let pending = pair.gateway.with(|teams| teams.rosters.pending());
+    let pending = pair.gateway.with(|teams| teams.pending());
     assert!(
         pending[0]
             .members
@@ -328,7 +313,7 @@ async fn a_teammate_offline_at_a_rejoin_takes_the_member_later() {
     );
     bobs.remove(&dana.login);
     pair.bob_link
-        .with(|teams| teams.rosters.refresh([(repo(), bobs)].into()));
+        .with(|teams| teams.refresh([(repo(), bobs)].into()));
     pair.bob_link
         .edit_home(|home| home.mesh = Some(pair.bob.mesh));
     let again = Member {
@@ -337,9 +322,9 @@ async fn a_teammate_offline_at_a_rejoin_takes_the_member_later() {
         ..dana
     };
     pair.gateway.with(|teams| {
-        let mut team = teams.rosters.get(&repo()).unwrap().clone();
+        let mut team = teams.get(&repo()).unwrap().clone();
         team.members.push(again.clone());
-        teams.rosters.refresh([(repo(), team)].into());
+        teams.refresh([(repo(), team)].into());
     });
     let team = Team {
         repo: repo(),
@@ -359,9 +344,9 @@ async fn a_teammate_offline_at_a_rejoin_takes_the_member_later() {
     assert!(!sent(&mut membership).await.contains(&pair.bob.mesh));
 
     let (allowed, removed) = pair.bob_link.with(|teams| {
-        let record = teams.rosters.get(&repo()).unwrap();
+        let record = teams.get(&repo()).unwrap();
         (
-            teams.rosters.allows(again.devices[0].id, &repo()),
+            teams.allows(again.devices[0].id, &repo()),
             record.removed.clone(),
         )
     });
@@ -376,9 +361,9 @@ async fn a_teammate_offline_at_a_removal_gets_it_later() {
     let pair = Pair::new().await;
     let carol = member("carol", SecretKey::generate().public());
     pair.gateway.with(|teams| {
-        let mut team = teams.rosters.get(&repo()).unwrap().clone();
+        let mut team = teams.get(&repo()).unwrap().clone();
         team.members.push(carol.clone());
-        teams.rosters.refresh([(repo(), team)].into());
+        teams.refresh([(repo(), team)].into());
     });
     bob_knows_the_team(&pair);
     let team = Team {
@@ -397,7 +382,7 @@ async fn a_teammate_offline_at_a_removal_gets_it_later() {
     timeout(Duration::from_secs(30), async {
         while pair
             .bob_link
-            .with(|teams| teams.rosters.allows(carol_device, &repo()))
+            .with(|teams| teams.allows(carol_device, &repo()))
         {
             pair.bob_link.waiting().await;
         }
@@ -416,7 +401,7 @@ async fn a_gateway_not_on_the_entry_takes_the_entry_naming_it() {
     let mine = member("alice", old);
     let record = TeamRecord::new(repo(), vec![mine.clone(), pair.bob.clone()]);
     pair.gateway
-        .with(|teams| teams.rosters.refresh([(repo(), record)].into()));
+        .with(|teams| teams.refresh([(repo(), record)].into()));
     pair.gateway.edit_home(|home| home.mesh = Some(mine.mesh));
     let team = Team {
         repo: repo(),
@@ -438,8 +423,5 @@ async fn a_gateway_not_on_the_entry_takes_the_entry_naming_it() {
     timeout(Duration::from_secs(5), pair.gateway.waiting())
         .await
         .expect("the change waits for a desktop");
-    assert!(
-        pair.gateway
-            .with(|teams| teams.rosters.allows(gateway, &repo()))
-    );
+    assert!(pair.gateway.with(|teams| teams.allows(gateway, &repo())));
 }

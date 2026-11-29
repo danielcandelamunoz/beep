@@ -9,7 +9,8 @@ use super::{
         ASK_CARD, Answer, Asks, Delivery, MAX_CARD, MAX_CARDS, MAX_TEXT, MAX_WAITING, NOT_WAITING,
         Taken, ToDeliver, Undo, is_ask_id, not_served, too_long,
     },
-    link::{Seen, TeamLink, Teams},
+    link::{Seen, TeamLink},
+    roster::Rosters,
 };
 use crate::tags;
 use beep_proto::team::{Card, Lane, Target, TeamMsg, TeamRepo};
@@ -67,7 +68,7 @@ impl TeamLink {
         let sent = self.both(|teams, asks| {
             asks.expire(SystemTime::now());
             let sent = asks.sent.get(id).ok_or(NOT_WAITING)?;
-            let from = teams.rosters.get(&sent.repo).and_then(|record| {
+            let from = teams.get(&sent.repo).and_then(|record| {
                 let mut members = record.members.iter();
                 members.find(|member| member.devices.iter().any(|device| device.id == peer))
             });
@@ -117,7 +118,7 @@ impl TeamLink {
 /// Checks `ask` from `peer` and keeps it: its repository and the card of the
 /// session to hand it to, `None` once it is a Needs you card, or the refusal.
 fn take(
-    teams: &Teams,
+    teams: &Rosters,
     asks: &mut Asks,
     seen: &Seen,
     peer: EndpointId,
@@ -137,7 +138,6 @@ fn take(
     };
     let own = seen.own;
     let record = teams
-        .rosters
         .get(repo)
         .filter(|_| seen.serves)
         .ok_or_else(|| not_served(repo))?;

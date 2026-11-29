@@ -677,7 +677,7 @@ impl Cards {
         let mut on = BTreeSet::new();
 
         for team in teams {
-            let record = link.with(|link| link.rosters.written(&team.repo).cloned());
+            let record = link.with(|link| link.written(&team.repo).cloned());
 
             match record.filter(|record| record.pickup) {
                 Some(record) => {

@@ -1,10 +1,11 @@
 //! The asks a device sends over the team link.
 
-use super::{Seen, TeamError, TeamLink, Teams, finish};
+use super::{Seen, TeamError, TeamLink, finish};
 use crate::team::asks::{
     ASK_CARD, Asks, MAX_TEXT, MAX_WAITING, NOT_WAITING, Outgoing, Sent, Taken, new_id, not_served,
     too_long,
 };
+use crate::team::roster::Rosters;
 use beep_proto::team::{Member, Target, TeamMsg, TeamRepo};
 use iroh::EndpointAddr;
 use std::time::{Duration, SystemTime};
@@ -125,7 +126,7 @@ impl TeamLink {
 /// `ask` made a message to a teammate: the member it goes to, the message,
 /// its id, and the ask it answers, taken off what waits.
 fn outgoing(
-    teams: &Teams,
+    teams: &Rosters,
     asks: &mut Asks,
     seen: &Seen,
     ask: Outgoing,
@@ -145,7 +146,7 @@ fn outgoing(
 
     asks.expire(now);
     let own = seen.own;
-    let record = teams.rosters.get(&repo).ok_or("This project has no team")?;
+    let record = teams.get(&repo).ok_or("This project has no team")?;
     let mut others = record
         .members
         .iter()

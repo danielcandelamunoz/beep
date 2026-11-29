@@ -5,8 +5,8 @@
 
 use super::{
     home::{Home, Project},
-    link::{TeamLink, Teams},
-    roster::MAX_DEVICES,
+    link::TeamLink,
+    roster::{MAX_DEVICES, Rosters},
 };
 use beep_proto::team::{ForgeLogin, Member, TeamMsg, TeamRepo};
 use futures::FutureExt;
@@ -39,21 +39,19 @@ pub(super) struct Team {
 }
 
 /// The teams of this mesh's projects whose record the mesh holds.
-pub(super) fn teams(home: &Home, teams: &Teams) -> Vec<Team> {
+pub(super) fn teams(home: &Home, teams: &Rosters) -> Vec<Team> {
     let own = home.mesh;
 
     home.projects
         .iter()
         .filter_map(|(repo, project)| {
             let mine = teams
-                .rosters
                 .written(repo)?
                 .members
                 .iter()
                 .find(|member| Some(member.mesh) == own)?
                 .clone();
             let others = teams
-                .rosters
                 .get(repo)?
                 .members
                 .iter()
@@ -284,7 +282,7 @@ fn take(link: &TeamLink, team: &Team, entry: &Member) {
         return;
     };
 
-    match link.with(|link| link.rosters.apply(from.id, own, &roster)) {
+    match link.with(|link| link.apply(from.id, own, &roster)) {
         Ok(applied) if applied.changed.is_some() => link.wake(),
         Ok(_) => {}
         Err(refusal) => log::info!(
@@ -355,7 +353,7 @@ fn remove(link: &TeamLink, team: &Team, login: &ForgeLogin) {
     }
 
     if link
-        .with(|link| link.rosters.remove_member(&repo, &login))
+        .with(|link| link.remove_member(&repo, &login))
         .is_some()
     {
         link.wake();

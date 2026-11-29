@@ -59,7 +59,7 @@ async fn serve(node: &Node, connection: &Connection) -> Result<(), TeamError> {
     let (mut tx, mut rx) = link(send, recv);
 
     // A stranger's first message is small; a member's may be a whole roster.
-    if !team.with(|teams| teams.rosters.knows(peer)) {
+    if !team.with(|teams| teams.knows(peer)) {
         rx.set_max_frame(FIRST_FRAME);
     }
 
@@ -93,7 +93,7 @@ async fn serve(node: &Node, connection: &Connection) -> Result<(), TeamError> {
             finish(tx).await?;
             Ok(())
         }
-        Some(first) if team.with(|teams| teams.rosters.knows(peer)) => {
+        Some(first) if team.with(|teams| teams.knows(peer)) => {
             serve_member(node, peer, first, tx, rx).await
         }
         Some(_) => {
@@ -172,7 +172,7 @@ async fn serve_board(
         select! {
             change = changes.recv() => {
                 let msg = match change {
-                    _ if !team.with(|teams| teams.rosters.allows(peer, &repo)) => break,
+                    _ if !team.with(|teams| teams.allows(peer, &repo)) => break,
                     Ok((card, gone)) => TeamMsg::BoardChange { repo: repo.clone(), card, gone },
                     Err(RecvError::Lagged(_)) => match team.served(|served| served.boards.cards(&repo)) {
                         Some(cards) => TeamMsg::Board { repo: repo.clone(), cards },

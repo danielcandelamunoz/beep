@@ -112,7 +112,7 @@ fn refresh(mesh: &Mesh, link: &TeamLink) {
         .collect();
     let home = read(mesh);
 
-    link.with(|teams| teams.rosters.refresh(records));
+    link.with(|teams| teams.refresh(records));
     link.set_home(home);
 }
 
@@ -130,7 +130,7 @@ async fn hand(mesh: Mesh, link: TeamLink, mut handed: Vec<TeamRecord>) -> Handed
     }
 
     let invites = link.invites_waiting();
-    let records = link.with(|teams| teams.rosters.pending());
+    let records = link.with(|teams| teams.pending());
     handed.retain(|record| records.contains(record));
     let unhanded: Vec<_> = records
         .into_iter()
