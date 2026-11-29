@@ -39,18 +39,6 @@ use tokio_util::task::AbortOnDropHandle;
 /// The topic that says `Provision::updatable` changed.
 pub(crate) const UPDATES_TOPIC: &str = "tool-updates";
 
-/// One lock for each tool, taken while it is installed.
-#[derive(Default)]
-struct Installs(Mutex<HashMap<String, Arc<AsyncMutex<()>>>>);
-
-impl Installs {
-    async fn lock(&self, tool: impl Display) -> OwnedMutexGuard<()> {
-        let one = lock(&self.0).entry(tool.to_string()).or_default().clone();
-
-        one.lock_owned().await
-    }
-}
-
 /// What the node readies on the machine, made once per node process.
 pub struct Provision {
     /// The node's own folder: `bin` for the tools it installs, `shims` and
@@ -65,7 +53,7 @@ pub struct Provision {
     teacli: AsyncMutex<()>,
     /// Held while a tool is installed, so two installs of one tool never share
     /// its download folder. Installs of different tools run together.
-    installing: Installs,
+    installing: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
     updates: watch::Sender<Option<Vec<Available>>>,
     recheck: Notify,
 }
@@ -79,12 +67,22 @@ impl Provision {
             forgejo: Mutex::default(),
             changed: Notify::new(),
             teacli: AsyncMutex::new(()),
-            installing: Installs::default(),
+            installing: Mutex::default(),
             updates: watch::channel(None).0,
             recheck: Notify::new(),
         };
         spawn_env::set_path(provision.tool_dirs());
         Arc::new(provision)
+    }
+
+    /// The lock of `tool`, taken while it is installed.
+    async fn installing(&self, tool: impl Display) -> OwnedMutexGuard<()> {
+        let one = lock(&self.installing)
+            .entry(tool.to_string())
+            .or_default()
+            .clone();
+
+        one.lock_owned().await
     }
 
     /// The node's own folder.
@@ -257,7 +255,7 @@ impl Provision {
     async fn install_tools(&self) -> bool {
         let missing = |name| which::which_in(name, Some(self.tool_path()), "/").is_err();
         let pinned = tools::PINNED.iter().map(|tool| async move {
-            let _one = self.installing.lock(tool.name).await;
+            let _one = self.installing(tool.name).await;
 
             if !missing(tool.name) {
                 return false;
@@ -267,7 +265,7 @@ impl Provision {
             installed_ok(tool.name, tool.install(&self.bin()).await)
         });
         let flsh = async {
-            let _one = self.installing.lock(Tool::Flsh).await;
+            let _one = self.installing(Tool::Flsh).await;
 
             if !missing("flsh") || tools::flsh_target(env::consts::OS, env::consts::ARCH).is_none()
             {
@@ -320,7 +318,7 @@ impl Provision {
 
     async fn set_up(&self, need: Need) -> Result<SetupReply> {
         let reply = {
-            let _one = self.installing.lock(need).await;
+            let _one = self.installing(need).await;
             log::info!("installing {need}");
 
             match need {
@@ -340,7 +338,7 @@ impl Provision {
 
     async fn update(&self, tool: Tool, version: &str) -> Result<()> {
         {
-            let _one = self.installing.lock(tool).await;
+            let _one = self.installing(tool).await;
             log::info!("installing {tool} {version}");
             let path = tools::install_release(tool, version, &self.bin_of(tool)).await?;
             log::info!("installed {tool} {version} at {}", path.display());

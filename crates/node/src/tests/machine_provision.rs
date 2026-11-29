@@ -64,13 +64,14 @@ async fn forgetting_removes_the_tokens_from_disk() {
 async fn installs_of_different_tools_overlap_and_of_one_tool_take_turns() {
     use futures::FutureExt;
 
-    let installs = Installs::default();
-    let gh = installs.lock(Tool::Gh).await;
+    let dir = tempfile::tempdir().unwrap();
+    let installs = Provision::new(dir.path());
+    let gh = installs.installing(Tool::Gh).await;
 
-    assert!(installs.lock(Tool::Teacli).now_or_never().is_some());
-    assert!(installs.lock(Need::Node).now_or_never().is_some());
+    assert!(installs.installing(Tool::Teacli).now_or_never().is_some());
+    assert!(installs.installing(Need::Node).now_or_never().is_some());
 
-    let mut second = Box::pin(installs.lock(Tool::Gh));
+    let mut second = Box::pin(installs.installing(Tool::Gh));
     assert!(second.as_mut().now_or_never().is_none());
     drop(gh);
     assert!(second.now_or_never().is_some());
