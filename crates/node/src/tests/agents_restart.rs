@@ -810,34 +810,6 @@ fn an_ended_assistant_kept_from_before_is_still_the_assistant() {
 }
 
 #[test]
-fn a_note_from_before_saved_sessions_reads() {
-    let dir = tempfile::tempdir().expect("a temporary folder");
-    // `s1` was open; `s2` ended, so nothing but its model is known.
-    let old = r#"{"sessions":[{"agent":"claude","session":"s1","cwd":"/srv/project","held":[]}],
-        "terminals":[],"models":[{"session":"s1","model":"deep"},{"session":"s2","model":"fast"}],
-        "worktrees":[{"session":"s1","worktrees":["/srv/project/.worktrees/fix"]},
-                     {"session":"s2","worktrees":["/srv/other/.worktrees/x"]}]}"#;
-    std::fs::write(dir.path().join("reopen.json"), old).expect("an old note");
-
-    let note = Reopen::read(dir.path());
-    assert_eq!(note.sessions.len(), 1);
-    assert!(!note.sessions[0].assistant);
-    // The open session's model and worktrees are kept with what it is.
-    assert_eq!(note.saved.len(), 1);
-    let saved = &note.saved[0].info;
-    assert_eq!(
-        (saved.id.as_ref(), saved.agent.as_str(), saved.cwd.as_str()),
-        ("s1", "claude", "/srv/project")
-    );
-    assert_eq!(saved.model, Some(ModelId::new("deep")));
-    assert_eq!(
-        saved.worktrees,
-        vec!["/srv/project/.worktrees/fix".to_owned()]
-    );
-    assert!(!saved.assistant);
-}
-
-#[test]
 fn a_new_note_reads_as_an_old_node_keeps_it() {
     /// `Reopen` as beep-node 0.7.12 reads it.
     #[derive(serde::Deserialize)]

@@ -63,28 +63,9 @@ struct OldWorktrees {
 impl Reopen {
     /// What the node in `dir` had open. The note stays until the next
     /// write, so a start that dies before it took over still finds it.
-    /// Nothing when there is none or it cannot be read. The models and
-    /// worktrees of a note from before `saved` go into the saved session
-    /// they belong to, or one made from the open session; others are left
-    /// out, as nothing else is known of them.
+    /// Nothing when there is none or it cannot be read.
     pub(crate) fn read(dir: &Path) -> Self {
-        let mut reopen: Self = note::read(&dir.join(FILE));
-
-        for old in std::mem::take(&mut reopen.models) {
-            if let Some(saved) = reopen.saved_for(&old.session) {
-                saved.info.model.get_or_insert(old.model);
-            }
-        }
-
-        for old in std::mem::take(&mut reopen.worktrees) {
-            if let Some(saved) = reopen.saved_for(&old.session)
-                && saved.info.worktrees.is_empty()
-            {
-                saved.info.worktrees = old.worktrees;
-            }
-        }
-
-        reopen
+        note::read(&dir.join(FILE))
     }
 
     /// What the node has open now, what its sessions were, and the same as
@@ -128,21 +109,6 @@ impl Reopen {
             terminal::running(),
             agents.reopen.saved_sessions(),
         )
-    }
-
-    /// The saved entry of session `id`: the one there is, else one made
-    /// from its open session; `None` when there is neither.
-    fn saved_for(&mut self, id: &SessionId) -> Option<&mut SavedSession> {
-        let at = match self.saved.iter().position(|saved| saved.info.id == *id) {
-            Some(at) => at,
-            None => {
-                let open = self.sessions.iter().find(|open| open.session == *id)?;
-                self.saved.push(Into::<SavedSession>::into(open));
-                self.saved.len() - 1
-            }
-        };
-
-        self.saved.get_mut(at)
     }
 
     /// Writes this down in `dir` for the next start, whole or not at all.

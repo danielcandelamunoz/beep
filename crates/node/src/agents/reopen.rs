@@ -113,34 +113,3 @@ pub(crate) struct OpenSession {
     #[serde(default)]
     pub(super) issue: Option<u64>,
 }
-
-impl From<&OpenSession> for SavedSession {
-    /// What a note from before saved sessions knows of open session `open`.
-    fn from(open: &OpenSession) -> Self {
-        let cwd = open.cwd.to_string_lossy().into_owned();
-
-        Self {
-            info: SessionInfo {
-                id: open.session.clone(),
-                agent: open.agent.clone(),
-                cwd,
-                title: open.title.clone(),
-                mode: open.mode.clone(),
-                parent: open.parent.clone(),
-                model: open.model.clone(),
-                device: open.device.clone(),
-                worktrees: open.worktrees.clone(),
-                account: open.account.clone(),
-                assistant: open.assistant,
-                persona: open.persona.clone(),
-                continues: open.continues.clone(),
-                issue: open.issue,
-                ..SessionInfo::default()
-            },
-            effort: open.effort,
-            fast: open.fast,
-            account: open.account.clone(),
-            named: open.named,
-        }
-    }
-}
