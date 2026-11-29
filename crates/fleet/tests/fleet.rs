@@ -2387,7 +2387,11 @@ async fn a_background_read_that_fails_does_not_tell_the_page() {
         .await
         .expect("the last read");
     session.settled().await;
-    assert_eq!(heard(&mut changes), 1);
+    assert_eq!(
+        heard(&mut changes),
+        0,
+        "lists read again unchanged are not news"
+    );
 }
 
 #[tokio::test]
@@ -4219,5 +4223,6 @@ async fn the_change_feed_goes_to_one_follower_and_keeps_the_order_reads_finish()
             other => format!("{other:?}"),
         })
         .collect();
-    assert_eq!(reads, ["lists acme/widget", "runs acme/widget", "Usage"]);
+    // The lists read again unchanged are not news.
+    assert_eq!(reads, ["runs acme/widget", "Usage"]);
 }
