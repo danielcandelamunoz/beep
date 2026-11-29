@@ -1,4 +1,7 @@
+use serde_json::{Value, json};
+
 use super::*;
+use crate::topic::{Publication, Topic};
 
 fn plugin() -> PluginId {
     "notes-one".parse().unwrap()
@@ -19,6 +22,23 @@ fn text(id: u64, value: &str) -> UiEvent {
             value: value.to_owned(),
         },
     )
+}
+
+fn topic(name: &str, key: Option<&str>, machine: Option<&str>) -> Topic {
+    Topic {
+        name: name.to_owned(),
+        key: key.map(str::to_owned),
+        machine: machine.map(str::to_owned),
+    }
+}
+
+fn delivery(topic: Topic, machine: Option<&str>, data: Value) -> Delivery {
+    Delivery::new(&Publication {
+        topic,
+        machine: machine.map(str::to_owned),
+        data,
+    })
+    .unwrap()
 }
 
 #[test]
@@ -107,4 +127,42 @@ fn the_latest_instances_wait_for_the_thread() {
 
     assert!(mailbox.take().instances.is_some());
     assert!(mailbox.take().instances.is_none());
+}
+
+#[test]
+fn the_mailbox_keeps_only_the_newest_of_each_stream() {
+    let mailbox = Mailbox::default();
+    let agent = topic("agent", Some("s1"), None);
+
+    mailbox.deliver(delivery(agent.clone(), Some("m1"), json!(1)));
+    mailbox.deliver(delivery(
+        topic("ui.composer", None, None),
+        None,
+        json!("ui"),
+    ));
+    mailbox.deliver(delivery(agent.clone(), Some("m2"), json!(2)));
+    mailbox.deliver(delivery(agent.clone(), Some("m1"), json!(3)));
+
+    let taken: Vec<Value> = mailbox
+        .take_deliveries()
+        .iter()
+        .map(|d| serde_json::from_str::<Value>(d.json()).unwrap()["data"].clone())
+        .collect();
+    assert_eq!(taken, [json!(3), json!("ui"), json!(2)]);
+    assert!(mailbox.take_deliveries().is_empty());
+}
+
+#[test]
+fn the_update_queue_is_bounded() {
+    let mailbox = Mailbox::default();
+
+    for n in 0..MAX_DELIVERIES + 10 {
+        mailbox.deliver(delivery(
+            topic("agents", None, None),
+            Some(&format!("m{n}")),
+            json!(n),
+        ));
+    }
+
+    assert_eq!(mailbox.take_deliveries().len(), MAX_DELIVERIES);
 }

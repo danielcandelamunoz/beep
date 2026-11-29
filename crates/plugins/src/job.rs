@@ -15,7 +15,7 @@ use crate::instance::InstanceBatch;
 use crate::meter::Meter;
 use crate::sandbox::{Sandbox, SandboxError};
 use crate::tool::ToolCall;
-use crate::topic::{Delivery, Inbox, Topic};
+use crate::topic::{Delivery, Topic};
 use crate::ui::Placement;
 
 pub(crate) enum Event {
@@ -73,7 +73,6 @@ pub(crate) struct PluginJob {
     pub(crate) id: PluginId,
     pub(crate) generation: u64,
     pub(crate) events: Sender<Event>,
-    pub(crate) inbox: Arc<Inbox>,
     pub(crate) mailbox: Arc<Mailbox>,
     pub(crate) meter: Arc<Meter>,
     /// Set by the supervisor while no window is visible.
@@ -148,7 +147,7 @@ impl PluginJob {
 
         self.take_mail(sandbox, now)?;
         sandbox.fire_due(now)?;
-        for delivery in self.inbox.take() {
+        for delivery in self.mailbox.take_deliveries() {
             sandbox.deliver(&delivery)?;
         }
 

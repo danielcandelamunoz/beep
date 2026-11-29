@@ -9,6 +9,7 @@ use crate::ident::PluginId;
 use crate::instance::Instance;
 use crate::lock::locked;
 use crate::tool::{MAX_PENDING as MAX_CALLS, ToolCall};
+use crate::topic::{Delivery, MAX_DELIVERIES};
 use crate::ui::CallbackId;
 
 /// The most events per second the host runs for one plugin.
@@ -90,13 +91,15 @@ impl Limiter {
     }
 }
 
-/// Work for one plugin's thread besides topic updates: the page's instances,
-/// events on its controls and tool calls.
+/// Work waiting for one plugin's thread: the page's instances, events on its
+/// controls, tool calls and topic updates. Only the newest update of each
+/// stream waits.
 #[derive(Default)]
 pub(crate) struct Mailbox {
     instances: Mutex<Option<Arc<Vec<Instance>>>>,
     events: Mutex<Vec<UiEvent>>,
     calls: Mutex<Vec<ToolCall>>,
+    deliveries: Mutex<Vec<Delivery>>,
 }
 
 /// What a plugin's thread takes from its mailbox.
@@ -141,6 +144,27 @@ impl Mailbox {
         calls.push(call);
 
         Ok(())
+    }
+
+    /// Queues a topic update, replacing the waiting one of the same stream. When
+    /// the queue is full the oldest update is dropped.
+    pub(crate) fn deliver(&self, delivery: Delivery) {
+        let mut pending = locked(&self.deliveries);
+
+        if let Some(slot) = pending.iter_mut().find(|held| held.same_stream(&delivery)) {
+            *slot = delivery;
+        } else {
+            if pending.len() >= MAX_DELIVERIES {
+                pending.remove(0);
+            }
+            pending.push(delivery);
+        }
+    }
+
+    /// The topic updates that waited. Apart from `take`, so a hidden plugin's
+    /// updates stay until it shows.
+    pub(crate) fn take_deliveries(&self) -> Vec<Delivery> {
+        std::mem::take(&mut *locked(&self.deliveries))
     }
 
     pub(crate) fn take(&self) -> Mail {

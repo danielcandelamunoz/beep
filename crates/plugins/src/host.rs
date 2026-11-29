@@ -27,7 +27,7 @@ use crate::store::DATA_DIR;
 use crate::style::Style;
 use crate::swap::ManageError;
 use crate::tool::{MAX_JSON_BYTES, TIMEOUT, ToolCall, ToolError, ToolName};
-use crate::topic::{Delivery, Inbox, Publication, Topic, TopicError};
+use crate::topic::{Delivery, Publication, Topic, TopicError};
 use crate::ui::Placement;
 
 /// How long a plugin's files must stay quiet before it reloads.
@@ -441,7 +441,6 @@ impl Drop for Host {
 struct Running {
     /// Wakes the plugin's thread; dropping it stops the thread.
     wake: SyncSender<()>,
-    inbox: Arc<Inbox>,
     mailbox: Arc<Mailbox>,
     limiter: Limiter,
     thread: JoinHandle<()>,
@@ -451,7 +450,7 @@ struct Running {
 
 impl Running {
     fn send(&self, delivery: Delivery) {
-        self.inbox.push(delivery);
+        self.mailbox.deliver(delivery);
         self.wake();
     }
 
@@ -1016,7 +1015,6 @@ impl Supervisor {
         self.generation += 1;
         let generation = self.generation;
         let (wake, woken) = mpsc::sync_channel(1);
-        let inbox = Arc::new(Inbox::default());
         let mailbox = Arc::new(Mailbox::default());
         mailbox.set_instances(self.instances.list());
         let meter = Arc::new(Meter::new(BUDGET));
@@ -1026,7 +1024,6 @@ impl Supervisor {
             id: id.clone(),
             generation,
             events: self.events.clone(),
-            inbox: Arc::clone(&inbox),
             mailbox: Arc::clone(&mailbox),
             meter: Arc::clone(&meter),
             hidden: Arc::clone(&hidden),
@@ -1043,7 +1040,6 @@ impl Supervisor {
                     id.clone(),
                     Running {
                         wake,
-                        inbox,
                         mailbox,
                         limiter: Limiter::default(),
                         thread,

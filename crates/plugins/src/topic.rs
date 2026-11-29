@@ -5,14 +5,13 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::ident::Permission;
-use crate::lock::locked;
 
 /// Subscriptions one plugin may hold.
 pub(crate) const MAX_SUBSCRIPTIONS: usize = 16;
 /// The largest event, as JSON, a plugin is given.
 pub(crate) const MAX_EVENT_BYTES: usize = 256 * 1024;
 /// Updates that wait for one plugin.
-const MAX_PENDING: usize = 256;
+pub(crate) const MAX_DELIVERIES: usize = 256;
 const MAX_NAME_LEN: usize = 128;
 const MAX_KEY_LEN: usize = 1024;
 /// Names with this prefix are local to the app and never go to the mesh.
@@ -166,7 +165,7 @@ impl Delivery {
         &self.json
     }
 
-    fn same_stream(&self, other: &Self) -> bool {
+    pub(crate) fn same_stream(&self, other: &Self) -> bool {
         self.topic == other.topic && self.machine == other.machine
     }
 }
@@ -229,31 +228,6 @@ impl Subscriptions {
         topics.dedup();
 
         Some(topics)
-    }
-}
-
-/// Updates waiting for one plugin's thread. Only the newest of each stream waits.
-#[derive(Default)]
-pub(crate) struct Inbox {
-    pending: std::sync::Mutex<Vec<Delivery>>,
-}
-
-impl Inbox {
-    pub(crate) fn push(&self, delivery: Delivery) {
-        let mut pending = locked(&self.pending);
-
-        if let Some(slot) = pending.iter_mut().find(|held| held.same_stream(&delivery)) {
-            *slot = delivery;
-        } else {
-            if pending.len() >= MAX_PENDING {
-                pending.remove(0);
-            }
-            pending.push(delivery);
-        }
-    }
-
-    pub(crate) fn take(&self) -> Vec<Delivery> {
-        std::mem::take(&mut *locked(&self.pending))
     }
 }
 

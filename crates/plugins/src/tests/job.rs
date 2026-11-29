@@ -47,7 +47,6 @@ fn rig(hidden: bool) -> Rig {
         id: "hold-test".parse().unwrap(),
         generation: 1,
         events: sender,
-        inbox: Arc::new(Inbox::default()),
         mailbox: Arc::new(Mailbox::default()),
         meter,
         hidden: Arc::new(AtomicBool::new(hidden)),
@@ -95,8 +94,8 @@ fn a_hidden_plugin_draws_nothing_and_holds_timers_and_updates() {
     let later = rig.start + Duration::from_secs(600);
 
     assert!(rig.job.draw(&mut rig.sandbox).unwrap());
-    rig.job.inbox.push(update(json!("first")));
-    rig.job.inbox.push(update(json!("second")));
+    rig.job.mailbox.deliver(update(json!("first")));
+    rig.job.mailbox.deliver(update(json!("second")));
     rig.job.on_wake(&mut rig.sandbox, later).unwrap();
 
     // Nothing was drawn, no timer fired and the newest update waits, alone.
@@ -105,15 +104,15 @@ fn a_hidden_plugin_draws_nothing_and_holds_timers_and_updates() {
         rig.sandbox.next_timer(),
         Some(rig.start + Duration::from_millis(20))
     );
-    assert_eq!(rig.job.inbox.take().len(), 1);
+    assert_eq!(rig.job.mailbox.take_deliveries().len(), 1);
 }
 
 #[test]
 fn a_plugin_that_shows_again_runs_each_overdue_timer_once_and_the_newest_update() {
     let mut rig = rig(true);
     let later = rig.start + Duration::from_secs(600);
-    rig.job.inbox.push(update(json!("first")));
-    rig.job.inbox.push(update(json!("second")));
+    rig.job.mailbox.deliver(update(json!("first")));
+    rig.job.mailbox.deliver(update(json!("second")));
     rig.job.on_wake(&mut rig.sandbox, later).unwrap();
 
     rig.job.hidden.store(false, Ordering::Release);
