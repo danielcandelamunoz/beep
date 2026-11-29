@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PageCache, SWITCH_MS } from "../src/ui/pagecache.ts";
 import { makeThreads, type KeptThreads, type ThreadDeps } from "../src/parts/project/threads.ts";
+import { makeRuns } from "../src/parts/project/runs.tsx";
 
 /// A read the test answers when it likes.
 function deferred<T>() {
@@ -52,4 +53,30 @@ test("pushed lists are taken as they come, and a read that was out meanwhile doe
   assert.deepEqual(thr.issues("p1")?.map(i => i.number), [5], "the older answer is dropped");
   thr.take("p1", { error: "host down" });
   assert.deepEqual(thr.issues("p1")?.map(i => i.number), [5], "a failed push keeps the last good list");
+});
+
+test("a pushed update of the runs leaves the lists as they were, and a lists push keeps its unchanged rows", () => {
+  const invoke = (() => new Promise(() => {})) as unknown as ThreadDeps["invoke"];
+  let redraws = 0;
+  const redraw = () => { redraws++; };
+  const thr = makeThreads({ invoke, redraw, openUrl() {} });
+  const runs = makeRuns({ invoke, redraw } as unknown as Parameters<typeof makeRuns>[0]);
+  const lists = (...issues: ReturnType<typeof issue>[]) => ({ value: { prs: [], prs_error: null, issues, issues_error: null } });
+  thr.take("p1", lists(issue(1), issue(2)));
+  const issues = thr.issues("p1"), prs = thr.prs("p1");
+  const drawn = redraws;
+  runs.take("p1", { value: { runs: [], checks: [], synced_at: 1, error: null, rate_limited_until: null } }, () => null);
+  assert.equal(thr.issues("p1"), issues);
+  assert.equal(thr.prs("p1"), prs);
+  // The same lists again change nothing and draw nothing.
+  const before = redraws;
+  thr.take("p1", lists(issue(1), issue(2)));
+  assert.equal(thr.issues("p1"), issues);
+  assert.equal(redraws, before);
+  assert.ok(before > drawn, "the runs drew");
+  // One issue changes: its row is new, the other keeps its object.
+  thr.take("p1", lists(issue(1), { ...issue(2), title: "renamed" }));
+  assert.notEqual(thr.issues("p1"), issues);
+  assert.equal(thr.issues("p1")?.[0], issues?.[0]);
+  assert.equal(thr.issues("p1")?.[1]?.title, "renamed");
 });

@@ -20,7 +20,7 @@ import { openMenu, type MenuItem } from "../../ui/menu.tsx";
 import type { TileData } from "../../screens/project/board.ts";
 import { PageCache, REFRESH_MS, type SectionStore } from "../../ui/pagecache.ts";
 import {
-  Bounded, DetailCache, HOVER_MS, ahead, detailDue, detailKey, hostLabel, limited, runChip, runKey, runsCount,
+  Bounded, DetailCache, HOVER_MS, ahead, detailDue, detailKey, hostLabel, limited, runChip, runKey, runsCount, reuseList,
 } from "../../stores/project/runs-state.ts";
 
 export { runKey };
@@ -313,7 +313,7 @@ export function makeRuns(deps: RunDeps) {
   }
 
   function keepList(id: string, s: ProjectRuns, data: RunsRow) {
-    s.data = data;
+    s.data = reuseList(s.data, data);
     s.error = "";
     kept.put(id, data);
   }
@@ -337,9 +337,20 @@ export function makeRuns(deps: RunDeps) {
 
     if (open && pushed) {
       const key = detailOf(id, open);
-      if ("error" in pushed) detailErrors.set(key, pushed.error);
-      else { details.put(key, pushed.value, Date.now()); detailErrors.delete(key); }
-      if (!runs) redraw();
+      const prior = details.get(key)?.data, priorError = detailErrors.get(key);
+      let changed = false;
+
+      if ("error" in pushed) {
+        changed = priorError !== pushed.error;
+        detailErrors.set(key, pushed.error);
+      } else {
+        const same = prior !== undefined && JSON.stringify(prior) === JSON.stringify(pushed.value);
+        changed = !same || priorError !== undefined;
+        details.put(key, same ? prior : pushed.value, Date.now());
+        detailErrors.delete(key);
+      }
+
+      if (!runs && changed) redraw();
     }
 
     if (!runs) return;

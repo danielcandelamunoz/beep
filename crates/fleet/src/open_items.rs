@@ -98,7 +98,7 @@ impl Desk {
             Err(_) => Err("no answer in time".to_owned()),
         };
         if let (Some(share), Ok(lists)) = (&self.lists_share, &result) {
-            share.keep(&name, lists);
+            share(&name, lists);
         }
 
         ProjectRead { name, result }

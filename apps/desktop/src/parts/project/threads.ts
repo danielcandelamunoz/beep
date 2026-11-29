@@ -10,6 +10,7 @@ import type { AgentState, PickButton } from "../review/feedback-view.tsx";
 import type { ProjectPick } from "../../stores/agents/agentmodels.ts";
 import { AGENT_ACTIVE } from "../../stores/agents/sessionmenu-state.ts";
 import { agentLabel } from "../../stores/project/projects-state.ts";
+import { reuseRows } from "../../stores/project/runs-state.ts";
 import type { TaskSession } from "../../stores/project/projectbar.ts";
 import type { SessionState } from "./composer.tsx";
 import type { ProjectRef } from "../../stores/project/localid.ts";
@@ -235,30 +236,33 @@ export function makeThreads(deps: ThreadDeps) {
     redraw();
   }
 
-  /// Takes the lists as `lists`: the answer of a read or a push.
+  /// Takes the lists as `lists`: the answer of a read or a push. Rows that did not change keep
+  /// their objects; the result tells whether anything did.
   function apply(id: string, s: ProjectThreads, lists: ListsRow | null) {
+    const was = [s.issues, s.prs, s.issuesError, s.prsError];
     // Why the host could not be read shows in each section, in place of an empty list.
     s.issuesError = lists?.issues_error ?? "";
     s.prsError = lists?.prs_error ?? "";
-    s.issues = lists && !lists.issues_error ? withAssignees(lists.issues) : s.issues ?? [];
-    s.prs = lists && !lists.prs_error ? lists.prs : s.prs ?? null;
+    s.issues = lists && !lists.issues_error ? reuseRows(s.issues, withAssignees(lists.issues), i => i.number) : s.issues ?? [];
+    s.prs = lists && !lists.prs_error ? reuseRows(s.prs, lists.prs, pr => pr.number) : s.prs ?? null;
     // Kept once the host answered; a failed read keeps the last good lists.
     if (lists && !lists.issues_error && !lists.prs_error) kept.put(id, { issues: s.issues, prs: s.prs });
+    return [s.issues, s.prs, s.issuesError, s.prsError].some((now, i) => now !== was[i]);
   }
 
   function fail(s: ProjectThreads, error: string) {
+    const was = [s.issues, s.prs, s.issuesError, s.prsError];
     s.issuesError = s.prsError = error;
     s.issues ??= [];
     s.prs ??= null;
+    return [s.issues, s.prs, s.issuesError, s.prsError].some((now, i) => now !== was[i]);
   }
 
   /// Takes the lists a project update pushed, as the newest.
   function take(id: string, pushed: Pushed<ListsRow | null>) {
     pushes.set(id, (pushes.get(id) ?? 0) + 1);
-    if ("error" in pushed) fail(of(id), pushed.error);
-    else apply(id, of(id), pushed.value);
-
-    redraw();
+    const changed = "error" in pushed ? fail(of(id), pushed.error) : apply(id, of(id), pushed.value);
+    if (changed) redraw();
   }
 
   /// Runs `work` for row `key`, showing it busy and its error.

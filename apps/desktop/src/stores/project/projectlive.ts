@@ -89,9 +89,11 @@ export function makeProjectLive(deps: LiveDeps) {
   function heard(row: LiveRow) {
     const id = row.project_id;
     if (id !== current) return;
+    const was = modes.get(id);
     modes.set(id, { live: row.live, why: row.polling_why });
+    // What an update changed draws itself; the mode draws when it is new or differs.
     if (row.lists || row.runs) reload(id, { lists: row.lists, runs: row.runs, view: (command, args) => pushedView(row, command, args) });
-    redraw();
+    if (!was || was.live !== row.live || was.why !== row.polling_why) redraw();
   }
 
   return {

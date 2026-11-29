@@ -215,24 +215,6 @@ fn keep_lists(
     }
 }
 
-/// Where Home's reads of a project's lists go, so the project page does not read them again.
-#[derive(Clone)]
-pub(crate) struct ListsShare {
-    lists: Arc<Cache<String, LabeledProjectLists>>,
-    changes: UnboundedSender<Changed>,
-    epoch: Arc<AtomicU64>,
-    /// The epoch the desk was opened in: a read after a [`Session::forget`] is not kept.
-    started: u64,
-}
-
-impl ListsShare {
-    pub(crate) fn keep(&self, project: &str, read: &LabeledProjectLists) {
-        if self.started == self.epoch.load(Ordering::Relaxed) {
-            keep_lists(&self.lists, &self.changes, project.to_owned(), read.clone());
-        }
-    }
-}
-
 /// What a session is set up with; the default is what the app uses.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -386,12 +368,15 @@ impl Session {
             .map_err(|_| FleetError::NoMesh("still opening".into()))??;
         desk.settle = self.options.settle;
         desk.github_api.clone_from(&self.options.github_api);
-        desk.lists_share = Some(ListsShare {
-            lists: self.lists.clone(),
-            changes: self.changes.clone(),
-            epoch: self.epoch.clone(),
-            started: self.epoch.load(Ordering::Relaxed),
-        });
+        let (lists, changes, epoch) =
+            (self.lists.clone(), self.changes.clone(), self.epoch.clone());
+        let started = epoch.load(Ordering::Relaxed);
+        // A read after a `forget` is not kept.
+        desk.lists_share = Some(Arc::new(move |project, read| {
+            if started == epoch.load(Ordering::Relaxed) {
+                keep_lists(&lists, &changes, project.to_owned(), read.clone());
+            }
+        }));
 
         if !self.checkouts_synced.swap(true, Ordering::Relaxed)
             && let Err(e) = desk.sync_all_checkouts().await
