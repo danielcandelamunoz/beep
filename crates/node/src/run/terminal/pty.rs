@@ -33,21 +33,7 @@ const DRAIN_WAIT: Duration = Duration::from_millis(500);
 /// Bytes read from the pseudo-terminal at a time.
 const READ_SIZE: usize = 8 * 1024;
 
-/// One terminal, as the node keeps it.
-pub(super) struct Term {
-    pub(super) live: Arc<Live>,
-    /// Ends the child; on Unix its group is hung up instead.
-    pub(super) killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
-    /// The child's process group: it leads a session of its own.
-    #[cfg(unix)]
-    pub(super) group: Option<crate::process::Group>,
-    /// The child's process id.
-    pub(super) pid: Option<u32>,
-    /// The folder it started in.
-    pub(super) cwd: Option<PathBuf>,
-}
-
-/// What an attached stream shares with the terminal.
+/// One terminal, as the node keeps it and what an attached stream shares.
 pub(super) struct Live {
     pub(super) id: TaskId,
     pub(super) command: String,
@@ -61,6 +47,15 @@ pub(super) struct Live {
     pub(super) process: Option<std::os::windows::io::OwnedHandle>,
     /// Its set's `changed`.
     pub(super) started_or_ended: Arc<Notify>,
+    /// Ends the child; on Unix its group is hung up instead.
+    pub(super) killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// The child's process group: it leads a session of its own.
+    #[cfg(unix)]
+    pub(super) group: Option<crate::process::Group>,
+    /// The child's process id.
+    pub(super) pid: Option<u32>,
+    /// The folder it started in.
+    pub(super) cwd: Option<PathBuf>,
 }
 impl Live {
     pub(super) fn task(&self) -> Task {
@@ -190,7 +185,7 @@ impl Opener {
         cwd: Option<String>,
         size: Size,
         banner: Option<&str>,
-    ) -> Result<Term> {
+    ) -> Result<Arc<Live>> {
         let command = command.map(str::trim).filter(|command| !command.is_empty());
         let (program, mut builder) = shell_command(command);
         let cwd = cwd.map(PathBuf::from).or_else(dirs::home_dir);
@@ -267,6 +262,11 @@ impl Opener {
             #[cfg(windows)]
             process,
             started_or_ended: self.changed.clone(),
+            killer: Mutex::new(killer),
+            #[cfg(unix)]
+            group,
+            pid,
+            cwd,
         });
         let (drained_tx, drained_rx) = std_mpsc::sync_channel(1);
         spawn_thread("terminal-read", {
@@ -280,14 +280,7 @@ impl Opener {
         })?;
         // Seen once the caller, which holds the terminals, kept it.
         live.started_or_ended();
-        Ok(Term {
-            live,
-            killer: Mutex::new(killer),
-            #[cfg(unix)]
-            group,
-            pid,
-            cwd,
-        })
+        Ok(live)
     }
 }
 

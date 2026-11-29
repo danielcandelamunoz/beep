@@ -161,10 +161,7 @@ async fn every_reader_sees_a_terminals_exit() {
     }
 
     let reader = terminals.subscribe();
-    assert_eq!(
-        watched::read(&reader, |list| list[0].live.task().state),
-        exit
-    );
+    assert_eq!(watched::read(&reader, |list| list[0].task().state), exit);
     assert!(terminals.live(id).is_some(), "an attach still finds it");
 }
 
@@ -236,6 +233,7 @@ async fn stop_waits_for_output_from_a_terminal_that_already_exited() {
     let pty = native_pty_system()
         .openpty(pty_size(Size::DEFAULT))
         .expect("a pty");
+    let killer = Killer::default();
     let live = Arc::new(Live {
         id,
         command: "shell".into(),
@@ -246,18 +244,15 @@ async fn stop_waits_for_output_from_a_terminal_that_already_exited() {
         #[cfg(windows)]
         process: None,
         started_or_ended: terminals.opener.changed.clone(),
+        killer: Mutex::new(Box::new(killer.clone())),
+        #[cfg(unix)]
+        group: None,
+        pid: None,
+        cwd: None,
     });
-    let killer = Killer::default();
     // The actor never started here, so the test is the list's writer.
     terminals.list.send_modify(|list| {
-        list.push(Arc::new(Term {
-            live: live.clone(),
-            killer: Mutex::new(Box::new(killer.clone())),
-            #[cfg(unix)]
-            group: None,
-            pid: None,
-            cwd: None,
-        }));
+        list.push(live.clone());
     });
 
     let stop = terminals.answer(Request::Stop { id });

@@ -2,7 +2,7 @@
 //! shared state.
 
 use super::{
-    pty::{Live, Opener, Term},
+    pty::{Live, Opener},
     screen::Phase,
 };
 use crate::lock;
@@ -55,7 +55,7 @@ pub(crate) struct OpenTerminal {
 /// as a set can be made outside a runtime.
 pub(super) struct Terminals {
     /// Written by the actor only, so reading the list changes nothing.
-    list: Arc<watch::Sender<Vec<Arc<Term>>>>,
+    list: Arc<watch::Sender<Vec<Arc<Live>>>>,
     opener: Arc<Opener>,
     actor: OnceLock<Started>,
 }
@@ -95,7 +95,9 @@ impl Default for Terminals {
 
 impl Terminals {
     pub(super) fn live(&self, id: TaskId) -> Option<Arc<Live>> {
-        self.term(id).map(|term| term.live.clone())
+        watched::read_sent(&self.list, |list| {
+            list.iter().find(|term| term.id == id).cloned()
+        })
     }
 
     pub(super) async fn answer(&self, request: Request) -> Reply {
@@ -115,22 +117,20 @@ impl Terminals {
     /// ended. Reading changes nothing: the actor drops them in time.
     fn list(&self) -> Vec<Task> {
         watched::read_sent(&self.list, |list| {
-            list.iter().map(|term| term.live.task()).collect()
+            list.iter().map(|term| term.task()).collect()
         })
     }
 
     /// The list, woken whenever a terminal starts, ends or leaves.
     #[cfg(all(unix, any(test, feature = "cli")))]
-    pub(super) fn subscribe(&self) -> watch::Receiver<Vec<Arc<Term>>> {
+    pub(super) fn subscribe(&self) -> watch::Receiver<Vec<Arc<Live>>> {
         self.list.subscribe()
     }
 
     /// Whether any terminal runs.
     #[cfg(all(unix, feature = "cli"))]
     pub(super) fn any_running(&self) -> bool {
-        watched::read_sent(&self.list, |list| {
-            list.iter().any(|term| term.live.is_running())
-        })
+        watched::read_sent(&self.list, |list| list.iter().any(|term| term.is_running()))
     }
 
     /// Sets the environment terminals started from now on get.
@@ -180,26 +180,20 @@ impl Terminals {
     }
 
     fn signal(&self, id: TaskId, signal: Signal) {
-        if let Some(term) = self.term(id) {
+        if let Some(term) = self.live(id) {
             term.signal(signal);
         }
-    }
-
-    fn term(&self, id: TaskId) -> Option<Arc<Term>> {
-        watched::read_sent(&self.list, |list| {
-            list.iter().find(|term| term.live.id == id).cloned()
-        })
     }
 
     pub(super) fn running(&self) -> Vec<OpenTerminal> {
         watched::read_sent(&self.list, |list| {
             list.iter()
                 .filter_map(|term| {
-                    let screen = lock(&term.live.screen);
+                    let screen = lock(&term.screen);
                     screen.phase.has_child().then(|| OpenTerminal {
-                        id: term.live.id.0,
+                        id: term.id.0,
                         cwd: term.pid.and_then(current_dir).or_else(|| term.cwd.clone()),
-                        command: term.live.command.clone(),
+                        command: term.command.clone(),
                     })
                 })
                 .collect()
@@ -272,12 +266,12 @@ struct Actor {
     slots: Vec<Slot>,
     /// Terminals being opened off the loop. Each holds a place.
     opening: JoinSet<Opened>,
-    list: Arc<watch::Sender<Vec<Arc<Term>>>>,
+    list: Arc<watch::Sender<Vec<Arc<Live>>>>,
     opener: Arc<Opener>,
 }
 
 struct Slot {
-    term: Arc<Term>,
+    term: Arc<Live>,
     /// When it goes from the list, once it ended.
     leaves: Option<Instant>,
 }
@@ -290,7 +284,7 @@ enum Asked {
 
 struct Opened {
     asked: Asked,
-    term: Result<Term>,
+    term: Result<Arc<Live>>,
 }
 
 impl Actor {
@@ -337,7 +331,7 @@ impl Actor {
             }
             Command::Reopen { was, reply } => {
                 let id = TaskId(was.id);
-                let taken = self.slots.iter().any(|slot| slot.term.live.id == id);
+                let taken = self.slots.iter().any(|slot| slot.term.id == id);
 
                 if self.places() >= MAX_TERMINALS {
                     let _ = reply.send(Err(anyhow::anyhow!(
@@ -361,7 +355,11 @@ impl Actor {
 
     /// Opening a pseudo-terminal and its threads is slow, so it runs
     /// off the loop and comes back as a joined task.
-    fn open(&mut self, asked: Asked, open: impl FnOnce(&Opener) -> Result<Term> + Send + 'static) {
+    fn open(
+        &mut self,
+        asked: Asked,
+        open: impl FnOnce(&Opener) -> Result<Arc<Live>> + Send + 'static,
+    ) {
         let opener = self.opener.clone();
         self.opening.spawn_blocking(move || Opened {
             asked,
@@ -376,13 +374,11 @@ impl Actor {
             Err(e) => return log::warn!("opening a terminal failed: {e}"),
         };
 
-        let term = term.map(|term| {
-            let term = Arc::new(term);
+        let term = term.inspect(|term| {
             self.slots.push(Slot {
                 term: term.clone(),
                 leaves: None,
             });
-            term
         });
         self.publish();
 
@@ -397,9 +393,7 @@ impl Actor {
         // The caller may have gone, which leaves the terminal kept.
         match (asked, term) {
             (Asked::Start(reply), Ok(term)) => {
-                let _ = reply.send(Reply::Started {
-                    task: term.live.task(),
-                });
+                let _ = reply.send(Reply::Started { task: term.task() });
             }
             (Asked::Start(reply), Err(e)) => {
                 let _ = reply.send(Reply::Error {
@@ -424,11 +418,7 @@ impl Actor {
             return Ok(());
         }
 
-        match self
-            .slots
-            .iter()
-            .position(|slot| !slot.term.live.is_running())
-        {
+        match self.slots.iter().position(|slot| !slot.term.is_running()) {
             Some(oldest) => {
                 self.slots.remove(oldest);
                 Ok(())
@@ -452,7 +442,7 @@ impl Actor {
         let leaves = Instant::now() + KEEP_ENDED;
 
         for slot in &mut self.slots {
-            if slot.leaves.is_none() && !slot.term.live.is_running() {
+            if slot.leaves.is_none() && !slot.term.is_running() {
                 slot.leaves = Some(leaves);
             }
         }
@@ -468,12 +458,12 @@ enum Signal {
     Shutdown,
 }
 
-impl Term {
+impl Live {
     /// The screen lock orders signals with reaping the child.
     fn signal(&self, signal: Signal) {
-        let mut screen = lock(&self.live.screen);
+        let mut screen = lock(&self.screen);
         #[cfg(windows)]
-        if let Some(process) = &self.live.process {
+        if let Some(process) = &self.process {
             use std::os::windows::io::AsRawHandle;
             use windows_sys::Win32::{
                 Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject,
@@ -493,7 +483,7 @@ impl Term {
         }
 
         if matches!(signal, Signal::Escalate) {
-            log::debug!("terminal {} outlived its hang-up; killing it", self.live.id);
+            log::debug!("terminal {} outlived its hang-up; killing it", self.id);
         }
 
         #[cfg(unix)]
@@ -508,7 +498,7 @@ impl Term {
         }
 
         if let Err(e) = lock(&self.killer).kill() {
-            log::debug!("could not end terminal {}: {e}", self.live.id);
+            log::debug!("could not end terminal {}: {e}", self.id);
         }
     }
 }
