@@ -43,6 +43,7 @@ const stubs = new Map(Object.entries({
   "screens/center/home.tsx": page("export const homeView = v('home');"),
   "screens/project/page.tsx": page("export const projectsView = v('projects'); export const ProjectsPage = () => null;"),
   "screens/terminals/view.tsx": page("export const terminalsView = v('terminals'); export const TerminalsPage = () => null;"),
+  "screens/timeline/view.tsx": page("export const timelineView = v('timeline'); export const TimelinePage = () => null;"),
   "stores/bar/core.ts": "export const S = { view: null };",
   "stores/agents/sessions.ts": "export const sessions = []; export const loadSessions = async () => sessions; export const ensureSessions = loadSessions; export const sessionsRead = new Set();",
   "shell/center/mobile.tsx": "export const syncMobile = () => {}; export const canGoBack = () => false;",
