@@ -80,7 +80,7 @@ pub struct DeviceStatus {
     pub last_seen: Option<SystemTime>,
 }
 
-struct Guard {
+    /// How many `Mesh` values sharing this guard are alive.
     /// How many `Mesh` values share this guard are alive.
     handles: watch::Sender<usize>,
     inner: Arc<Inner>,
