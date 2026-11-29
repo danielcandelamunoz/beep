@@ -22,6 +22,10 @@ test("touch keys preserve terminal focus and apply modifiers once", () => {
   const ctrl = button("Ctrl");
   const pointer = new dom.window.Event("pointerdown", { bubbles: true, cancelable: true });
   assert.equal(ctrl.dispatchEvent(pointer), false);
+  const mouse = new dom.window.Event("mousedown", { bubbles: true, cancelable: true });
+  assert.equal(ctrl.dispatchEvent(mouse), false);
+  const gap = new dom.window.Event("mousedown", { bubbles: true, cancelable: true });
+  assert.equal(keys()?.dispatchEvent(gap), false);
   ctrl.click();
   assert.equal(document.activeElement, terminal);
   assert.equal(ctrl.getAttribute("aria-pressed"), "true");

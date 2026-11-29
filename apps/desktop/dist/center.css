@@ -625,7 +625,8 @@ body:not(.mobile) .pl-row:is(.it, .repo):is(:hover, :focus-within) .age { displa
 .tm-screen .tm-cmd { color: var(--muted) }
 .tm-head .small { flex: none }
 .tm-term { height: 52vh; min-height: 280px; padding: 8px 10px; background: var(--deep) }
-.tm-keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; padding: 5px 5px 6px; background: #17181b; border-top: 1px solid #26272b }
+.tm-keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; padding: 5px calc(5px + env(safe-area-inset-right)) 6px calc(5px + env(safe-area-inset-left)); background: #17181b; border-top: 1px solid #26272b }
+.tm-keys:not([style]) { padding-bottom: calc(6px + env(safe-area-inset-bottom)) }
 .tm-keys[hidden] { display: none }
 .tm-keys button { height: 28px; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: #26272b; color: #d0d3d8; font: 11px var(--mono, ui-monospace, monospace); text-align: center; touch-action: manipulation }
 .tm-keys button[aria-pressed=true] { background: var(--accent); color: var(--on-accent) }

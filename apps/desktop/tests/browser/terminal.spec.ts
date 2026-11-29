@@ -64,20 +64,21 @@ declare global {
   }
 }
 
-async function open(page: Page) {
+async function open(page: Page, centerCss = false) {
   const bundle = await build({
     stdin: { contents: ENTRY, resolveDir: desktop, loader: "ts" },
     bundle: true, format: "esm", write: false, target: "safari16", banner: { js: NATIVE },
   });
   const script = bundle.outputFiles[0].text;
   const types = new Map([[".css", "text/css"], [".wasm", "application/wasm"], [".woff2", "font/woff2"]]);
+  const extraCss = centerCss ? '<link rel="stylesheet" href="center.css">' : "";
 
   await page.route("https://app.test/**", async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname).replace(/^\/+/, "");
     if (path === "term.html") {
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="skins.css"><body><script type="module" src="term.js"></script></body>`,
+        body: `<!doctype html><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css">${extraCss}<link rel="stylesheet" href="skins.css"><body><script type="module" src="term.js"></script></body>`,
       });
     }
     if (path === "term.js") return route.fulfill({ contentType: "text/javascript", body: script });
@@ -251,4 +252,69 @@ test("queries in replayed output go unanswered, live ones are answered", async (
   await page.evaluate(() => window.term.write("\x1b[c"));
   await expect.poll(() => page.evaluate(() => window.term.replies.length)).toBe(1);
   expect(await page.evaluate(() => window.term.replies[0])).toMatch(/^\x1b\[\?/);
+});
+
+test("touch taps focus cleanly, touch keys keep focus, and touch scroll leaves focus off", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+
+  try {
+    await open(page, true);
+    await page.evaluate(() => {
+      document.body.style.margin = "0";
+      const el = window.term.screen.el;
+      el.style.width = "390px";
+      el.style.height = "760px";
+      const vv = window.visualViewport!;
+      let openHeight = 844;
+      Object.defineProperty(vv, "height", { configurable: true, get: () => openHeight });
+      Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 0 });
+      const input = el.querySelector<HTMLTextAreaElement>(".tm-keys-input")!;
+      input.addEventListener("focus", () => {
+        openHeight = 500;
+        vv.dispatchEvent(new Event("resize"));
+      });
+      input.addEventListener("blur", () => {
+        openHeight = 844;
+        vv.dispatchEvent(new Event("resize"));
+      });
+      window.term.screen.fit();
+      window.term.write(Array.from({ length: 80 }, (_, i) => `row ${i}\r\n`).join(""));
+    });
+
+    const input = page.locator(".tm-keys-input");
+    await expect(input).not.toBeFocused();
+
+    // Dragging on the canvas scrolls output without opening the soft keyboard.
+    await page.evaluate(() => {
+      const canvas = document.querySelector("canvas")!;
+      const send = (type: string, clientY: number) => canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", clientX: 200, clientY,
+      }));
+      send("pointerdown", 300);
+      send("pointermove", 380);
+      send("pointerup", 380);
+    });
+    await expect(input).not.toBeFocused();
+
+    // Tapping where the key bar will land once the keyboard opens focuses the
+    // terminal without hitting a key bar button or blurring on mousedown.
+    await page.locator("canvas").tap({ position: { x: 240, y: 460 } });
+    await expect(input).toBeFocused();
+    await expect(page.locator(".tm-keys")).toHaveAttribute("style", "bottom: 344px;");
+    expect(await page.evaluate(() => window.term.typed)).toEqual([]);
+
+    // Tapping keys in the touch bar sends their bytes and keeps the input focused.
+    await page.locator(".tm-keys button", { hasText: "Tab" }).tap();
+    await expect(input).toBeFocused();
+    await page.locator(".tm-keys button", { hasText: "-" }).tap();
+    await expect(input).toBeFocused();
+    await page.locator(".tm-keys button", { hasText: "Ctrl" }).tap();
+    await expect(input).toBeFocused();
+    await page.keyboard.type("c");
+    await expect(input).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.term.typed)).toEqual(["\t", "-", "\x03"]);
+  } finally {
+    await context.close();
+  }
 });

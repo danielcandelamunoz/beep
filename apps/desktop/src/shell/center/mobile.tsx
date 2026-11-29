@@ -99,7 +99,7 @@ function longPress() {
     clearTimeout(timer);
     const t = e.touches[0], target = e.target;
     if (e.touches.length !== 1 || !(target instanceof Element) || !(onPhone() || document.body.classList.contains("mobile"))) return;
-    if (target.closest("input, textarea, .tm-term, .cc-menu")) return;
+    if (target.closest("input, textarea, .tm-term, .tm-keys, .cc-menu")) return;
     from = { x: t.clientX, y: t.clientY };
     timer = setTimeout(() => {
       swallow = Date.now() + 700;
@@ -250,7 +250,7 @@ function keyboard() {
   // A downward drag outside the field, as when scrolling back through the log.
   let startY: number | null = null;
   document.addEventListener("touchstart", e => {
-    const inField = e.target instanceof Element && e.target.closest(".dinput");
+    const inField = e.target instanceof Element && e.target.closest(".dinput, .tm-keys");
     startY = inField || !typing() ? null : e.touches[0].clientY;
   }, { passive: true });
   document.addEventListener("touchmove", e => {

@@ -132,8 +132,9 @@ export function makeScreen(el: HTMLElement = document.createElement("div")): Scr
     const vv = window.visualViewport;
     const shown = inputOn && el.isConnected && !document.hidden && el.clientWidth > 0 && el.clientHeight > 0;
     if (!shown) { bar.show(null); el.style.maxHeight = ""; return; }
-    const bottom = vv ? vv.height + vv.offsetTop : window.innerHeight;
-    bar.show(Math.max(0, window.innerHeight - bottom));
+    const viewport = document.documentElement.clientHeight || window.innerHeight;
+    const bottom = vv ? vv.height + vv.offsetTop : viewport;
+    bar.show(Math.max(0, viewport - bottom));
     const room = bottom - el.getBoundingClientRect().top - bar.height();
     el.style.maxHeight = `${Math.max(120, Math.floor(room))}px`;
   };
@@ -337,7 +338,7 @@ export function makeScreen(el: HTMLElement = document.createElement("div")): Scr
   keys.addEventListener("blur", () => { if (parts) send(parts.input.focus(false)); schedule(); });
 
   /// Pointer events on the canvas, whichever canvas is current.
-  function onCanvas<K extends "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "wheel">(
+  function onCanvas<K extends "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "mousedown" | "click" | "wheel">(
     type: K, handler: (e: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions,
   ) {
     el.addEventListener(type, e => { if (e.target === canvas) handler(e); }, options);
@@ -352,18 +353,34 @@ export function makeScreen(el: HTMLElement = document.createElement("div")): Scr
   const mods = (e: MouseEvent) => ({ shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
   /// The program takes the mouse, unless Shift is held to select instead.
   const tracking = (e: MouseEvent) => !!parts && inputOn && !e.shiftKey && parts.input.mouseTracking();
-  // A finger scrolls rather than selects.
+  // A finger scrolls rather than selects; a tap focuses once the finger lifts,
+  // so the key bar never jumps under a finger that is still down.
+  let touchStart: { x: number; y: number } | null = null;
   let touchY: number | null = null;
+  let touchMoved = false;
+
+  // WebKit moves focus on mousedown even when pointerdown was prevented.
+  onCanvas("mousedown", e => e.preventDefault());
+  onCanvas("click", () => {
+    if (parts && inputOn && !touchMoved) keys.focus({ preventScroll: true });
+    touchMoved = false;
+  });
 
   onCanvas("pointerdown", e => {
     if (!parts) return;
+    touchMoved = false;
+
+    if (e.pointerType === "touch") {
+      touchStart = { x: e.clientX, y: e.clientY };
+      touchY = e.clientY;
+      return;
+    }
+
     keys.focus({ preventScroll: true });
-
-    if (e.pointerType === "touch") { touchY = e.clientY; return; }
-
     const p = at(e);
     canvas.setPointerCapture(e.pointerId);
     if (tracking(e)) {
+      e.preventDefault();
       send(parts.input.mouse({ action: "press", button: button(e), x: p.x, y: p.y, ...mods(e) }));
       return;
     }
@@ -380,8 +397,10 @@ export function makeScreen(el: HTMLElement = document.createElement("div")): Scr
     if (!parts) return;
 
     if (touchY !== null) {
+      if (touchStart && Math.hypot(e.clientX - touchStart.x, e.clientY - touchStart.y) > 8) touchMoved = true;
       const rows = Math.trunc(((touchY - e.clientY) * dpr) / cell.height);
       if (rows !== 0) {
+        touchMoved = true;
         touchY -= (rows * cell.height) / dpr;
         parts.term.scrollBy(rows);
         fullRedraw = true;
@@ -402,7 +421,7 @@ export function makeScreen(el: HTMLElement = document.createElement("div")): Scr
 
   const pointerUp = (e: PointerEvent) => {
     if (!parts) return;
-    if (touchY !== null) { touchY = null; return; }
+    if (touchY !== null) { touchY = null; touchStart = null; return; }
 
     const p = at(e);
     if (selecting) {
