@@ -134,7 +134,7 @@ export function UsageWidget({ view, open, period, allProjects, filter, narrow, t
     const maxHeight = Math.max(160, innerHeight - r.top - gap);
     if (shift !== place.shift || maxHeight !== place.maxHeight) setPlace({ shift, maxHeight });
   }, [view, open, period, allProjects, filter, place]);
-  return <><button type="button" className={`us-pill${plans.length ? " plans" : ""}`} title="Plan usage and cost" aria-label={label} aria-expanded={open} onClick={toggle}>
+  return <><button type="button" className={`us-pill${plans.length ? " plans" : ""}`} title="Plan usage and cost" aria-label={label} aria-expanded={open} onClick={toggle}><span className="us-track">
       {plans.map(plan => <span className="us-plan" key={`${plan.agent}:${plan.account ?? ""}:${plan.model ?? ""}`} title={plan.label}>
         {plan.model ?? <Mark agent={plan.agent} />}{plan.account && !plan.model && <small>{plan.account}</small>}
         <span className="us-readings">{plan.windows.map(window => {
@@ -147,7 +147,7 @@ export function UsageWidget({ view, open, period, allProjects, filter, narrow, t
       </span>)}
       {view.limits.flatMap(plan => plan.credits ?? []).map((credit, n) => credit.remaining != null && <span className="us-x" key={n} title={`${providerName(credit.provider)}: ${credit.remaining_full ?? creditAmount(credit, credit.remaining)} remaining`}><Provider provider={credit.provider} /><span><b>{credit.remaining_short ?? creditAmount(credit, credit.remaining)}</b> left</span></span>)}
       {(!plans.length || view.today.total.cost_usd > 0) && <span className="us-x"><span><b>{todayLine(view.today)}</b> today</span></span>}
-    </button>
+    </span></button>
     {open && <div ref={dialog} className="us-pop" style={{ transform: place.shift ? `translateX(${place.shift}px)` : undefined, maxHeight: place.maxHeight || undefined }} role="dialog" aria-label="Plan usage and cost">{view.limits.filter(plan => plan.windows.length || plan.credits?.length).map((plan, i) => <Limits key={i} plan={plan} now={Date.now()} />)}<Period view={view} periodKey={period} allProjects={allProjects} filter={filter} narrow={narrow} pick={pick} more={more} />{showsDollars(shown) && <div className="us-note">Dollars are API spend. ~ is what plan use would cost on the API, not in the total.</div>}</div>}
   </>;
 }

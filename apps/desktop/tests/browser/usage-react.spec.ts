@@ -85,9 +85,14 @@ for (const [name, size] of [["desktop", { width: 1280, height: 900 }], ["phone",
     const pill = page.getByRole("button", { name: /^Plan usage:/ });
     await expect(pill).toBeInViewport({ ratio: 1 });
     await expect(page.locator("#bell button")).toBeInViewport({ ratio: 1 });
-    if (name === "phone") await expect(page.locator(".mb-set")).toBeInViewport({ ratio: 1 });
+    if (name === "phone") {
+      await expect(page.locator(".mb-set")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#title")).toBeInViewport({ ratio: 1 });
+      expect(await page.locator("#title").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
     await expect(pill.locator(".us-plan")).toHaveText(["76%", "Fable3%", "20%", "4%5h12%"]);
     await expect(pill.getByText("5h", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(pill.locator(".us-reading").last()).toBeInViewport({ ratio: 1 });
     await expect(pill.locator(".us-plan svg")).toHaveCount(3);
     await expect(pill).not.toContainText("Gemini Models");
     await expect(pill.locator(".us-plan").last()).toHaveAttribute("title", "Antigravity 4% used (This week, Gemini Models), 12% used (5 hours, Gemini Models)");
@@ -285,4 +290,66 @@ test("long project filter labels wrap rows and truncate without overflowing into
     expect(widest?.scrollWidth).toBeGreaterThan(widest?.clientWidth ?? 0);
     await expect(table).toBeVisible();
   }
+});
+
+test("stacked five-hour readings fit inside the phone pill without truncating Home", async ({ page }) => {
+  const win = (minutes: number, used_percent: number, scope: string | null = null) => ({ minutes, used_percent, resets_at: null, scope });
+  const twoDigit = {
+    ...subscribed,
+    limits: [
+      { agent: "claude", account: null, plan: "max", machine_name: "build-box", as_of: 0, windows: [win(300, 0), win(10_080, 96), win(10_080, 68, "Fable")], credits: [] },
+      { agent: "codex", account: null, plan: "pro", machine_name: "build-box", as_of: 0, windows: [win(10_080, 34)], credits: [] },
+      { agent: "agy", account: null, plan: null, machine_name: "build-box", as_of: 0, windows: [win(10_080, 48, "Gemini Models"), win(300, 99, "Gemini Models")], credits: [] },
+    ],
+  };
+
+  for (const size of [{ width: 390, height: 844 }, { width: 402, height: 874 }]) {
+    await page.setViewportSize(size);
+    await openDesktop(page, false, { usage_get: twoDigit });
+    const pill = page.getByRole("button", { name: /^Plan usage:/ });
+    await expect(pill.locator(".us-reading").last()).toBeInViewport({ ratio: 1 });
+
+    const metrics = await page.evaluate(() => {
+      const title = document.querySelector<HTMLElement>("#title");
+      const pillEl = document.querySelector<HTMLElement>(".us-pill");
+      const track = document.querySelector<HTMLElement>(".us-track");
+      if (!title || !pillEl || !track) return null;
+      const p = pillEl.getBoundingClientRect();
+      const readings = [...pillEl.querySelectorAll<HTMLElement>(".us-reading")].map(el => {
+        const r = el.getBoundingClientRect();
+        return { text: el.textContent, top: r.top - p.top, bottom: p.bottom - r.bottom, left: r.left - p.left, right: p.right - r.right };
+      });
+      return {
+        titleTruncated: title.scrollWidth > title.clientWidth,
+        verticalOverflow: track.scrollHeight > track.clientHeight,
+        horizontalOverflow: track.scrollWidth > track.clientWidth,
+        readings,
+      };
+    });
+
+    expect(metrics).not.toBeNull();
+    expect(metrics?.titleTruncated).toBe(false);
+    expect(metrics?.verticalOverflow).toBe(false);
+    expect(metrics?.horizontalOverflow).toBe(false);
+    for (const r of metrics?.readings ?? []) {
+      expect(r.top).toBeGreaterThanOrEqual(3);
+      expect(r.bottom).toBeGreaterThanOrEqual(3);
+      expect(r.left).toBeGreaterThanOrEqual(8);
+      expect(r.right).toBeGreaterThanOrEqual(8);
+    }
+  }
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  const crowded = { ...twoDigit, limits: [...twoDigit.limits, { ...twoDigit.limits[0], account: "Work" }] };
+  await page.evaluate(value => { window.__navigation.respond("usage_get", value); window.__navigation.notify("usage"); }, crowded);
+  const inset = await page.evaluate(() => {
+    const pillEl = document.querySelector<HTMLElement>(".us-pill");
+    const track = document.querySelector<HTMLElement>(".us-track");
+    if (!pillEl || !track) return null;
+    const p = pillEl.getBoundingClientRect(), t = track.getBoundingClientRect();
+    return { scrolls: track.scrollWidth > track.clientWidth, leftInset: t.left - p.left, rightInset: p.right - t.right };
+  });
+  expect(inset?.scrolls).toBe(true);
+  expect(inset?.leftInset).toBeGreaterThanOrEqual(8);
+  expect(inset?.rightInset).toBeGreaterThanOrEqual(8);
 });
