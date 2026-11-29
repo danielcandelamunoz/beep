@@ -89,7 +89,7 @@ impl Mesh {
     /// Returns once this is the only handle to the mesh, which is when
     /// `close` can take it: the others drop with the tasks that held them.
     pub async fn released(&self) {
-        let mut handles = self._guard.0.handles.subscribe();
+        let mut handles = self.guard.handles.subscribe();
         let _ = beep_proto::watched::wait_for(&mut handles, |handles| *handles <= 1).await;
     }
 
@@ -97,7 +97,7 @@ impl Mesh {
     /// another can take the directory. It must be the only handle: with
     /// another clone alive the mesh is handed back in `InUse`, still running.
     pub async fn close(self) -> Result<(), InUse> {
-        if beep_proto::watched::read_sent(&self._guard.0.handles, |handles| *handles) > 1 {
+        if beep_proto::watched::read_sent(&self.guard.handles, |handles| *handles) > 1 {
             return Err(InUse(self));
         }
 
