@@ -10,7 +10,7 @@ mod shared;
 mod state;
 mod task;
 
-pub(super) use shared::{Shared, Start};
+pub(super) use shared::Shared;
 pub(super) use state::Cursor;
 pub(super) use task::{run, tag_name};
 

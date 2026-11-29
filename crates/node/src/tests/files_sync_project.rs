@@ -3,7 +3,7 @@ use super::{
     fetch::{Dials, copy_out, copy_store, fetch_within, peers_to_ask},
     list::{Merged, merge_peer, move_target, plan, record},
     scanning::has_baseline,
-    shared::{Shared, Start},
+    shared::Shared,
     state::{Saved, Seen, State, read_saved},
     task::{ChangeTimer, DELETE_SETTLE, DeleteTimer, MAX_SETTLE, SETTLE, Task},
 };
@@ -26,6 +26,7 @@ use crate::{
     files::place::{Journal, open_target},
 };
 use anyhow::Result;
+use beep_proto::node::sync::Project as Named;
 use beep_proto::node::sync::{Keep, State as SyncState};
 use beep_proto::watched;
 use futures::StreamExt as _;
@@ -80,16 +81,19 @@ impl Project {
             journal: Journal::open(base.join("partial")).unwrap(),
             room: Arc::default(),
         };
-        let shared = Shared::load(Start {
-            name: "game".into(),
-            key: 1,
-            root: Arc::new(root),
-            peers: Vec::new(),
-            file: base.join("state"),
-            paused: false,
-            rules: String::new(),
-            occupancy: crate::occupancy::Occupancy::default(),
-        })
+        let shared = Shared::load(
+            Named {
+                name: "game".into(),
+                folder: String::new(),
+                peers: Vec::new(),
+                paused: false,
+                rules: String::new(),
+            },
+            1,
+            Arc::new(root),
+            base.join("state"),
+            crate::occupancy::Occupancy::default(),
+        )
         .unwrap();
         let watcher = Watcher::with_budget(None, None);
         let mut task = Task::new(shared, parts, watcher, Mode::Watching);
@@ -175,16 +179,19 @@ async fn consecutive_crashes_do_not_reuse_a_published_edit() {
 
     for content in ["first edit after restart", "second edit after restart"] {
         let old = &project.task.shared;
-        let shared = Shared::load(Start {
-            name: old.name.clone(),
-            key: old.key,
-            root: old.root.clone(),
-            peers: Vec::new(),
-            file: old.file.clone(),
-            paused: false,
-            rules: String::new(),
-            occupancy: crate::occupancy::Occupancy::default(),
-        })
+        let shared = Shared::load(
+            Named {
+                name: old.name.clone(),
+                folder: String::new(),
+                peers: Vec::new(),
+                paused: false,
+                rules: String::new(),
+            },
+            old.key,
+            old.root.clone(),
+            old.file.clone(),
+            crate::occupancy::Occupancy::default(),
+        )
         .unwrap();
         project.task = Task::new(
             shared.clone(),
@@ -413,7 +420,7 @@ async fn fetches_for_a_peer_that_is_off_share_one_dial_and_other_peers_go_on() {
         .to(&off, || async { panic!("dialled a peer that just failed") })
         .await;
     assert!(again.is_err());
-    assert!(dials.down(|down| down.contains_key(&off.id)));
+    assert!(dials.failed().contains_key(&off.id));
 }
 
 /// What the store's collector keeps, apart from named tags.
@@ -1195,16 +1202,19 @@ async fn dirty_behind_a_peer(
     let shared = {
         let folders = Folders::new(std::slice::from_ref(&base));
         let root = open_target(&folders, &target.to_string_lossy()).unwrap();
-        Shared::load(Start {
-            name: "project".into(),
-            key: 1,
-            root: Arc::new(root),
-            peers: vec![peer.addr()],
-            file: base.join("state"),
-            paused: false,
-            rules: String::new(),
+        Shared::load(
+            Named {
+                name: "project".into(),
+                folder: String::new(),
+                peers: vec![peer.addr()],
+                paused: false,
+                rules: String::new(),
+            },
+            1,
+            Arc::new(root),
+            base.join("state"),
             occupancy,
-        })
+        )
         .unwrap()
     };
     crate::lock(&shared.peer_branches).insert(peer.id(), source.branches().unwrap());

@@ -6,11 +6,8 @@ use crate::files::sync::{
     },
     peer::ALPN,
 };
-use crate::files::{
-    Folders,
-    place::open_target,
-    sync::{map::Replica, project::Start},
-};
+use crate::files::{Folders, place::open_target, sync::map::Replica};
+use beep_proto::node::sync::Project as Named;
 use iroh::{
     Endpoint,
     endpoint::presets,
@@ -260,16 +257,19 @@ async fn live_branch_pack_cut_short_leaves_the_checkout_unchanged_and_retries() 
 fn test_project(base: &Path, folder: &Path, peer: &Endpoint) -> Arc<Shared> {
     let folders = Folders::new(&[base.to_owned()]);
     let root = open_target(&folders, &folder.to_string_lossy()).unwrap();
-    Shared::load(Start {
-        name: "project".into(),
-        key: 1,
-        root: Arc::new(root),
-        peers: vec![peer.addr()],
-        file: base.join("state"),
-        paused: false,
-        rules: String::new(),
-        occupancy: crate::occupancy::Occupancy::default(),
-    })
+    Shared::load(
+        Named {
+            name: "project".into(),
+            folder: String::new(),
+            peers: vec![peer.addr()],
+            paused: false,
+            rules: String::new(),
+        },
+        1,
+        Arc::new(root),
+        base.join("state"),
+        crate::occupancy::Occupancy::default(),
+    )
     .unwrap()
 }
 

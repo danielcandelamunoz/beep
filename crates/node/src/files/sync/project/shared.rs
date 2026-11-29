@@ -16,7 +16,7 @@ use crate::files::sync::{
 };
 use crate::occupancy::Occupancy;
 use anyhow::{Context, Result, bail};
-use beep_proto::node::sync::{Keep, ProjectStatus};
+use beep_proto::node::sync::{Keep, Project, ProjectStatus};
 use beep_proto::watched;
 use iroh::{EndpointAddr, EndpointId};
 use iroh_blobs::Hash;
@@ -93,28 +93,20 @@ pub(in crate::files::sync) struct Shared {
     pull_again: watch::Sender<u64>,
 }
 
-/// What is needed to start a project.
-pub(in crate::files::sync) struct Start {
-    pub(in crate::files::sync) name: String,
-    pub(in crate::files::sync) key: Key,
-    pub(in crate::files::sync) root: Arc<Folder>,
-    pub(in crate::files::sync) peers: Vec<EndpointAddr>,
-    /// Where its state is kept.
-    pub(in crate::files::sync) file: PathBuf,
-    pub(in crate::files::sync) paused: bool,
-    /// The project's sync rules from the mesh.
-    pub(in crate::files::sync) rules: String,
-    pub(in crate::files::sync) occupancy: Occupancy,
-}
-
 impl Shared {
-    /// Loads the project's state; blocks.
-    pub(in crate::files::sync) fn load(start: Start) -> Result<Arc<Self>> {
-        let mut saved = read_saved(&start.file);
+    /// Loads the state of `project` in `root`, kept in `file`; blocks.
+    pub(in crate::files::sync) fn load(
+        project: Project,
+        key: Key,
+        root: Arc<Folder>,
+        file: PathBuf,
+        occupancy: Occupancy,
+    ) -> Result<Arc<Self>> {
+        let mut saved = read_saved(&file);
         let migrated = saved.git_copy.is_none();
 
         if migrated {
-            saved.git_copy = Some(if start.root.path().join(gitdir::GIT).exists() {
+            saved.git_copy = Some(if root.path().join(gitdir::GIT).exists() {
                 GitCopy::Finished
             } else {
                 GitCopy::Pending { peer: None }
@@ -123,10 +115,10 @@ impl Shared {
             saved.index_stale = false;
         }
 
-        let ignored = IgnoredRoot::parse(&start.name, start.root.path())?;
+        let ignored = IgnoredRoot::parse(&project.name, root.path())?;
         let git_only = ignored.is_none()
             && (saved.git_only
-                || start.root.path().join(gitdir::GIT).exists()
+                || root.path().join(gitdir::GIT).exists()
                 || saved.checkout.is_some_and(|checkout| checkout.present)
                 || matches!(&saved.git_copy, Some(GitCopy::Finished)));
         let mode_changed = saved.git_only != git_only;
@@ -134,23 +126,23 @@ impl Shared {
         let mut state = State::new(saved);
         state.unsaved |= migrated || mode_changed;
         let rules = match &ignored {
-            Some(scope) => scope.rules(start.root.path())?,
-            None => Rules::load(start.root.path(), &start.rules)?,
+            Some(scope) => scope.rules(root.path())?,
+            None => Rules::load(root.path(), &project.rules)?,
         };
         let replica = state.saved.map.replica();
         let seq = state.saved.map.seq();
-        let unheard = start.peers.iter().map(|addr| addr.id).collect();
+        let unheard = project.peers.iter().map(|addr| addr.id).collect();
         let status = ProjectStatus {
-            name: start.name.clone(),
-            folder: start.root.path().to_string_lossy().into_owned(),
+            name: project.name.clone(),
+            folder: root.path().to_string_lossy().into_owned(),
             ..ProjectStatus::default()
         };
         let mut peer_branches = HashMap::new();
 
         if matches!(state.saved.git_copy, Some(GitCopy::Finished))
-            && let Some(repo) = Repo::open(start.root.path())
+            && let Some(repo) = Repo::open(root.path())
         {
-            for peer in &start.peers {
+            for peer in &project.peers {
                 match repo.cached_branches(&peer.id) {
                     Ok(tips) if !tips.is_empty() => {
                         peer_branches.insert(peer.id, tips);
@@ -163,35 +155,33 @@ impl Shared {
 
         Ok(Arc::new(Self {
             bootstrap_paths: RwLock::new(
-                start
-                    .root
-                    .path()
+                root.path()
                     .join(".git/beep-recovery")
                     .exists()
                     .then(HashSet::new),
             ),
             recovery: Arc::default(),
-            occupancy: start.occupancy,
-            name: start.name,
-            key: start.key,
-            root: start.root,
+            occupancy,
+            name: project.name,
+            key,
+            root,
             ignored,
-            file: start.file,
+            file,
             replica,
             state: Mutex::new(state),
             rules: Arc::new(RwLock::new(rules)),
-            rules_text: start.rules,
+            rules_text: project.rules,
             seq: watch::Sender::new(seq),
             saved_seq: watch::Sender::new(seq),
             status: watch::Sender::new(status),
-            peers: watch::Sender::new(start.peers),
+            peers: watch::Sender::new(project.peers),
             merged: Notify::new(),
             touched: Notify::new(),
             forced: Notify::new(),
             matching: Notify::new(),
             peer_commits: watch::Sender::new(0),
             rescans: watch::Sender::new(0),
-            paused: watch::Sender::new(start.paused),
+            paused: watch::Sender::new(project.paused),
             stop: CancellationToken::new(),
             unheard: Mutex::new(unheard),
             caught: Mutex::default(),

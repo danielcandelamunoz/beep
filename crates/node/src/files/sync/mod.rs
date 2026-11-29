@@ -60,7 +60,7 @@ use actor::{Entry, FAILED, Phase, Projects, Running, STOPPING, Source, halt};
 pub(crate) use parts::Parts;
 use peer::SyncPool;
 pub(crate) use peer::{ALPN, serve::PeerHandler};
-use project::{Shared, Start};
+use project::Shared;
 pub(crate) use rules::Rules;
 use watch::{Key, Watcher};
 
@@ -532,17 +532,14 @@ impl Syncs {
                 .await;
         }
 
-        let start = Start {
-            name: project.name.clone(),
-            key,
-            root: Arc::new(root),
-            peers: project.peers.clone(),
-            file: self.state_file(key),
-            paused: project.paused,
-            rules: project.rules.clone(),
-            occupancy: self.inner.occupancy.clone(),
-        };
-        let shared = spawn_blocking(move || Shared::load(start)).await??;
+        let (load, file, occupancy) = (
+            project.clone(),
+            self.state_file(key),
+            self.inner.occupancy.clone(),
+        );
+        let shared =
+            spawn_blocking(move || Shared::load(load, key, Arc::new(root), file, occupancy))
+                .await??;
         shared.set_recovery(self.recovery_of(&project.name));
         let task = tokio::spawn(project::run(
             shared.clone(),
