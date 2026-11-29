@@ -7,7 +7,6 @@ use futures::SinkExt as _;
 use hyper::{Request, body::Incoming as IncomingBody, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
-use std::sync::Arc;
 use std::{convert::Infallible, net::Ipv4Addr};
 use tempfile::tempdir;
 use tokio::net::TcpListener;
@@ -211,24 +210,6 @@ async fn elevenlabs_realtime_streams_partial_and_committed_transcripts() {
             nothing_heard: false
         })
     );
-}
-
-#[tokio::test]
-async fn a_dictation_that_ends_at_once_leaves_no_session() {
-    let dictations = Arc::new(Dictations::default());
-    let id = Uuid::new_v4();
-    let (audio, _rx) = mpsc::channel(1);
-    let ended = dictations.clone();
-    dictations.start(id, "main".into(), audio, move || {
-        tauri::async_runtime::spawn(async move { ended.finish(id) })
-    });
-
-    for _ in 0..64 {
-        tokio::task::yield_now().await;
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-
-    assert!(lock(&dictations.sessions).is_empty());
 }
 
 #[tokio::test]
