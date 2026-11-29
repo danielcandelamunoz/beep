@@ -49,7 +49,7 @@ mod tokens;
 mod turns;
 mod types;
 
-use actor::{Actor, Node, Offers, Opening};
+use actor::{Actor, Offers, Opening};
 use backlog::Backlog;
 
 pub(super) use actor::joined as standing;
@@ -436,12 +436,10 @@ impl Session {
         let history = (kind.name == "claude").then(Default::default);
         let actor = Actor {
             live: live_tx,
-            node: Node {
-                alerts,
-                checkouts,
-                stopping,
-                running,
-            },
+            alerts,
+            checkouts,
+            node_stopping: stopping,
+            occupied: running,
             moving: false,
             agent: kind.name.clone(),
             acp_session: None,

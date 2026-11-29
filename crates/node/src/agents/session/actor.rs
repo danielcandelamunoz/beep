@@ -208,18 +208,6 @@ pub(super) struct Opening {
     pub(super) subagents: bool,
 }
 
-/// What the session reaches of the node it runs on.
-pub(super) struct Node {
-    /// Where what the user would want to hear about goes.
-    pub(super) alerts: Arc<AlertHub>,
-    /// What git says of the folder it works in.
-    pub(super) checkouts: Arc<Checkouts>,
-    /// Set once the node is stopping.
-    pub(super) stopping: Arc<AtomicBool>,
-    /// The folder the session runs in, marked to Git sync until it ends.
-    pub(super) running: Option<crate::occupancy::Running>,
-}
-
 /// A turn's end, held while subagents it started run.
 pub(super) struct HeldEnd {
     pub(super) ended: AlertKind,
@@ -229,7 +217,14 @@ pub(super) struct HeldEnd {
 
 pub(super) struct Actor {
     pub(super) live: watch::Sender<Live>,
-    pub(super) node: Node,
+    /// Where what the user would want to hear about goes.
+    pub(super) alerts: Arc<AlertHub>,
+    /// What git says of the folder it works in.
+    pub(super) checkouts: Arc<Checkouts>,
+    /// Set once the node is stopping.
+    pub(super) node_stopping: Arc<AtomicBool>,
+    /// The folder the session runs in, marked to Git sync until it ends.
+    pub(super) occupied: Option<crate::occupancy::Running>,
     /// A move to another machine waits for the turn: queued prompts wait
     /// too.
     pub(super) moving: bool,
@@ -450,7 +445,7 @@ impl Actor {
         // The node stopping ends its sessions, whether it closed them or the
         // service manager stopped the agents first.
         let end = match end {
-            Ok(End::Closed { .. } | End::Exited) if self.node.stopping.load(Ordering::Relaxed) => {
+            Ok(End::Closed { .. } | End::Exited) if self.node_stopping.load(Ordering::Relaxed) => {
                 Ok(End::NodeStopped)
             }
             end => end,
@@ -552,7 +547,7 @@ impl Actor {
             }
         });
         // Released with the end, so a hold taken as `close` returns finds the folder free.
-        drop(self.node.running.take());
+        drop(self.occupied.take());
         *kept = Some(self.live);
         drop(kept);
         crate::events::open_changed();

@@ -701,7 +701,7 @@ impl Actor {
             return;
         };
 
-        self.node.alerts.record(Alert {
+        self.alerts.record(Alert {
             session,
             agent: self.agent.clone(),
             title,
