@@ -389,7 +389,7 @@ body.cbody
                 div#agdiv-bottom.agdiv [data-dock="bottom" hidden role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
                 aside#agpane-bottom.agpane [data-dock="bottom" hidden tabindex="-1"]
                   div.agpane-content
-                    div.agphead
+                    div.agphead [data-strip-dock="bottom"]
                       div.agtabs [role="tablist"]
                       span.agwtw [hidden]
                       button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
@@ -402,96 +402,119 @@ body.cbody
                     div.agpviews
                 div#agpstrip-bottom.agpstrip.tabs [aria-orientation="horizontal" data-dock="bottom" hidden role="tablist"]
               div#agdiv-right.agdiv [aria-orientation="vertical" data-dock="right" role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
-              aside#agpane-right.agpane [data-dock="right" tabindex="-1"] style(flex-basis) (focused)
-                div.agpane-content
-                  div.agphead
-                    div.agtabs [role="tablist"]
-                      button.agtab [aria-selected="false" data-mtab="files" role="tab" title="Files" type="button"]
-                        i style(display)
-                          svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                        span "Files"
-                      button.agtab [aria-selected="false" data-mtab="changes" role="tab" title="Changes" type="button"]
-                        i style(display)
-                          svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                        span "Changes"
-                      button.agtab.on [aria-selected="true" data-mtab="running" role="tab" title="Running" type="button"]
-                        i style(display)
-                          svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                        span "Running"
-                        small "3"
-                    span.agwtw [hidden]
-                    button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
-                    button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
-                      span style(display)
-                        svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                    button.agpbtn [data-pact="fold" title="Hide the pane"]
-                      span style(display)
-                        svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                  div.agpviews
-                    div.agpview.files [hidden]
-                      div.agfbar
-                        input.agffind [aria-label="Filter files" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Filter files" spellcheck="false" value] value=""
-                        label.agfign "Show ignored"
-                          input.dcheck [type="checkbox"] value="on" unchecked
-                        button.agpbtn [data-frefresh="1" title="Read the folders again"] "↻"
-                      div.agtree [aria-busy="false" aria-label="Working files" aria-multiselectable="true" role="tree" tabindex="0"]
-                        div.agtrows style(height)
-                          div#agfile-src.agtr [aria-expanded="false" aria-selected="false" data-ffolder="1" data-fpath="src" data-index="0" draggable="true" role="treeitem" title="src"] style(--d,transform)
-                            span.tw
-                              svg [fill="none" height="10" stroke-linecap="round" stroke-width="2.4" stroke="currentColor" viewBox="0 0 24 24" width="10"]
+              div#agright.agright style(flex-basis)
+                aside#agpane-right.agpane [data-dock="right" tabindex="-1"] (focused)
+                  div.agpane-content
+                    div.agphead [data-strip-dock="right"]
+                      div.agtabs [role="tablist"]
+                        button.agtab [aria-selected="false" data-mtab="files" role="tab" title="Files" type="button"]
+                          i style(display)
                             svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                            span.nm "src"
-                          div#agfile-README.md.agtr [aria-selected="false" data-fpath="README.md" data-index="1" draggable="true" role="treeitem" title="README.md"] style(--d,transform)
-                            span.tw
-                            svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            span.nm "README.md"
-                          div#agfile-package.json.agtr [aria-selected="false" data-fpath="package.json" data-index="2" draggable="true" role="treeitem" title="package.json"] style(--d,transform)
-                            span.tw
-                            svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            span.nm "package.json"
-                            span.gm.modified [title="Changed"] "M"
-                          div#agfile-sample.ts.agtr [aria-selected="false" data-fpath="sample.ts" data-index="3" draggable="true" role="treeitem" title="sample.ts"] style(--d,transform)
-                            span.tw
-                            svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            span.nm "sample.ts"
-                            span.gm.modified [title="Changed"] "M"
-                      div.agpacts
-                        span.meta.mono [title="/srv/project"] "/srv/project"
-                        span [data-fstatus="true" role="status"]
-                        span.sp
-                        span.hint "Cmd-click to select, Shift-click for a range. Cmd+Delete asks before deleting."
-                    div.agpview.running
-                      div.agrunninglist
-                        div.agart.agrunningrow
-                          span.t [data-whole="41" title="Click to show the whole command and its processes"]
-                            b "npm run dev"
-                            small "since 01:20"
-                            span.ports
-                              a.page [data-port="true" href="http://localhost:5173" title="Open in the browser"] ":5173"
-                          span.r
-                            button.dbtn [data-pid="41" type="button"] "Stop"
-                        div.agart.agrunningrow
-                          span.t [data-whole="42" title="Click to show the whole command and its processes"]
-                            b "cargo watch -x check"
-                            small "since 01:20"
-                          span.r
-                            button.dbtn [data-pid="42" type="button"] "Stop"
-                        div.agart.agrunningrow.whole
-                          span.t [data-whole="43" title="Click to fold"]
-                            b "/usr/bin/zsh -c source /srv/home/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && eval 'npm run test:browser' < /dev/null"
-                            small "since 01:20 · 3 more processes"
-                            small.child [title="npm run test:browser"] "44 npm run test:browser"
-                            small.child [title="node /srv/project/node_modules/.bin/playwright test"] "45 node playwright test"
-                            small.child [title="/srv/cache/ms-playwright/chromium_headless_shell/chrome-headless-shell --headless"] "46 chrome-headless-shell --headless"
-                          span.r
-                            button.dbtn [data-pid="43" type="button"] "Stop"
-                      div.agpacts
-                        span.meta "build-box · closing the session stops these"
-                        span.sp
-                        button.dbtn.warn [data-stop-all="true" type="button"] "Stop all"
-                      div.agrunningerror.derr [hidden role="status"]
+                          span "Files"
+                        button.agtab [aria-selected="false" data-mtab="changes" role="tab" title="Changes" type="button"]
+                          i style(display)
+                            svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                          span "Changes"
+                        button.agtab.on [aria-selected="true" data-mtab="running" role="tab" title="Running" type="button"]
+                          i style(display)
+                            svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                          span "Running"
+                          small "3"
+                      span.agwtw [hidden]
+                      button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
+                      button.agpbtn [data-pact="split" title="Split active tab down"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="fold" title="Hide the pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                    div.agpviews
+                      div.agpview.files [hidden]
+                        div.agfbar
+                          input.agffind [aria-label="Filter files" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Filter files" spellcheck="false" value] value=""
+                          label.agfign "Show ignored"
+                            input.dcheck [type="checkbox"] value="on" unchecked
+                          button.agpbtn [data-frefresh="1" title="Read the folders again"] "↻"
+                        div.agtree [aria-busy="false" aria-label="Working files" aria-multiselectable="true" role="tree" tabindex="0"]
+                          div.agtrows style(height)
+                            div#agfile-src.agtr [aria-expanded="false" aria-selected="false" data-ffolder="1" data-fpath="src" data-index="0" draggable="true" role="treeitem" title="src"] style(--d,transform)
+                              span.tw
+                                svg [fill="none" height="10" stroke-linecap="round" stroke-width="2.4" stroke="currentColor" viewBox="0 0 24 24" width="10"]
+                              svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                              span.nm "src"
+                            div#agfile-README.md.agtr [aria-selected="false" data-fpath="README.md" data-index="1" draggable="true" role="treeitem" title="README.md"] style(--d,transform)
+                              span.tw
+                              svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              span.nm "README.md"
+                            div#agfile-package.json.agtr [aria-selected="false" data-fpath="package.json" data-index="2" draggable="true" role="treeitem" title="package.json"] style(--d,transform)
+                              span.tw
+                              svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              span.nm "package.json"
+                              span.gm.modified [title="Changed"] "M"
+                            div#agfile-sample.ts.agtr [aria-selected="false" data-fpath="sample.ts" data-index="3" draggable="true" role="treeitem" title="sample.ts"] style(--d,transform)
+                              span.tw
+                              svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              span.nm "sample.ts"
+                              span.gm.modified [title="Changed"] "M"
+                        div.agpacts
+                          span.meta.mono [title="/srv/project"] "/srv/project"
+                          span [data-fstatus="true" role="status"]
+                          span.sp
+                          span.hint "Cmd-click to select, Shift-click for a range. Cmd+Delete asks before deleting."
+                      div.agpview.running
+                        div.agrunninglist
+                          div.agart.agrunningrow
+                            span.t [data-whole="41" title="Click to show the whole command and its processes"]
+                              b "npm run dev"
+                              small "since 01:20"
+                              span.ports
+                                a.page [data-port="true" href="http://localhost:5173" title="Open in the browser"] ":5173"
+                            span.r
+                              button.dbtn [data-pid="41" type="button"] "Stop"
+                          div.agart.agrunningrow
+                            span.t [data-whole="42" title="Click to show the whole command and its processes"]
+                              b "cargo watch -x check"
+                              small "since 01:20"
+                            span.r
+                              button.dbtn [data-pid="42" type="button"] "Stop"
+                          div.agart.agrunningrow.whole
+                            span.t [data-whole="43" title="Click to fold"]
+                              b "/usr/bin/zsh -c source /srv/home/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && eval 'npm run test:browser' < /dev/null"
+                              small "since 01:20 · 3 more processes"
+                              small.child [title="npm run test:browser"] "44 npm run test:browser"
+                              small.child [title="node /srv/project/node_modules/.bin/playwright test"] "45 node playwright test"
+                              small.child [title="/srv/cache/ms-playwright/chromium_headless_shell/chrome-headless-shell --headless"] "46 chrome-headless-shell --headless"
+                            span.r
+                              button.dbtn [data-pid="43" type="button"] "Stop"
+                        div.agpacts
+                          span.meta "build-box · closing the session stops these"
+                          span.sp
+                          button.dbtn.warn [data-stop-all="true" type="button"] "Stop all"
+                        div.agrunningerror.derr [hidden role="status"]
+                div#agdiv-rightBottom.agdiv [data-dock="rightBottom" hidden role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
+                aside#agpane-rightBottom.agpane [data-dock="rightBottom" hidden tabindex="-1"]
+                  div.agpane-content
+                    div.agphead [data-strip-dock="rightBottom"]
+                      div.agtabs [role="tablist"]
+                      span.agwtw [hidden]
+                      button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
+                      button.agpbtn [data-pact="merge" title="Merge into top pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="fold" title="Hide the pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                    div.agpviews
+                div#agpstrip-rightBottom.agpstrip.tabs [aria-orientation="horizontal" data-dock="rightBottom" hidden role="tablist"]
               div#agpstrip-right.agpstrip.tabs [aria-orientation="vertical" data-dock="right" hidden role="tablist"]
               div#agdropzone.agdropzone [hidden]
+              div#agtabmark.agtabmark [hidden]
         div.asst-list.pj-list [hidden]
       div.cc-box [hidden]
       div.cc-box [hidden]

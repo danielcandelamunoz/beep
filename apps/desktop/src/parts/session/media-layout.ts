@@ -19,20 +19,22 @@ import { shell as windowShell } from "../center/window-shell.tsx";
 
 // ----- The pane's place -----
 
-/// The session's shell, the conversation with the bottom dock under it, and each dock.
+/// The session's shell, the conversation with the bottom dock under it, the right column, and each dock.
 export const shellRef = createRef<HTMLDivElement>();
 export const mainRef = createRef<HTMLDivElement>();
-export const paneRefs: Record<Dock, RefObject<HTMLElement | null>> = { right: createRef(), bottom: createRef() };
+export const rightRef = createRef<HTMLDivElement>();
+export const paneRefs: Record<Dock, RefObject<HTMLElement | null>> = { right: createRef(), rightBottom: createRef(), bottom: createRef() };
 /// The strip a folded dock leaves.
-export const stripRefs: Record<Dock, RefObject<HTMLElement | null>> = { right: createRef(), bottom: createRef() };
+export const stripRefs: Record<Dock, RefObject<HTMLElement | null>> = { right: createRef(), rightBottom: createRef(), bottom: createRef() };
 
 export const shell = () => shellRef.current?.isConnected ? shellRef.current : null;
 export const main = () => mainRef.current?.isConnected ? mainRef.current : null;
+export const rightCol = () => rightRef.current?.isConnected ? rightRef.current : null;
 export const paneOf = (d: Dock) => paneRefs[d].current?.isConnected ? paneRefs[d].current : null;
 
-/// The shell's width and the conversation's height, as last read, and the shell
-/// the pane's resize watcher follows.
-let sized: { shell: HTMLElement; width: number; height: number } | null = null;
+/// The shell's width and height and the conversation column's height, as last read,
+/// and the shell the pane's resize watcher follows.
+let sized: { shell: HTMLElement; width: number; height: number; shellHeight: number } | null = null;
 let watched: HTMLElement | null = null;
 
 /// The pane's resize watcher follows `el` now, or nothing. The same shell
@@ -47,15 +49,16 @@ export function shellResized() {
   sized = null;
 }
 
-/// The shell's width and the conversation's height. Kept until the watcher sees the
+/// The shell's width and height and the main column's height. Kept until the watcher sees the
 /// shell resize, so renders and visibility checks force no layout; read each time
 /// while no watcher follows the shell, or while it is hidden, as it can show before
 /// the watcher hears of it. Zero without a shell.
-export function shellSize(): { width: number; height: number } {
+export function shellSize(): { width: number; height: number; shellHeight: number } {
   const el = shell();
-  if (!el) return { width: 0, height: 0 };
+  if (!el) return { width: 0, height: 0, shellHeight: 0 };
   if (sized?.shell === el && watched === el) return sized;
-  const size = { shell: el, width: el.clientWidth, height: main()?.clientHeight ?? 0 };
+  const shellHeight = el.clientHeight;
+  const size = { shell: el, width: el.clientWidth, height: main()?.clientHeight ?? shellHeight, shellHeight };
   sized = size.width > 0 ? size : null;
   return size;
 }
@@ -112,12 +115,15 @@ function chatsListCrowded(rightShown: boolean): boolean {
 
 /// The tabs in each dock, as the shell's width lets them sit.
 export function docked(): Record<Dock, string[]> {
-  return splitTabs(paneModel.getState().layout, tabIds(), dockWidth(), P.moved);
+  return splitTabs(paneModel.getState().layout, tabIds(), dockWidth(), P.moved, P.order);
 }
 
 /// The dock tab `id` shows in now.
 export function dockOf(id: string): Dock {
-  return docked().bottom.includes(id) ? "bottom" : "right";
+  const split = docked();
+  if (split.bottom.includes(id)) return "bottom";
+  if (split.rightBottom.includes(id)) return "rightBottom";
+  return "right";
 }
 
 // ----- The model the docks draw -----
@@ -148,9 +154,23 @@ interface DockPlace {
   size: number | null;
 }
 
+export type DropIconKind = "right" | "bottom" | "split";
+
+export interface DragTarget {
+  key: string;
+  to: Dock;
+  mode?: "keepTop" | "pushDown";
+  insertIndex?: number;
+  zone: Box | null;
+  icon?: DropIconKind;
+  label?: string;
+  stripDock?: Dock;
+  mark?: { left: number; top: number; height: number };
+}
+
 /// A tab being dragged: its strip item, whether its dock shows it, and the
-/// dock it would drop in, with where that dock is in the shell.
-interface DragModel { item: PaneTabItem; selected: boolean; to: Dock | null; zone: Box | null }
+/// target dock or strip slot it would land in.
+interface DragModel { item: PaneTabItem; selected: boolean; target: DragTarget | null }
 
 export interface PaneModel {
   /// The tab on screen in each dock: a tab's id, `FILES`, `ARTS` or `SUBS`.
@@ -178,8 +198,8 @@ export interface PaneModel {
   worktrees: WorktreeMenuModel | null;
   places: Record<Dock, DockPlace>;
   narrow: boolean;
-  /// The dock filling the session now: the zoomed one, or the right pane over a narrow window's conversation.
-  zoomed: Dock | null;
+  /// The dock (or whole split right column) filling the session now.
+  zoomed: Dock | "rightColumn" | null;
   /// The chats list steps aside so the right pane fits beside the conversation.
   crowded: boolean;
   /// The divider being dragged.
@@ -193,8 +213,8 @@ export interface PaneModel {
 const HIDDEN: DockPlace = { shown: false, strip: false, size: null };
 
 export const paneModel = createStore<PaneModel>(() => ({
-  on: { right: FILES, bottom: FILES }, layout: { ...DEFAULT_LAYOUT }, zoom: null, wideFolded: null, phoneShown: false,
-  tabs: [], subs: [], subCount: 0, split: null, counts: { running: 0, artifacts: 0, agents: null, device: false }, changes: false, entries: false, worktrees: null, places: { right: HIDDEN, bottom: HIDDEN }, narrow: false, zoomed: null, crowded: false, resizing: null, drag: null, phone: null, log: false,
+  on: { right: FILES, rightBottom: FILES, bottom: FILES }, layout: { ...DEFAULT_LAYOUT }, zoom: null, wideFolded: null, phoneShown: false,
+  tabs: [], subs: [], subCount: 0, split: null, counts: { running: 0, artifacts: 0, agents: null, device: false }, changes: false, entries: false, worktrees: null, places: { right: HIDDEN, rightBottom: HIDDEN, bottom: HIDDEN }, narrow: false, zoomed: null, crowded: false, resizing: null, drag: null, phone: null, log: false,
 }));
 
 /// Sets part of the model; React draws it with the rest of the event.
@@ -229,23 +249,39 @@ export function place(extra: Partial<PaneModel> = {}) {
   if (!extra.split && !paneModel.getState().split) return;
   const split = extra.split ?? docked();
   if (!el || !box) { setPaneModel({ ...extra, split }); return; }
-  const { width, height } = shellSize();
+  const { width, height, shellHeight } = shellSize();
   const narrow = dockWidth() < SIDE_BY_SIDE_MIN;
   const over = foldNarrow();
   const { layout, zoom: asked } = paneModel.getState();
   const priorPlaces = paneModel.getState().places;
   const places = { ...priorPlaces };
-  const rightAvailable = rightPaneAvailable(split.right);
+  const rightTabs = [...split.right, ...split.rightBottom];
+  const rightAvailable = rightPaneAvailable(rightTabs);
   let placesChanged = false;
 
   for (const d of DOCKS) {
-    const has = !!P.session && split[d].length > 0 && (d === "bottom" || rightAvailable);
-    const shown = has && !layout.hidden[d];
-    const total = d === "right" ? width : height;
+    let has = false, shown = false, strip = false, total = height;
+    if (d === "right") {
+      has = !!P.session && rightTabs.length > 0 && rightAvailable;
+      shown = has && !layout.hidden.right;
+      strip = has && layout.hidden.right;
+      total = width;
+    } else if (d === "rightBottom") {
+      const colShown = !!P.session && rightTabs.length > 0 && rightAvailable && !layout.hidden.right;
+      has = colShown && split.rightBottom.length > 0;
+      shown = has && !layout.hidden.rightBottom;
+      strip = has && layout.hidden.rightBottom;
+      total = shellHeight;
+    } else {
+      has = !!P.session && split.bottom.length > 0;
+      shown = has && !layout.hidden.bottom;
+      strip = has && layout.hidden.bottom;
+      total = height;
+    }
     const size = shown ? paneSize(d, layout[d], total) : priorPlaces[d].size;
     const prev = priorPlaces[d];
-    if (prev.shown !== shown || prev.strip !== (has && layout.hidden[d]) || prev.size !== size) {
-      places[d] = { shown, strip: has && layout.hidden[d], size };
+    if (prev.shown !== shown || prev.strip !== strip || prev.size !== size) {
+      places[d] = { shown, strip, size };
       placesChanged = true;
     }
   }
@@ -256,7 +292,8 @@ export function place(extra: Partial<PaneModel> = {}) {
   // On a narrow window the right pane, when open, covers the conversation. An assistant chat's
   // list steps aside instead, when that gives the pane room beside it.
   const crowded = chatsListCrowded(places.right.shown);
-  const zoomed = over && places.right.shown && !crowded ? "right" : zoom;
+  const narrowOver = over && places.right.shown && !crowded;
+  const zoomed: Dock | "rightColumn" | null = narrowOver && !zoom ? (places.rightBottom.shown ? "rightColumn" : "right") : zoom;
   const priorSplit = paneModel.getState().split;
   const sameSplit = priorSplit && DOCKS.every(d => priorSplit[d].length === split[d].length && priorSplit[d].every((id, i) => id === split[d][i]));
   setPaneModel({ ...extra, split: sameSplit ? priorSplit : split, places: placesChanged ? places : priorPlaces, zoom, narrow, zoomed, crowded });

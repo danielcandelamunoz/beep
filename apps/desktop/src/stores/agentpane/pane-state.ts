@@ -153,6 +153,8 @@ export const P = {
   session: null as PaneSession | null,
   /// Tabs moved to a dock whose move is not kept (a picture by its data URL).
   moved: new Map<string, Dock>(),
+  /// Live tab order including non-keepable tabs for the open session.
+  order: [] as string[],
   watch: null as ResizeObserver | null,
   /// A tab drag just ended: the click that follows it does nothing.
   dragged: false,

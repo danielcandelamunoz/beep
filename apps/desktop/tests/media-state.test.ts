@@ -1,6 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_LAYOUT, KEPT_TABS, SIDE_BY_SIDE_MIN, ZOOM_MAX, MEDIA_EXTENSIONS, mediaKind, baseName, isCloseKey, leavesTerminal, moveTab, pinchStep, readLayout, resolvePath, splitTabs, tabDock, withFolded, zoomAt, type Touches } from "../src/stores/agentpane/media-state.ts";
+import {
+  DEFAULT_LAYOUT,
+  KEPT_TABS,
+  SIDE_BY_SIDE_MIN,
+  ZOOM_MAX,
+  MEDIA_EXTENSIONS,
+  mediaKind,
+  baseName,
+  isCloseKey,
+  leavesTerminal,
+  moveTab,
+  paneSize,
+  pinchStep,
+  readLayout,
+  reorderTabIds,
+  resolvePath,
+  splitTabs,
+  tabDock,
+  withFolded,
+  withTabOrder,
+  zoomAt,
+  type Touches,
+} from "../src/stores/agentpane/media-state.ts";
 
 test("a relative path is the session folder's", () => {
   assert.equal(resolvePath("/srv/project", "out/a.glb"), "/srv/project/out/a.glb");
@@ -16,33 +38,71 @@ test("a stored layout that does not read is the default", () => {
   assert.deepEqual(readLayout(null), DEFAULT_LAYOUT);
   assert.deepEqual(readLayout("not json"), DEFAULT_LAYOUT);
   assert.deepEqual(readLayout("[1]"), { ...DEFAULT_LAYOUT });
-  // One from before tabs had docks: folded is both docks folded.
+  // One from before tabs had docks: folded is all docks folded.
   assert.deepEqual(readLayout('{"dock":"bottom","right":412.4,"bottom":-3,"hidden":true}'),
-    { dock: "bottom", right: 412, bottom: null, hidden: { right: true, bottom: true }, tabs: {} });
+    { dock: "bottom", right: 412, rightBottom: null, bottom: null, hidden: { right: true, rightBottom: true, bottom: true }, tabs: {}, order: [] });
   assert.deepEqual(readLayout('{"dock":"left","right":"wide"}'), DEFAULT_LAYOUT);
-  assert.deepEqual(readLayout('{"hidden":{"bottom":true},"tabs":{"files":"right","term:a":"bottom","x":"left","data:image/png;base64,AA":"bottom"}}'),
-    { ...DEFAULT_LAYOUT, hidden: { right: false, bottom: true }, tabs: { files: "right", "term:a": "bottom" } });
+  assert.deepEqual(readLayout('{"hidden":{"bottom":true},"tabs":{"files":"right","changes":"rightBottom","term:a":"bottom","x":"left","data:image/png;base64,AA":"bottom"}}'),
+    { ...DEFAULT_LAYOUT, hidden: { right: false, rightBottom: false, bottom: true }, tabs: { files: "right", changes: "rightBottom", "term:a": "bottom" } });
   // What reads back is its own: changing it leaves the default alone.
   readLayout(null).hidden.right = true;
   assert.equal(DEFAULT_LAYOUT.hidden.right, false);
 });
 
 test("a tab dragged to a dock stays there", () => {
-  const moved = moveTab({ ...DEFAULT_LAYOUT, hidden: { right: false, bottom: true } }, "term:fix-login", "bottom");
+  const moved = moveTab({ ...DEFAULT_LAYOUT, hidden: { right: false, rightBottom: false, bottom: true } }, "term:fix-login", "bottom");
   assert.equal(tabDock(moved, "term:fix-login"), "bottom");
   assert.equal(tabDock(moved, "files"), "right");
   // The dock it went to unfolds.
   assert.equal(moved.hidden.bottom, false);
   assert.deepEqual(readLayout(JSON.stringify(moved)), moved);
-  // Both docks show their tabs, on a narrow window too, where the right pane folds to its
+  // Docks show their tabs, on a narrow window too, where the right pane folds to its
   // strip; a phone, laid out at width 0, shows them all at the bottom.
   const ids = ["files", "term:fix-login", "/srv/a.png"];
-  assert.deepEqual(splitTabs(moved, ids, 1200), { right: ["files", "/srv/a.png"], bottom: ["term:fix-login"] });
-  assert.deepEqual(splitTabs(moved, ids, SIDE_BY_SIDE_MIN - 1), { right: ["files", "/srv/a.png"], bottom: ["term:fix-login"] });
-  assert.deepEqual(splitTabs(moved, ids, 0), { right: [], bottom: ids });
+  assert.deepEqual(splitTabs(moved, ids, 1200), { right: ["files", "/srv/a.png"], rightBottom: [], bottom: ["term:fix-login"] });
+  assert.deepEqual(splitTabs(moved, ids, SIDE_BY_SIDE_MIN - 1), { right: ["files", "/srv/a.png"], rightBottom: [], bottom: ["term:fix-login"] });
+  assert.deepEqual(splitTabs(moved, ids, 0), { right: [], rightBottom: [], bottom: ids });
   // Back to the right: the bottom dock has no tabs, so it goes.
   const back = moveTab(moved, "term:fix-login", "right");
-  assert.deepEqual(splitTabs(back, ids, 1200), { right: ids, bottom: [] });
+  assert.deepEqual(splitTabs(back, ids, 1200), { right: ids, rightBottom: [], bottom: [] });
+});
+
+test("splitting the right column places tabs in rightBottom and promotes them if right empties", () => {
+  const split = moveTab({ ...DEFAULT_LAYOUT, hidden: { right: true, rightBottom: true, bottom: false } }, "changes", "rightBottom");
+  // Moving to rightBottom unfolds both rightBottom and the right column.
+  assert.deepEqual(split.hidden, { right: false, rightBottom: false, bottom: false });
+  assert.deepEqual(splitTabs(split, ["files", "changes", "artifacts"], 1200), {
+    right: ["files", "artifacts"],
+    rightBottom: ["changes"],
+    bottom: [],
+  });
+  // When no tabs remain in right (e.g. a session with only the tab in rightBottom), rightBottom promotes into right.
+  assert.deepEqual(splitTabs(split, ["changes"], 1200), {
+    right: ["changes"],
+    rightBottom: [],
+    bottom: [],
+  });
+  // On a phone (width 0), rightBottom joins bottom too.
+  assert.deepEqual(splitTabs(split, ["files", "changes"], 0), {
+    right: [],
+    rightBottom: [],
+    bottom: ["files", "changes"],
+  });
+  assert.equal(paneSize("rightBottom", null, 800), 384);
+  assert.equal(paneSize("rightBottom", 50, 800), 140);
+  assert.equal(paneSize("rightBottom", 780, 800), 660);
+});
+
+test("reordering tabs within a strip persists keepable order and leaves newly added tabs at the end", () => {
+  assert.deepEqual(reorderTabIds(["files", "changes", "artifacts"], "changes", 0), ["changes", "files", "artifacts"]);
+  assert.deepEqual(reorderTabIds(["files", "changes", "artifacts"], "files", 3), ["changes", "artifacts", "files"]);
+  const ordered = withTabOrder(DEFAULT_LAYOUT, ["changes", "files"]);
+  assert.deepEqual(readLayout(JSON.stringify(ordered)).order, ["changes", "files"]);
+  assert.deepEqual(splitTabs(ordered, ["files", "changes", "running"], 1200), {
+    right: ["changes", "files", "running"],
+    rightBottom: [],
+    bottom: [],
+  });
 });
 
 test("only the newest tab moves are kept, and none of a picture by its data", () => {
@@ -55,7 +115,7 @@ test("only the newest tab moves are kept, and none of a picture by its data", ()
   // A move the window does not keep still counts while it is open.
   const m = new Map([["data:image/png;base64,AA", "bottom" as const]]);
   assert.deepEqual(splitTabs(DEFAULT_LAYOUT, ["files", "data:image/png;base64,AA"], 1200, m),
-    { right: ["files"], bottom: ["data:image/png;base64,AA"] });
+    { right: ["files"], rightBottom: [], bottom: ["data:image/png;base64,AA"] });
 });
 
 test("zooming keeps the point under the pointer in place", () => {
@@ -101,6 +161,6 @@ test("SVG files use the image viewer and appear among media links", () => {
 
 test("folding a dock leaves the layout it came from as it was", () => {
   const folded = withFolded(DEFAULT_LAYOUT, "right", true);
-  assert.deepEqual(folded.hidden, { right: true, bottom: false });
-  assert.deepEqual(DEFAULT_LAYOUT.hidden, { right: false, bottom: false });
+  assert.deepEqual(folded.hidden, { right: true, rightBottom: false, bottom: false });
+  assert.deepEqual(DEFAULT_LAYOUT.hidden, { right: false, rightBottom: false, bottom: false });
 });

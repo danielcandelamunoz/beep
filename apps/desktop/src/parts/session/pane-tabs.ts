@@ -50,13 +50,17 @@ export function closeTab(id: string) {
   // A shell still starting is stopped once it is there.
   if (tab.kind === "term") tab.closed = true;
   const d = dockOf(id);
+  const wasSplitRight = docked().rightBottom.length > 0;
   dropTab(tab);
   paneModel.setState(s => ({ tabs: s.tabs.filter(t => t !== tab) }));
   P.moved.delete(id);
 
-  // The neighbour in the same dock shows next.
-  if (paneModel.getState().on[d] === id) {
-    const left = docked()[d];
+  // The neighbour in the same dock shows next (or the promoted tab when right top emptied).
+  const nextSplit = docked();
+  if (d === "right" && wasSplitRight && nextSplit.rightBottom.length === 0 && nextSplit.right.includes(paneModel.getState().on.rightBottom)) {
+    setOn("right", paneModel.getState().on.rightBottom);
+  } else if (paneModel.getState().on[d] === id) {
+    const left = nextSplit[d];
     const source = tab.exported?.source.tab;
     setOn(d, source && left.includes(source) ? source : openTabs().slice(i).find(t => left.includes(t.id))?.id ?? left.at(-1) ?? FILES);
   }

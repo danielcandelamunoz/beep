@@ -104,7 +104,8 @@ function followed(): Follow[] {
 
   const tabs = openTabs().flatMap((t): Follow[] => {
     if (t.error) return [];
-    const shown = !t.viewHidden && !paneModel.getState().layout.hidden[dockOf(t.id)];
+    const d = dockOf(t.id), { hidden } = paneModel.getState().layout;
+    const shown = !t.viewHidden && !hidden[d] && !(d === "rightBottom" && hidden.right);
 
     if (t.kind === "text" && t.rel) {
       const root = t.root ?? s.cwd, path = t.rel;

@@ -6,7 +6,7 @@ import { showFailure } from "../../ui/failbanner-view.tsx";
 import { invoke } from "../../ui/tauri.ts";
 import { S, windowRequests } from "../../stores/bar/core.ts";
 import { type Dock, frameKey, onZoomKey, paneSize } from "../../stores/agentpane/media-state.ts";
-import { dockHolding, docked, drawPaneNow, foldNarrow, main, paneModel, paneOf, place, setHidden, shell, shellSize, shownDocks } from "./media-layout.ts";
+import { dockHolding, docked, drawPaneNow, foldNarrow, main, paneModel, paneOf, place, rightCol, setHidden, shell, shellSize, shownDocks } from "./media-layout.ts";
 import { openPreviewExport, showTab } from "./media.ts";
 import { rememberPane, saveLayout } from "./pane-memory.ts";
 import { P } from "../../stores/agentpane/pane-state.ts";
@@ -132,30 +132,33 @@ window.addEventListener("keydown", e => {
 /// Sets dock `dock`'s size, or the default for null, as the shell allows.
 function resize(dock: Dock, size: number | null) {
   if (!shell() || !main()) return;
-  const { width, height } = shellSize();
-  paneModel.setState(s => ({ layout: { ...s.layout, [dock]: size == null ? null : paneSize(dock, size, dock === "right" ? width : height) } }));
+  const { width, height, shellHeight } = shellSize();
+  const total = dock === "right" ? width : dock === "rightBottom" ? shellHeight : height;
+  paneModel.setState(s => ({ layout: { ...s.layout, [dock]: size == null ? null : paneSize(dock, size, total) } }));
   place();
 }
 
 /// A drag of dock `dock`'s divider. While it moves only the dock's size, a
 /// CSS variable on its element, changes; the layout takes it when the drag ends.
 export function dividerDrag(dock: Dock) {
-  const el = shell(), box = main(), pane = paneOf(dock);
-  if (!el || !box || !pane) return;
+  const el = shell(), box = main(), col = rightCol();
+  const target = dock === "right" ? col : paneOf(dock);
+  const host = dock === "right" ? el : dock === "rightBottom" ? col : box;
+  if (!el || !box || !target || !host) return;
   paneModel.setState({ resizing: dock });
   const right = dock === "right";
-  const r = (right ? el : box).getBoundingClientRect();
-  const total = right ? el.clientWidth : box.clientHeight;
+  const r = host.getBoundingClientRect();
+  const total = right ? host.clientWidth : host.clientHeight;
   let size: number | null = null;
   return {
     move: (ev: PointerEvent) => {
       size = paneSize(dock, right ? r.right - ev.clientX : r.bottom - ev.clientY, total);
-      pane.style.setProperty("--drag-size", `${size}px`);
+      target.style.setProperty("--drag-size", `${size}px`);
     },
     end: () => {
       paneModel.setState({ resizing: null });
       if (size !== null) resize(dock, size);
-      pane.style.removeProperty("--drag-size");
+      target.style.removeProperty("--drag-size");
       saveLayout();
     },
   };
@@ -169,11 +172,11 @@ export function resetDivider(dock: Dock) {
 
 /// Arrow keys on a divider grow or shrink its dock; false for other keys.
 export function dividerKey(dock: Dock, key: string) {
-  const pane = paneOf(dock);
+  const target = dock === "right" ? rightCol() : paneOf(dock);
   const grow: Record<string, number> = dock === "right" ? { ArrowLeft: 1, ArrowRight: -1 } : { ArrowUp: 1, ArrowDown: -1 };
   const by = grow[key];
-  if (!by || !pane) return false;
-  const now = dock === "right" ? pane.offsetWidth : pane.offsetHeight;
+  if (!by || !target) return false;
+  const now = dock === "right" ? target.offsetWidth : target.offsetHeight;
   resize(dock, now + by * ARROW_STEP);
   saveLayout();
   return true;

@@ -102,22 +102,35 @@ export const RUNNING = "running";
 export const DEVICE = "device";
 export const AGENTS = "agents";
 
-export type Dock = "right" | "bottom";
+export type Dock = "right" | "rightBottom" | "bottom";
 
-export const DOCKS: readonly Dock[] = ["right", "bottom"];
+export const DOCKS: readonly Dock[] = ["right", "rightBottom", "bottom"];
+
+export const isRightDock = (d: Dock): d is "right" | "rightBottom" => d === "right" || d === "rightBottom";
 
 /// The pane's place in one window.
 export interface PaneLayout {
   dock: Dock;
   right: number | null;
+  rightBottom: number | null;
   bottom: number | null;
   /// The docks folded to a strip.
   hidden: Record<Dock, boolean>;
   /// The dock each tab was dragged to, by the tab's id, oldest first.
   tabs: Record<string, Dock>;
+  /// Explicit tab strip ordering, kept for tabs that persist across sessions.
+  order: string[];
 }
 
-export const DEFAULT_LAYOUT: PaneLayout = { dock: "right", right: null, bottom: null, hidden: { right: false, bottom: false }, tabs: {} };
+export const DEFAULT_LAYOUT: PaneLayout = {
+  dock: "right",
+  right: null,
+  rightBottom: null,
+  bottom: null,
+  hidden: { right: false, rightBottom: false, bottom: false },
+  tabs: {},
+  order: [],
+};
 
 /// The most tabs whose dock is kept: the newest moves.
 export const KEPT_TABS = 40;
@@ -128,19 +141,21 @@ const CONV_MIN_WIDTH = 360;
 /// The lowest a bottom pane and the conversation above it get.
 const BOTTOM_MIN = 150;
 const CONV_MIN_HEIGHT = 200;
+/// The lowest each half of a vertically split right column gets.
+const RIGHT_SPLIT_MIN = 140;
 /// The conversation's least width beside a right pane before that pane folds to its strip.
 const CONV_BESIDE_MIN = 600;
 /// Narrower than this, the right pane folds to its strip and opens over the conversation.
 export const SIDE_BY_SIDE_MIN = RIGHT_MIN + CONV_BESIDE_MIN + 60;
 
-const isDock = (x: unknown): x is Dock => x === "right" || x === "bottom";
+export const isDock = (x: unknown): x is Dock => x === "right" || x === "rightBottom" || x === "bottom";
 
 /// Whether a tab's dock is worth keeping: not a picture's, whose id is
 /// its data URL and which is not there next time.
-const keepable = (id: string) => !id.startsWith("data:") && id.length <= 1024;
+export const keepable = (id: string) => !id.startsWith("data:") && id.length <= 1024;
 
 /// A stored layout, read back; anything that does not read is the default.
-/// One from before tabs had docks folds both docks or neither.
+/// One from before tabs had docks folds all docks or none.
 export function readLayout(raw: string | null): PaneLayout {
   let v: unknown;
   try { v = raw ? JSON.parse(raw) : null; } catch { v = null; }
@@ -154,17 +169,28 @@ export function readLayout(raw: string | null): PaneLayout {
     for (const [id, d] of Object.entries(o.tabs).slice(-KEPT_TABS)) if (isDock(d) && keepable(id)) tabs[id] = d;
   }
 
+  const order: string[] = [];
+  if (Array.isArray(o.order)) {
+    for (const item of o.order) {
+      if (typeof item === "string" && keepable(item) && !order.includes(item)) order.push(item);
+    }
+  }
+
   return {
     dock: o.dock === "bottom" ? "bottom" : "right",
     right: size(o.right),
+    rightBottom: size(o.rightBottom),
     bottom: size(o.bottom),
-    hidden: folded ? { right: folded.right === true, bottom: folded.bottom === true } : { right: o.hidden === true, bottom: o.hidden === true },
+    hidden: folded
+      ? { right: folded.right === true, rightBottom: folded.rightBottom === true, bottom: folded.bottom === true }
+      : { right: o.hidden === true, rightBottom: o.hidden === true, bottom: o.hidden === true },
     tabs,
+    order: order.slice(-KEPT_TABS),
   };
 }
 
 function copyLayout(l: PaneLayout): PaneLayout {
-  return { ...l, hidden: { ...l.hidden }, tabs: { ...l.tabs } };
+  return { ...l, hidden: { ...l.hidden }, tabs: { ...l.tabs }, order: [...l.order] };
 }
 
 /// `l` with dock `d` folded or shown.
@@ -184,15 +210,64 @@ export function moveTab(l: PaneLayout, id: string, to: Dock): PaneLayout {
   delete out.tabs[id];
   if (keepable(id)) out.tabs[id] = to;
   out.hidden[to] = false;
+  if (to === "rightBottom") out.hidden.right = false;
+  if (out.order.includes(id)) out.order = [...out.order.filter(x => x !== id), ...(keepable(id) ? [id] : [])].slice(-KEPT_TABS);
   out.tabs = Object.fromEntries(Object.entries(out.tabs).slice(-KEPT_TABS));
   return out;
 }
 
+/// Inserts `id` into `dockTabs` at `index` (before removing `id` when already in `dockTabs`).
+export function reorderTabIds(dockTabs: readonly string[], id: string, index: number): string[] {
+  const next = [...dockTabs];
+  const old = next.indexOf(id);
+  let target = index;
+  if (old >= 0) {
+    next.splice(old, 1);
+    if (old < target) target--;
+  }
+  target = Math.max(0, Math.min(next.length, target));
+  next.splice(target, 0, id);
+  return next;
+}
+
+/// `l` with `ordered` recorded as the strip order of a dock's tabs.
+export function withTabOrder(l: PaneLayout, ordered: readonly string[]): PaneLayout {
+  const out = copyLayout(l);
+  const kept = ordered.filter(keepable);
+  const set = new Set(kept);
+  out.order = [...out.order.filter(id => !set.has(id)), ...kept].slice(-KEPT_TABS);
+  return out;
+}
+
+function applyTabOrder(ids: string[], order: readonly string[]): string[] {
+  if (ids.length < 2 || !order.length) return ids;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const base = order.length;
+  return ids
+    .map((id, idx) => ({ id, key: rank.get(id) ?? base + idx }))
+    .sort((a, b) => a.key - b.key)
+    .map(entry => entry.id);
+}
+
 /// The tabs `ids` split between the docks in a shell `width` wide: where each
-/// sits, or all at the bottom when a right dock does not fit.
-export function splitTabs(l: PaneLayout, ids: readonly string[], width: number, moved: ReadonlyMap<string, Dock> = new Map()): Record<Dock, string[]> {
-  const out: Record<Dock, string[]> = { right: [], bottom: [] };
+/// sits, or all at the bottom when a right dock does not fit. When `right` has
+/// no tabs, `rightBottom` promotes into `right` so the right column never
+/// renders a lone bottom half.
+export function splitTabs(
+  l: PaneLayout,
+  ids: readonly string[],
+  width: number,
+  moved: ReadonlyMap<string, Dock> = new Map(),
+  liveOrder: readonly string[] = [],
+): Record<Dock, string[]> {
+  const out: Record<Dock, string[]> = { right: [], rightBottom: [], bottom: [] };
   for (const id of ids) out[effectiveDock(moved.get(id) ?? tabDock(l, id), width)].push(id);
+  const ord = liveOrder.length ? liveOrder : l.order;
+  if (ord.length) for (const d of DOCKS) out[d] = applyTabOrder(out[d], ord);
+  if (out.right.length === 0 && out.rightBottom.length > 0) {
+    out.right = out.rightBottom;
+    out.rightBottom = [];
+  }
   return out;
 }
 
@@ -206,7 +281,7 @@ export interface Box {
 
 /// The band along an edge that takes a dragged tab: a fifth of the
 /// session, and at least this.
-const DROP_BAND = 64;
+export const DROP_BAND = 64;
 
 /// The dock a tab dragged to `x`, `y` goes to in the session `shell`: the
 /// right edge docks it right (when a right dock fits), the bottom edge at
@@ -221,19 +296,21 @@ export function dropDock(shell: Box, x: number, y: number, sideBySide: boolean):
   return inRight ? "right" : inBottom ? "bottom" : null;
 }
 
-/// The dock the pane takes in a shell `width` wide: right when a right pane fits at all,
-/// beside the conversation or over it. A phone lays out at width 0, all at the bottom.
+/// The dock the pane takes in a shell `width` wide: right docks stay on the right when a right pane
+/// fits at all, beside the conversation or over it. A phone lays out at width 0, all at the bottom.
 function effectiveDock(dock: Dock, width: number): Dock {
-  return dock === "right" && width >= RIGHT_MIN ? "right" : "bottom";
+  return isRightDock(dock) && width >= RIGHT_MIN ? dock : "bottom";
 }
 
-/// The size the pane takes along `total` (the shell's width for a right
-/// pane, its height for a bottom one): the one kept, or the default,
-/// held between the pane's least and what leaves the conversation room.
+/// The size the pane takes along `total` (the shell's width for `right`, the right
+/// column's height for `rightBottom`, or `agmain`'s height for `bottom`): the one kept,
+/// or the default, held between the pane's least and what leaves its neighbour room.
 export function paneSize(dock: Dock, kept: number | null, total: number) {
-  const min = dock === "right" ? RIGHT_MIN : BOTTOM_MIN;
-  const room = total - (dock === "right" ? CONV_MIN_WIDTH : CONV_MIN_HEIGHT);
-  const wanted = kept ?? Math.round(total * (dock === "right" ? 0.42 : 0.4));
+  const min = dock === "right" ? RIGHT_MIN : dock === "rightBottom" ? RIGHT_SPLIT_MIN : BOTTOM_MIN;
+  const reserve = dock === "right" ? CONV_MIN_WIDTH : dock === "rightBottom" ? RIGHT_SPLIT_MIN : CONV_MIN_HEIGHT;
+  const ratio = dock === "right" ? 0.42 : dock === "rightBottom" ? 0.48 : 0.4;
+  const room = total - reserve;
+  const wanted = kept ?? Math.round(total * ratio);
   return Math.round(Math.max(min, Math.min(wanted, Math.max(min, room))));
 }
 

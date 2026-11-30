@@ -1,7 +1,7 @@
 // Opening and showing the pane's tabs: the file, picture and folder tabs, and the Files tab. The
 // tabs call these directly; media.ts, which lays the docks out, draws what they change.
 import { hasPreview } from "../../stores/agentpane/html-preview-state.ts";
-import { FILES, baseName, type Dock, mediaKind, resolvePath, type FileRef } from "../../stores/agentpane/media-state.ts";
+import { FILES, baseName, type Dock, isRightDock, mediaKind, resolvePath, type FileRef } from "../../stores/agentpane/media-state.ts";
 import { paneRoot, checkoutTop } from "../../stores/agentpane/worktree.ts";
 import type { LspLocation } from "../../stores/agentpane/lsp-state.ts";
 import { load, loadText, startTerminal, togglePreview } from "./read.ts";
@@ -20,7 +20,10 @@ export function addTab(tab: MediaTab) {
 export function setFolded(d: Dock, folded: boolean) {
   setHidden(d, folded);
   if (d === "right" && folded) P.rightRequested = false;
-  if (d === "right" && !folded && paneModel.getState().wideFolded !== null) paneModel.setState({ wideFolded: false });
+  if (isRightDock(d) && !folded) {
+    if (d === "rightBottom") setHidden("right", false);
+    if (paneModel.getState().wideFolded !== null) paneModel.setState({ wideFolded: false });
+  }
 }
 
 /// On a phone, which shows one pane at a time, a tab being shown takes the screen from the log.
@@ -186,7 +189,7 @@ export function openLocation(root: string, location: LspLocation, preferEdit: bo
 
 export function requestRightPane(d: Dock) {
   const { split, places } = paneModel.getState();
-  if (d === "right" && split && !places.right.shown && !places.right.strip && desktopChatPane()) P.rightRequested = true;
+  if (isRightDock(d) && split && !places.right.shown && !places.right.strip && desktopChatPane()) P.rightRequested = true;
 }
 
 /// Shows the Files tab, unfolding its dock.

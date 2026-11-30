@@ -117,12 +117,17 @@ export function pickPhoneTab(id: string) {
 }
 
 /// What dock `d` shows, worked out from the model. The same model gives the same dock.
-const docks: Record<Dock, { from: unknown[]; model: DockModel }> = { right: { from: [], model: { tabs: [], views: [], worktrees: null } }, bottom: { from: [], model: { tabs: [], views: [], worktrees: null } } };
+const docks: Record<Dock, { from: unknown[]; model: DockModel }> = {
+  right: { from: [], model: { tabs: [], views: [], worktrees: null } },
+  rightBottom: { from: [], model: { tabs: [], views: [], worktrees: null } },
+  bottom: { from: [], model: { tabs: [], views: [], worktrees: null } },
+};
 
 export function dockModel(s: PaneModel, d: Dock): DockModel | null {
   if (!s.split) return null;
   const ids = s.split[d], on = s.on[d];
-  const from = [s.tabs, s.subCount, s.counts, ids, on, s.layout.hidden[d], s.changes, s.worktrees];
+  const folded = s.layout.hidden[d] || (d === "rightBottom" && s.layout.hidden.right);
+  const from = [s.tabs, s.subCount, s.counts, ids, on, folded, s.changes, s.worktrees];
   const had = docks[d];
   if (had.from.length === from.length && from.every((x, i) => Object.is(x, had.from[i]))) return had.model;
 
@@ -135,7 +140,7 @@ export function dockModel(s: PaneModel, d: Dock): DockModel | null {
     ...(has(SUBS) ? [{ kind: "subagents" as const, hidden: on !== SUBS }] : []),
     ...(has(AGENTS) ? [{ kind: "agents" as const, hidden: on !== AGENTS }] : []),
     // A folded dock hides the device too, which stops its stream.
-    ...(has(DEVICE) ? [{ kind: "device" as const, hidden: on !== DEVICE || s.layout.hidden[d] }] : []),
+    ...(has(DEVICE) ? [{ kind: "device" as const, hidden: on !== DEVICE || folded }] : []),
     ...s.tabs.filter(t => has(t.id)).map(t => ({ kind: "tab" as const, tab: t, rev: t.rev, hidden: t.id !== on })),
   ];
   const model = { tabs: ids.map(id => paneTabItem(id, s)), views, worktrees: on === FILES || on === CHANGES ? s.worktrees : null };
@@ -148,7 +153,8 @@ export function dockModel(s: PaneModel, d: Dock): DockModel | null {
 function syncDock(d: Dock, ids: string[]) {
   // The tab on screen went: the newest one here.
   if (!ids.includes(paneModel.getState().on[d])) setOn(d, ids.at(-1) ?? FILES);
-  const { on: shownTabs, layout } = paneModel.getState(), on = shownTabs[d], folded = layout.hidden[d];
+  const { on: shownTabs, layout } = paneModel.getState(), on = shownTabs[d];
+  const folded = layout.hidden[d] || (d === "rightBottom" && layout.hidden.right);
   if (ids.includes(FILES)) filesTab(on === FILES, on === FILES && !folded);
   // The Changes view is made the first time it shows, as it runs git; shown
   // again, it reads only when the folder changed.

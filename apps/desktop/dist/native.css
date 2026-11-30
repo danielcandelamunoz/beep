@@ -148,11 +148,17 @@ body:not(.mobile) .dcoderen.agent.md table { width: max-content; margin-inline: 
 body:not(.mobile) .dcoderen.agent { font-size: 13.5px; line-height: 21px; color: var(--fg) }
 body:not(.mobile) .dcard.dcoder:has(> .q:last-child) { padding-bottom: 0 }
 
-/* ----- Session screen: the title row lies on the window, and the conversation and the side pane
-   are two cards set into it with the divider in the gap between them ----- */
-body:not(.mobile) .agshell > :is(.agmain, .agpane) { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
+/* ----- Session screen: the title row lies on the window, and the conversation and the dock panes
+   are cards set into it with 6px dividers in the gaps between them ----- */
+body:not(.mobile) .agshell :is(.agconv, .agpane) { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
+body:not(.mobile) .agpane.zoomed { overflow: visible }
+body:not(.mobile) .agright.zoomed { background: var(--deep) }
 body:not(.mobile) .agshell > .agdiv { width: 6px; margin: 0 }
 body:not(.mobile) .agshell > .agdiv::after { inset: 20% 2px; border-radius: 1px; background: transparent }
+body:not(.mobile) :is(.agmain, .agright) > .agdiv { height: 6px; margin: 0 }
+body:not(.mobile) :is(.agmain, .agright) > .agdiv::after { inset: 2px 20%; border-radius: 1px; background: transparent }
+body:not(.mobile) :is(.agmain, .agright) > .agpstrip { margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--lit), var(--ink) }
+body:not(.mobile) .agshell :is(.agdiv:hover, .agdiv:focus-visible, .agdiv.active)::after { background: var(--accent) }
 
 /* ----- Every screen: the title row lies on the window and the screen below it is a card ----- */
 body:not(.mobile) .cc-top { min-height: 34px; padding: 0 4px 0 6px; border-bottom: 0 }
@@ -246,7 +252,7 @@ body:not(.mobile) .ag-head .dstate.run::before { box-shadow: 0 0 10px 1px curren
 body:not(.mobile) :is(.cc-si[aria-current="true"], .cc-org[aria-current="true"], .cc-chat:has(.open[aria-current="true"])) { box-shadow: inset 2px 0 0 var(--accent) }
 
 /* Cards have a lit top edge. */
-body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), body:not(.mobile) .agshell > :is(.agmain, .agpane), body:not(.mobile) .tl-view > .tl > * { background: var(--lit), var(--ink) }
+body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), body:not(.mobile) .agshell :is(.agconv, .agpane), body:not(.mobile) .tl-view > .tl > * { background: var(--lit), var(--ink) }
 
 
 /* Glass: only layers that float. */

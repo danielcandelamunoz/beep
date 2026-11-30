@@ -6,7 +6,7 @@ import { StashActions, StashIndicator } from "./stash-hints.tsx";
 import { SHORTCUTS } from "../../ui/shortcuts.ts";
 import type { ChatBody } from "../../ui/turn.ts";
 import { conversationAppearance } from "../../ui/conversation-appearance.ts";
-import { PaneDock, PaneDropZone, PaneMain, PaneShell } from "./dock-view.tsx";
+import { PaneDock, PaneDropZone, PaneMain, PaneRight, PaneShell } from "./dock-view.tsx";
 import { onLogDrawn, promptMarks, revealLogUnit } from "./logwindow.tsx";
 import { syncJump } from "./logview.tsx";
 import type { AgentHintsModel, FrameState, Slot } from "../../stores/agents/session-frame-state.ts";
@@ -26,7 +26,10 @@ export function SessionFrame({ store }: { store: StoreApi<FrameState> }) {
         <SessionConversation store={store} />
         <PaneDock dock="bottom" />
       </PaneMain>
-      <PaneDock dock="right" />
+      <PaneRight>
+        <PaneDock dock="right" />
+        <PaneDock dock="rightBottom" />
+      </PaneRight>
       <PaneDropZone />
     </PaneShell>
     <SessionSlots store={store} />

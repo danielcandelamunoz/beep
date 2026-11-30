@@ -387,7 +387,7 @@ body.cbody
                 div#agdiv-bottom.agdiv [data-dock="bottom" hidden role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
                 aside#agpane-bottom.agpane [data-dock="bottom" hidden tabindex="-1"]
                   div.agpane-content
-                    div.agphead
+                    div.agphead [data-strip-dock="bottom"]
                       div.agtabs [role="tablist"]
                       span.agwtw [hidden]
                       button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
@@ -400,209 +400,232 @@ body.cbody
                     div.agpviews
                 div#agpstrip-bottom.agpstrip.tabs [aria-orientation="horizontal" data-dock="bottom" hidden role="tablist"]
               div#agdiv-right.agdiv [aria-orientation="vertical" data-dock="right" role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
-              aside#agpane-right.agpane.zoomed [data-dock="right" tabindex="-1"] style(flex-basis) (focused)
-                div.agpane-content
-                  div.agphead
-                    div.agtabs [role="tablist"]
-                      button.agtab [aria-selected="false" data-mtab="files" role="tab" title="Files" type="button"]
-                        i style(display)
-                          svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                        span "Files"
-                      button.agtab.on [aria-selected="true" data-mtab="changes" role="tab" title="Changes" type="button"]
-                        i style(display)
-                          svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                        span "Changes"
-                    span.agwtw [hidden]
-                    button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
-                    button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
-                      span style(display)
-                        svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                    button.agpbtn [data-pact="fold" title="Hide the pane"]
-                      span style(display)
-                        svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                  div.agpviews
-                    div.agpview.files [hidden]
-                      div.agfbar
-                        input.agffind [aria-label="Filter files" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Filter files" spellcheck="false" value] value=""
-                        label.agfign "Show ignored"
-                          input.dcheck [type="checkbox"] value="on" unchecked
-                        button.agpbtn [data-frefresh="1" title="Read the folders again"] "↻"
-                      div.agtree [aria-busy="false" aria-label="Working files" aria-multiselectable="true" role="tree" tabindex="0"]
-                        div.agtrows style(height)
-                          div#agfile-src.agtr [aria-expanded="false" aria-selected="false" data-ffolder="1" data-fpath="src" data-index="0" draggable="true" role="treeitem" title="src"] style(--d,transform)
-                            span.tw
-                              svg [fill="none" height="10" stroke-linecap="round" stroke-width="2.4" stroke="currentColor" viewBox="0 0 24 24" width="10"]
+              div#agright.agright style(flex-basis)
+                aside#agpane-right.agpane.zoomed [data-dock="right" tabindex="-1"] (focused)
+                  div.agpane-content
+                    div.agphead [data-strip-dock="right"]
+                      div.agtabs [role="tablist"]
+                        button.agtab [aria-selected="false" data-mtab="files" role="tab" title="Files" type="button"]
+                          i style(display)
                             svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                            span.nm "src"
-                          div#agfile-README.md.agtr [aria-selected="false" data-fpath="README.md" data-index="1" draggable="true" role="treeitem" title="README.md"] style(--d,transform)
-                            span.tw
-                            svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            span.nm "README.md"
-                          div#agfile-package.json.agtr [aria-selected="false" data-fpath="package.json" data-index="2" draggable="true" role="treeitem" title="package.json"] style(--d,transform)
-                            span.tw
-                            svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            span.nm "package.json"
-                            span.gm.modified [title="Changed"] "M"
-                          div#agfile-sample.ts.agtr [aria-selected="false" data-fpath="sample.ts" data-index="3" draggable="true" role="treeitem" title="sample.ts"] style(--d,transform)
-                            span.tw
-                            svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            span.nm "sample.ts"
-                            span.gm.modified [title="Changed"] "M"
-                      div.agpacts
-                        span.meta.mono [title="/srv/project"] "/srv/project"
-                        span [data-fstatus="true" role="status"]
-                        span.sp
-                        span.hint "Cmd-click to select, Shift-click for a range. Cmd+Delete asks before deleting."
-                    div.agpview.changes
-                      div.dv-note [hidden]
-                      div.dv [tabindex="-1"]
-                        div.dv-head
-                          span.dv-sum [title="Against main at abc1234, uncommitted included"]
-                            b "1 file"
-                            i.dv-plus "+ 1"
-                            span.base "vs"
-                              code "main"
-                          input.dv-find [aria-label="Filter files and lines" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Filter files and lines" spellcheck="false" value] value=""
-                          span.dv-tools
-                            button.dv-btn.dv-filesbtn.icon [aria-label="Hide files" aria-pressed="true" title="Hide files" type="button"]
-                              span style(display)
-                                svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                            button.dv-btn.icon [aria-label="Uncommitted only" aria-pressed="false" title="Uncommitted only: hide the branch's commits" type="button"]
-                              span style(display)
-                                svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                            button.dv-btn.dv-splitbtn.icon [aria-label="Side by side" aria-pressed="false" title="Side by side" type="button"]
-                              span style(display)
-                                svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-                            button.dv-btn.icon [aria-label="Collapse all" title="Collapse all" type="button"]
-                              span.dv-pm "−"
-                            button.dv-btn.icon [aria-label="Refresh" title="Read the changes again" type="button"]
-                              span style(display)
-                                svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                          span.dv-sp
-                          span.dv-flash [role="status"]
-                          span style(display)
-                            span.dv-fbw
-                              button.dv-btn.dv-fb [disabled title="build-box is offline, so the checkout cannot be read" type="button"] "Review with agent"
+                          span "Files"
+                        button.agtab.on [aria-selected="true" data-mtab="changes" role="tab" title="Changes" type="button"]
+                          i style(display)
+                            svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                          span "Changes"
+                      span.agwtw [hidden]
+                      button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
+                      button.agpbtn [data-pact="split" title="Split active tab down"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="fold" title="Hide the pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                    div.agpviews
+                      div.agpview.files [hidden]
+                        div.agfbar
+                          input.agffind [aria-label="Filter files" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Filter files" spellcheck="false" value] value=""
+                          label.agfign "Show ignored"
+                            input.dcheck [type="checkbox"] value="on" unchecked
+                          button.agpbtn [data-frefresh="1" title="Read the folders again"] "↻"
+                        div.agtree [aria-busy="false" aria-label="Working files" aria-multiselectable="true" role="tree" tabindex="0"]
+                          div.agtrows style(height)
+                            div#agfile-src.agtr [aria-expanded="false" aria-selected="false" data-ffolder="1" data-fpath="src" data-index="0" draggable="true" role="treeitem" title="src"] style(--d,transform)
+                              span.tw
+                                svg [fill="none" height="10" stroke-linecap="round" stroke-width="2.4" stroke="currentColor" viewBox="0 0 24 24" width="10"]
+                              svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                              span.nm "src"
+                            div#agfile-README.md.agtr [aria-selected="false" data-fpath="README.md" data-index="1" draggable="true" role="treeitem" title="README.md"] style(--d,transform)
+                              span.tw
+                              svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              span.nm "README.md"
+                            div#agfile-package.json.agtr [aria-selected="false" data-fpath="package.json" data-index="2" draggable="true" role="treeitem" title="package.json"] style(--d,transform)
+                              span.tw
+                              svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              span.nm "package.json"
+                              span.gm.modified [title="Changed"] "M"
+                            div#agfile-sample.ts.agtr [aria-selected="false" data-fpath="sample.ts" data-index="3" draggable="true" role="treeitem" title="sample.ts"] style(--d,transform)
+                              span.tw
+                              svg [fill="none" height="12" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              span.nm "sample.ts"
+                              span.gm.modified [title="Changed"] "M"
+                        div.agpacts
+                          span.meta.mono [title="/srv/project"] "/srv/project"
+                          span [data-fstatus="true" role="status"]
+                          span.sp
+                          span.hint "Cmd-click to select, Shift-click for a range. Cmd+Delete asks before deleting."
+                      div.agpview.changes
+                        div.dv-note [hidden]
+                        div.dv [tabindex="-1"]
+                          div.dv-head
+                            span.dv-sum [title="Against main at abc1234, uncommitted included"]
+                              b "1 file"
+                              i.dv-plus "+ 1"
+                              span.base "vs"
+                                code "main"
+                            input.dv-find [aria-label="Filter files and lines" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Filter files and lines" spellcheck="false" value] value=""
+                            span.dv-tools
+                              button.dv-btn.dv-filesbtn.icon [aria-label="Hide files" aria-pressed="true" title="Hide files" type="button"]
                                 span style(display)
-                                  svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                              div
-                          button.dbtn.pri.small [hidden title="Send 0 comments to the agent as one message" type="button"] "Send review"
-                            span.dv-n "0"
-                        div.dv-fbnote [hidden]
-                        div.dv-body.files style(--dv-tree-width)
-                          nav.dv-tree [aria-label="Changed files"]
-                            div.dv-tree-rows style(height)
-                          div.dv-resize [aria-label="Resize changed files" aria-orientation="vertical" aria-valuemax="371" aria-valuemin="180" aria-valuenow="250" role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
-                          div.dv-files style(position)
-                            div style(display)
-                            div.dv-lost
-                            div style(display)
-                            div.dv-more [hidden] "1 of 1 files match"
-                            div.dv-win style(height)
-                              section.cur.dv-file [data-index="0" data-path="sample.ts"] style(top)
-                                div style(display)
-                                  div.dv-fh [aria-expanded="true" role="button" tabindex="0" title="Click or press x to fold"]
-                                    span.dv-chev
-                                      span style(display)
-                                        svg [fill="none" height="12" stroke-linecap="round" stroke-width="2.4" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                                    span.dv-path
-                                      span [title="sample.ts"] "sample.ts"
-                                    span.dv-chip.modified "modified"
-                                    span.dv-fct
-                                      i.dv-plus "+ 1"
-                                    span.dv-fcm
-                                    span.dv-facts
-                                      button.dv-btn [title="Comment on this file" type="button"] "Comment"
-                                      button.dv-btn.icon [title="Copy path" type="button"]
+                                  svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                              button.dv-btn.icon [aria-label="Uncommitted only" aria-pressed="false" title="Uncommitted only: hide the branch's commits" type="button"]
+                                span style(display)
+                                  svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                              button.dv-btn.dv-splitbtn.icon [aria-label="Side by side" aria-pressed="false" title="Side by side" type="button"]
+                                span style(display)
+                                  svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                              button.dv-btn.icon [aria-label="Collapse all" title="Collapse all" type="button"]
+                                span.dv-pm "−"
+                              button.dv-btn.icon [aria-label="Refresh" title="Read the changes again" type="button"]
+                                span style(display)
+                                  svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                            span.dv-sp
+                            span.dv-flash [role="status"]
+                            span style(display)
+                              span.dv-fbw
+                                button.dv-btn.dv-fb [disabled title="build-box is offline, so the checkout cannot be read" type="button"] "Review with agent"
+                                  span style(display)
+                                    svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                                div
+                            button.dbtn.pri.small [hidden title="Send 0 comments to the agent as one message" type="button"] "Send review"
+                              span.dv-n "0"
+                          div.dv-fbnote [hidden]
+                          div.dv-body.files style(--dv-tree-width)
+                            nav.dv-tree [aria-label="Changed files"]
+                              div.dv-tree-rows style(height)
+                            div.dv-resize [aria-label="Resize changed files" aria-orientation="vertical" aria-valuemax="371" aria-valuemin="180" aria-valuenow="250" role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
+                            div.dv-files style(position)
+                              div style(display)
+                              div.dv-lost
+                              div style(display)
+                              div.dv-more [hidden] "1 of 1 files match"
+                              div.dv-win style(height)
+                                section.cur.dv-file [data-index="0" data-path="sample.ts"] style(top)
+                                  div style(display)
+                                    div.dv-fh [aria-expanded="true" role="button" tabindex="0" title="Click or press x to fold"]
+                                      span.dv-chev
                                         span style(display)
-                                          svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                                      button.dv-btn.icon [title="Open in a tab" type="button"]
-                                        span style(display)
-                                          svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                                div.dv-fcs
-                                div.dv-fold
-                                  div
-                                    div.dv-scroll
-                                      div.dv-lines style(--len,--nw)
-                                        div style(display)
-                                          div.dv-context
-                                            span.dv-context-g
-                                              button.above.dv-gap-btn [aria-label="Show 10 lines above" title="Show 10 lines above" type="button"]
-                                                svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                                        div.dv-chunk
-                                          div.dv-l.hunk
-                                            span.dv-g
-                                              span
-                                              span
-                                            span.dv-c "@@ -17,7 +17,7 @@"
-                                          div.dv-l [data-at="new:17"]
-                                            span.dv-g
-                                              span "17"
-                                              span "17"
-                                            span.dv-c "value17 = ;"
-                                              span.k "const"
-                                              span.n "17"
-                                          div.dv-l [data-at="new:18"]
-                                            span.dv-g
-                                              span "18"
-                                              span "18"
-                                            span.dv-c "value18 = ;"
-                                              span.k "const"
-                                              span.n "18"
-                                          div.dv-l [data-at="new:19"]
-                                            span.dv-g
-                                              span "19"
-                                              span "19"
-                                            span.dv-c "value19 = ;"
-                                              span.k "const"
-                                              span.n "19"
-                                          div.dv-l [data-at="new:20"]
-                                            span.dv-g
-                                              span "20"
-                                              span "20"
-                                            span.dv-c "value20 = ;"
-                                              span.k "const"
-                                              span.n "20"
-                                          div.dv-l [data-at="new:21"]
-                                            span.dv-g
-                                              span "21"
-                                              span "21"
-                                            span.dv-c "value21 = ;"
-                                              span.k "const"
-                                              span.n "21"
-                                          div.dv-l [data-at="new:22"]
-                                            span.dv-g
-                                              span "22"
-                                              span "22"
-                                            span.dv-c "value22 = ;"
-                                              span.k "const"
-                                              span.n "22"
-                                          div.dv-l [data-at="new:23"]
-                                            span.dv-g
-                                              span "23"
-                                              span "23"
-                                            span.dv-c "value23 = ;"
-                                              span.k "const"
-                                              span.n "23"
-                                        div style(display)
-                                          div.dv-context
-                                            span.dv-context-g
-                                              button.below.dv-gap-btn [aria-label="Show 10 lines below" title="Show 10 lines below" type="button"]
-                                                svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                            div style(display)
-                        div.dv-keys
-                          span "next, previous file"
-                            kbd "j"
-                            kbd "k"
-                          span "fold the file"
-                            kbd "x"
-                          span "filter"
-                            kbd "/"
-                          span "next, previous match"
-                            kbd "n"
-                            kbd "N"
+                                          svg [fill="none" height="12" stroke-linecap="round" stroke-width="2.4" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                                      span.dv-path
+                                        span [title="sample.ts"] "sample.ts"
+                                      span.dv-chip.modified "modified"
+                                      span.dv-fct
+                                        i.dv-plus "+ 1"
+                                      span.dv-fcm
+                                      span.dv-facts
+                                        button.dv-btn [title="Comment on this file" type="button"] "Comment"
+                                        button.dv-btn.icon [title="Copy path" type="button"]
+                                          span style(display)
+                                            svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                                        button.dv-btn.icon [title="Open in a tab" type="button"]
+                                          span style(display)
+                                            svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
+                                  div.dv-fcs
+                                  div.dv-fold
+                                    div
+                                      div.dv-scroll
+                                        div.dv-lines style(--len,--nw)
+                                          div style(display)
+                                            div.dv-context
+                                              span.dv-context-g
+                                                button.above.dv-gap-btn [aria-label="Show 10 lines above" title="Show 10 lines above" type="button"]
+                                                  svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                                          div.dv-chunk
+                                            div.dv-l.hunk
+                                              span.dv-g
+                                                span
+                                                span
+                                              span.dv-c "@@ -17,7 +17,7 @@"
+                                            div.dv-l [data-at="new:17"]
+                                              span.dv-g
+                                                span "17"
+                                                span "17"
+                                              span.dv-c "value17 = ;"
+                                                span.k "const"
+                                                span.n "17"
+                                            div.dv-l [data-at="new:18"]
+                                              span.dv-g
+                                                span "18"
+                                                span "18"
+                                              span.dv-c "value18 = ;"
+                                                span.k "const"
+                                                span.n "18"
+                                            div.dv-l [data-at="new:19"]
+                                              span.dv-g
+                                                span "19"
+                                                span "19"
+                                              span.dv-c "value19 = ;"
+                                                span.k "const"
+                                                span.n "19"
+                                            div.dv-l [data-at="new:20"]
+                                              span.dv-g
+                                                span "20"
+                                                span "20"
+                                              span.dv-c "value20 = ;"
+                                                span.k "const"
+                                                span.n "20"
+                                            div.dv-l [data-at="new:21"]
+                                              span.dv-g
+                                                span "21"
+                                                span "21"
+                                              span.dv-c "value21 = ;"
+                                                span.k "const"
+                                                span.n "21"
+                                            div.dv-l [data-at="new:22"]
+                                              span.dv-g
+                                                span "22"
+                                                span "22"
+                                              span.dv-c "value22 = ;"
+                                                span.k "const"
+                                                span.n "22"
+                                            div.dv-l [data-at="new:23"]
+                                              span.dv-g
+                                                span "23"
+                                                span "23"
+                                              span.dv-c "value23 = ;"
+                                                span.k "const"
+                                                span.n "23"
+                                          div style(display)
+                                            div.dv-context
+                                              span.dv-context-g
+                                                button.below.dv-gap-btn [aria-label="Show 10 lines below" title="Show 10 lines below" type="button"]
+                                                  svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                              div style(display)
+                          div.dv-keys
+                            span "next, previous file"
+                              kbd "j"
+                              kbd "k"
+                            span "fold the file"
+                              kbd "x"
+                            span "filter"
+                              kbd "/"
+                            span "next, previous match"
+                              kbd "n"
+                              kbd "N"
+                div#agdiv-rightBottom.agdiv [data-dock="rightBottom" hidden role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
+                aside#agpane-rightBottom.agpane [data-dock="rightBottom" hidden tabindex="-1"]
+                  div.agpane-content
+                    div.agphead [data-strip-dock="rightBottom"]
+                      div.agtabs [role="tablist"]
+                      span.agwtw [hidden]
+                      button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
+                      button.agpbtn [data-pact="merge" title="Merge into top pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                      button.agpbtn [data-pact="fold" title="Hide the pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+                    div.agpviews
+                div#agpstrip-rightBottom.agpstrip.tabs [aria-orientation="horizontal" data-dock="rightBottom" hidden role="tablist"]
               div#agpstrip-right.agpstrip.tabs [aria-orientation="vertical" data-dock="right" hidden role="tablist"]
               div#agdropzone.agdropzone [hidden]
+              div#agtabmark.agtabmark [hidden]
         div.asst-list.pj-list [hidden]
       div.cc-box [hidden]
       div.cc-box [hidden]

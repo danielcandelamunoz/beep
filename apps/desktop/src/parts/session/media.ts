@@ -6,7 +6,7 @@
 // media-layout.ts.
 import { viewKey } from "../../stores/agentpane/view-memory.ts";
 import { hasPreview } from "../../stores/agentpane/html-preview-state.ts";
-import { ARTS, FILES, RUNNING, SUBS, baseName, type Dock, DOCKS, moveTab, type PaneLayout, readLayout, SIDE_BY_SIDE_MIN, tabDock } from "../../stores/agentpane/media-state.ts";
+import { ARTS, FILES, RUNNING, SUBS, baseName, type Dock, DOCKS, isDock, moveTab, type PaneLayout, readLayout, SIDE_BY_SIDE_MIN, tabDock } from "../../stores/agentpane/media-state.ts";
 import { terminalName } from "../../stores/agentpane/files-state.ts";
 import { artifactCount, pickArtifact } from "./artifacts.ts";
 import { changeListeners, PANE, S } from "../../stores/bar/core.ts";
@@ -43,8 +43,9 @@ export function startPane(s: PaneSession, drawNow = true) {
   const key = viewKey(s.machine_id, s.id);
   const saved = savedPane(key);
   const layout = saved && typeof saved === "object" && "layout" in saved ? readLayout(JSON.stringify(saved.layout)) : loadLayout();
-  paneModel.setState({ on: { right: FILES, bottom: FILES }, layout: inBar(layout), zoom: null, wideFolded: null, log: true, phoneShown: false, subs: [], subCount: 0 });
+  paneModel.setState({ on: { right: FILES, rightBottom: FILES, bottom: FILES }, layout: inBar(layout), zoom: null, wideFolded: null, log: true, phoneShown: false, subs: [], subCount: 0 });
   P.moved.clear();
+  P.order = [];
   P.rightRequested = false;
   const el = shell();
   if (!el) return;
@@ -84,7 +85,7 @@ export function startPane(s: PaneSession, drawNow = true) {
       }
     }
     if ("layout" in saved) paneModel.setState({ layout: inBar(readLayout(JSON.stringify(saved.layout))) });
-    if ("zoom" in saved && (saved.zoom === "right" || saved.zoom === "bottom")) paneModel.setState({ zoom: saved.zoom });
+    if ("zoom" in saved && isDock(saved.zoom)) paneModel.setState({ zoom: saved.zoom });
   }
   // Each tab reopened above took the phone's screen; a session still opens on its chat.
   paneModel.setState({ log: true, phoneShown: false });
@@ -96,7 +97,7 @@ export function startPane(s: PaneSession, drawNow = true) {
 
 /// The bar opens a session with its docks folded, the conversation first.
 function inBar(layout: PaneLayout): PaneLayout {
-  return PANE ? layout : { ...layout, hidden: { right: true, bottom: true } };
+  return PANE ? layout : { ...layout, hidden: { right: true, rightBottom: true, bottom: true } };
 }
 
 /// The pane's session changes with its frame as it is: the empty view's place
@@ -144,8 +145,8 @@ export function openPreviewExport(path: string, blob: Blob, source: { tab: strin
 /// ⌘2 to ⌘9: the pane's tab `n` (from 0), counting the right strip's tabs
 /// then the bottom one's. False when there is no pane or no such tab.
 export function showPaneTab(n: number) {
-  const { right, bottom } = docked();
-  const id = [...right, ...bottom][n];
+  const { right, rightBottom, bottom } = docked();
+  const id = [...right, ...rightBottom, ...bottom][n];
   if (!id || !shell()) return false;
   const d = dockOf(id);
   setFolded(d, false);
@@ -233,7 +234,7 @@ export function openSessionBeside(s: SplitSession, dock: Dock = "right") {
     player: null, playerAt: 0, splitSession: s,
   };
   addTab(tab);
-  if (dock === "bottom") { paneModel.setState(s => ({ layout: moveTab(s.layout, id, "bottom") })); P.moved.set(id, "bottom"); }
+  if (dock !== "right") { paneModel.setState(s => ({ layout: moveTab(s.layout, id, dock) })); P.moved.set(id, dock); }
   const d = dockOf(id);
   setFolded(d, false);
   setOn(d, id);
