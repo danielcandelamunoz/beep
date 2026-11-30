@@ -142,7 +142,7 @@ pub struct Play {
 
 /// Frames shown in turn: each step shows its frame for `ms`, then the sprite
 /// goes back to its rest frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Motion<F = u16, R = Repeat> {
     pub steps: Vec<Step<F>>,
@@ -289,7 +289,7 @@ impl RawPlace {
 }
 
 /// A motion that plays once, when the sprite is asked to.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawReaction {
     pub steps: Vec<RawStep>,
