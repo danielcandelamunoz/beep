@@ -19,6 +19,7 @@ import { leavePane } from "./pane-tabs.ts";
 import { draftEsc } from "../../stores/agents/draft-state.ts";
 import { bar, PANE, S, setView } from "../../stores/bar/core.ts";
 import { goBack, stepOut } from "./leave.ts";
+import { aloneProject } from "../center/nav.ts";
 import { sessionProject } from "../project/sessionproject.ts";
 import { hintModel } from "../../stores/bar/hints.ts";
 import { renderWaiting } from "../bar/waiting.ts";
@@ -172,6 +173,9 @@ export function agentBack(closed = false) {
   if (up) return openSession(up, { back: AG.back });
   if (!closed && S.view === "agent" && leavePane()) return;
   if (!closed && (S.view === "agent" || S.view === "agentnew") && PANE && stepOut()) return;
+  // A project's own window goes back to its project, never to the list of every session.
+  const alone = PANE ? aloneProject() : null;
+  if (alone) return goBack({ view: "projects", arg: { project: alone } }, !closed);
   if (typeof AG.back === "object" && AG.back.view && PANE) return goBack(AG.back, !closed);
   if ((S.view === "agent" || S.view === "agentnew") && AG.back === "agents") return renderAgents();
   if ((S.view === "agent" || S.view === "agentnew") && AG.back === "waiting") return renderWaiting();
