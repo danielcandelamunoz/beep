@@ -16,7 +16,10 @@ use agent_client_protocol::v1::schema::{
     ContentBlock, EmbeddedResourceResource, ToolCall as AcpToolCall, ToolCallContent, ToolCallId,
     ToolCallLocation, ToolCallStatus, ToolCallUpdate, ToolKind,
 };
-use beep_proto::{AgentToolCall, node::agent::EntryKind};
+use beep_proto::{
+    AgentToolCall,
+    node::agent::{EntryKind, Status},
+};
 use serde_json::{Map, Value};
 use std::{borrow::Cow, path::Path};
 
@@ -254,6 +257,9 @@ impl Live {
                     // being written; a subagent's call arrives in the middle.
                     self.in_message = false;
                     tool.entry = self.push_entry(EntryKind::Tool, tool.entry_with(&[], None));
+                    if self.info.state.status != Status::Starting {
+                        self.timeline_tool_started();
+                    }
                 }
                 if let Some(entry) = self.entry_mut(tool.entry) {
                     entry.tool = Some(tool.details.clone());

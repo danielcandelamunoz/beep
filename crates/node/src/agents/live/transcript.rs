@@ -9,6 +9,7 @@ use super::{
 use crate::agents::{
     acp::wire_name,
     images::Images,
+    timeline::{TimelineLog, TurnMeta},
     usage::{UsageHub, claude_rate_limit, flsh_credits},
 };
 use crate::calls::Tool as BeepTool;
@@ -18,9 +19,11 @@ use crate::logs::unix_now;
 use crate::logs::window::window;
 use agent_client_protocol::v1::schema::{RequestPermissionRequest, SessionUpdate, ToolCallId};
 use beep_proto::{
-    AgentSlug,
+    AgentSlug, SessionId,
     node::{
-        agent::{AnswerOption, Entry, EntryKind, OptionKind, Question, SessionInfo, Status},
+        agent::{
+            AnswerOption, Entry, EntryKind, OptionKind, Question, SessionInfo, Status, StopReason,
+        },
         usage::TurnUsage,
     },
 };
@@ -43,6 +46,80 @@ impl Live {
             usage,
             ..Self::default()
         }
+    }
+
+    pub(crate) fn with_timeline(mut self, timeline: Arc<TimelineLog>) -> Self {
+        self.timeline = timeline;
+        self
+    }
+
+    fn records_timeline(&self) -> bool {
+        self.info.parent.is_none()
+            && !self.info.reviewer
+            && !self.info.assistant
+            && !self.info.id.as_ref().is_empty()
+    }
+
+    pub(super) fn timeline_tool_started(&self) {
+        if self.records_timeline()
+            && let Some(at) = self.timeline_turn_at
+        {
+            self.timeline.tool_started(&self.info.id, at, unix_now());
+        }
+    }
+
+    pub(crate) fn timeline_question_asked(&self) {
+        if self.records_timeline()
+            && let Some(at) = self.timeline_turn_at
+        {
+            self.timeline.question_asked(&self.info.id, at, unix_now());
+        }
+    }
+
+    pub(crate) fn timeline_question_answered(&self) {
+        if self.records_timeline()
+            && let Some(at) = self.timeline_turn_at
+        {
+            self.timeline
+                .question_answered(&self.info.id, at, unix_now());
+        }
+    }
+
+    pub(crate) fn timeline_turn_ended(&mut self, stop: StopReason) {
+        let Some(at) = self.timeline_turn_at.take() else {
+            return;
+        };
+        if !self.records_timeline() {
+            return;
+        }
+        let start = usize::try_from(self.turn_start.saturating_sub(self.dropped)).unwrap_or(0);
+        let reply = self
+            .transcript
+            .iter()
+            .skip(start)
+            .rev()
+            .find(|entry| entry.kind == EntryKind::Agent && !entry.text.trim().is_empty())
+            .map(|entry| entry.text.as_str())
+            .unwrap_or("");
+        self.timeline.turn_ended(
+            &self.info.id,
+            at,
+            unix_now(),
+            stop,
+            self.info.title.as_deref(),
+            reply,
+        );
+    }
+
+    pub(crate) fn timeline_rename(&self, from: &SessionId, to: &SessionId) {
+        if !from.as_ref().is_empty() && from != to {
+            self.timeline.rename_session(from, to);
+        }
+    }
+
+    pub(in crate::agents) fn seed_timeline(&self, timeline: &TimelineLog) {
+        let entries: Vec<Entry> = self.transcript.iter().cloned().collect();
+        timeline.seed_from_entries(&self.info, &entries);
     }
 
     /// Counts what the session spent since the last count, with `tokens`
@@ -329,13 +406,29 @@ impl Live {
             self.info.title = crate::tags::title(text);
         }
 
+        let at = unix_now();
         self.end_thought(Instant::now());
         self.active_at = Some(Instant::now());
-        self.info.last_activity = unix_now();
+        self.info.last_activity = at;
         self.in_message = false;
         self.turn_start = self.push_entry(EntryKind::User, cut(text, MAX_ENTRY));
         if let Some(entry) = self.entry_mut(self.turn_start) {
-            entry.sent_at = Some(unix_now());
+            entry.sent_at = Some(at);
+        }
+        if self.records_timeline() {
+            self.timeline_turn_at = Some(at);
+            self.timeline.prompt_started(
+                TurnMeta {
+                    session: self.info.id.clone(),
+                    agent: self.info.agent.clone(),
+                    cwd: self.info.cwd.clone(),
+                    title: self.info.title.clone(),
+                },
+                at,
+                text,
+            );
+        } else {
+            self.timeline_turn_at = None;
         }
         self.turn_links.clear();
         self.turn_images.clear();
@@ -354,11 +447,17 @@ impl Live {
 
     /// A message joined the running turn, keeping its files and timing.
     pub(crate) fn steered(&mut self, text: &str) {
+        let now = unix_now();
         self.end_thought(Instant::now());
         self.active_at = Some(Instant::now());
-        self.info.last_activity = unix_now();
+        self.info.last_activity = now;
         self.in_message = false;
         self.push_entry(EntryKind::User, cut(text, MAX_ENTRY));
+        if self.records_timeline()
+            && let Some(at) = self.timeline_turn_at
+        {
+            self.timeline.steered(&self.info.id, at, now, text);
+        }
     }
 
     fn prune_tools(&mut self) {

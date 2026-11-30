@@ -19,7 +19,7 @@ import { openProjects } from "../../parts/project/addflow.ts";
 import { projectRows } from "../../stores/project/projectrows.ts";
 import { projectWindowProps } from "../../parts/project/projectops.ts";
 import { instructionsView, openSettings, providersView } from "../settings/sheet.ts";
-import { paneView } from "./pane.tsx";
+import { paneView, setTimelinePane } from "./pane.tsx";
 import { homeView } from "../../screens/center/home.tsx";
 import { TerminalsPage, terminalsView } from "../../screens/terminals/view.tsx";
 import { TimelinePage, timelineView } from "../../screens/timeline/view.tsx";
@@ -61,8 +61,17 @@ function viewOf(name: ViewName): CenterView {
 /// Every page's box, the one showing unhidden. Hidden pages stay drawn, so
 /// coming back keeps their place.
 function CenterPages() {
-  const view = useStore(shell, s => s.view), drawn = useStore(shown, s => s.drawn);
-  return PAGES.map(name => <PageBox key={name} name={name} hidden={view !== name} drawn={drawn[name]} />);
+  const view = useStore(shell, s => s.view);
+  const timelineHasSession = useStore(shell, s => s.timelineHasSession);
+  const drawn = useStore(shown, s => s.drawn);
+  return PAGES.map(name => (
+    <PageBox
+      key={name}
+      name={name}
+      hidden={view !== name || (name === "timeline" && timelineHasSession)}
+      drawn={drawn[name]}
+    />
+  ));
 }
 
 const PageBox = memo(function PageBox({ name, hidden, drawn }: { name: Page; hidden: boolean; drawn: number }) {
@@ -189,11 +198,15 @@ function openPage(target: Location): boolean {
   const previous = currentLocation();
   const next: Location = page.view === "projects" ? { view: "projects", arg: { project: page.arg?.project ?? null, tile: page.arg?.tile ?? null } } : page;
   if (!nav.moving) { if (previous) pages.visit(previous, next, replaceSpent); else pages.start(next); }
-  if (previous && previous.view !== name) viewOf(previous.view).unmount?.();
+  if (previous && previous.view !== name) {
+    viewOf(previous.view).unmount?.();
+    if (previous.view === "timeline" && name !== "pane") setTimelinePane(false);
+  }
   nav.page = page;
   if (windowAlone) keepWindowSession(page);
   perfView(perfViewOf(pageName(name, arg)));
   const samePaneSession = previous?.view === "pane" && next.view === "pane" && opensAgent(previous.arg) && opensAgent(next.arg);
+  if (name === "timeline") setTimelinePane(true);
   show(name);
   const mounted = view.mount(box, arg);
   refreshTopicSubscriptions();

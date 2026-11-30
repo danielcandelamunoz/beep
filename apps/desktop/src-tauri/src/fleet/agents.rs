@@ -4,7 +4,7 @@
 
 use super::{
     Fleet,
-    asked::{BEFORE_ACCOUNTS, BEFORE_ASSISTANT, BEFORE_CHAT_MOVES, newer_than},
+    asked::{BEFORE_ACCOUNTS, BEFORE_ASSISTANT, BEFORE_CHAT_MOVES, BEFORE_TIMELINE, newer_than},
     view_signal::{Change, ring},
 };
 use crate::error::{DesktopError, Result};
@@ -28,7 +28,10 @@ use beep_proto::{
     ListAgentModels, MachineSession, ResumeAgentSession, StartAgentSession, StartedAgent,
     SteerAgentSession, Upload, agent_name, image_key, media_mime,
     node::{
-        agent::{self, AgentCommand, Request, SessionsRequest, WorkPlace, Worktree},
+        agent::{
+            self, AgentCommand, Request, SessionsRequest, StopReason, TimelineTurn, TurnFrom,
+            WorkPlace, Worktree,
+        },
         events::Read,
         harness::{HarnessConfig, HarnessInfo, harness},
         mesh_state::StateValue,
@@ -72,6 +75,199 @@ pub async fn agent_hosts(fleet: State<'_, Arc<Fleet>>) -> Result<Vec<HostRow>> {
             host,
         })
         .collect())
+}
+
+#[derive(Debug, Serialize)]
+pub struct TimelineQuestionRow {
+    asked: u32,
+    answered: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TimelineSteerRow {
+    at: u32,
+    text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TimelineTurnRow {
+    machine_id: String,
+    machine_name: String,
+    session: String,
+    agent: String,
+    cwd: String,
+    title: Option<String>,
+    at: u64,
+    from: &'static str,
+    text: String,
+    ended_at: Option<u64>,
+    stop: Option<&'static str>,
+    tools: Vec<u32>,
+    questions: Vec<TimelineQuestionRow>,
+    steers: Vec<TimelineSteerRow>,
+    reply: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TimelineOutdatedMachine {
+    machine_id: String,
+    machine_name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TimelinePage {
+    turns: Vec<TimelineTurnRow>,
+    more: bool,
+    needs_update: Vec<TimelineOutdatedMachine>,
+}
+
+fn turn_from_str(from: TurnFrom) -> &'static str {
+    match from {
+        TurnFrom::User => "user",
+        TurnFrom::Agent => "agent",
+        TurnFrom::Node => "node",
+    }
+}
+
+fn stop_reason_str(stop: StopReason) -> &'static str {
+    match stop {
+        StopReason::EndTurn => "end_turn",
+        StopReason::MaxTokens => "max_tokens",
+        StopReason::MaxTurnRequests => "max_turn_requests",
+        StopReason::Refusal => "refusal",
+        StopReason::Cancelled => "cancelled",
+        StopReason::Failed => "failed",
+        StopReason::Other | _ => "other",
+    }
+}
+
+fn timeline_row(host: &AgentHost, turn: TimelineTurn) -> TimelineTurnRow {
+    TimelineTurnRow {
+        machine_id: host.machine_id.clone(),
+        machine_name: host.machine_name.clone(),
+        session: turn.session.to_string(),
+        agent: turn.agent,
+        cwd: turn.cwd,
+        title: turn.title,
+        at: turn.at,
+        from: turn_from_str(turn.from),
+        text: turn.text,
+        ended_at: turn.ended_at,
+        stop: turn.stop.map(stop_reason_str),
+        tools: turn.tools,
+        questions: turn
+            .questions
+            .into_iter()
+            .map(|q| TimelineQuestionRow {
+                asked: q.asked,
+                answered: q.answered,
+            })
+            .collect(),
+        steers: turn
+            .steers
+            .into_iter()
+            .map(|s| TimelineSteerRow {
+                at: s.at,
+                text: s.text,
+            })
+            .collect(),
+        reply: turn.reply,
+    }
+}
+
+/// Dated session turns across online agent machines (or one named machine),
+/// newest first, with older nodes listed in `needs_update`.
+#[tauri::command]
+pub async fn agent_timeline(
+    fleet: State<'_, Arc<Fleet>>,
+    machine_id: Option<String>,
+    before: Option<u64>,
+    since: Option<u64>,
+    limit: Option<u32>,
+) -> Result<TimelinePage> {
+    let limit = limit.unwrap_or(200).clamp(1, 500);
+    let targets: Vec<AgentHost> = match machine_id.as_deref() {
+        Some(id) => hosts(&fleet)
+            .into_iter()
+            .filter(|host| host.machine_id == id)
+            .collect(),
+        None => hosts(&fleet),
+    };
+
+    let fleet_ref = &*fleet;
+    let asks = targets.into_iter().map(|host| async move {
+        let Some(machine) = fleet_ref.member(&host.machine_id) else {
+            return (Vec::new(), false, None);
+        };
+        let supported = machine == fleet_ref.id()
+            || newer_than(
+                fleet_ref.status().version(machine).as_deref(),
+                &BEFORE_TIMELINE,
+            );
+        if !supported {
+            return (
+                Vec::new(),
+                false,
+                Some(TimelineOutdatedMachine {
+                    machine_id: host.machine_id,
+                    machine_name: host.machine_name,
+                }),
+            );
+        }
+
+        let Ok(client) = fleet_ref.client(machine).await else {
+            return (Vec::new(), false, None);
+        };
+        match timeout(
+            MACHINE_LIMIT,
+            sessions::timeline(&client, before, since, limit),
+        )
+        .await
+        {
+            Ok(Ok(Some((turns, more)))) => (
+                turns
+                    .into_iter()
+                    .map(|turn| timeline_row(&host, turn))
+                    .collect(),
+                more,
+                None,
+            ),
+            Ok(Ok(None)) => (
+                Vec::new(),
+                false,
+                Some(TimelineOutdatedMachine {
+                    machine_id: host.machine_id,
+                    machine_name: host.machine_name,
+                }),
+            ),
+            Ok(Err(_)) | Err(_) => (Vec::new(), false, None),
+        }
+    });
+
+    let results = stream::iter(asks)
+        .buffer_unordered(IN_FLIGHT)
+        .collect::<Vec<_>>()
+        .await;
+
+    let mut turns = Vec::new();
+    let mut more = false;
+    let mut needs_update = Vec::new();
+    for (rows, has_more, outdated) in results {
+        turns.extend(rows);
+        more |= has_more;
+        if let Some(machine) = outdated {
+            needs_update.push(machine);
+        }
+    }
+
+    turns.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.session.cmp(&b.session)));
+    needs_update.sort_by(|a, b| a.machine_name.cmp(&b.machine_name));
+
+    Ok(TimelinePage {
+        turns,
+        more,
+        needs_update,
+    })
 }
 
 /// The most transcript entries one view reads at once.

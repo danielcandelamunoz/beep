@@ -67,3 +67,65 @@ fn fetch_upload_reads_back_and_leaves_older_requests_alone() {
     let read: SessionsRequest = crate::lenient::from_slice(&wire).expect("older request decodes");
     assert_eq!(read, stop);
 }
+
+#[test]
+fn timeline_messages_round_trip_and_skip_trailing_fields() {
+    let req = SessionsRequest::Timeline {
+        before: Some(2000),
+        since: Some(1000),
+        limit: 200,
+    };
+    let wire = rmp_serde::to_vec(&req).expect("request encodes");
+    let decoded: SessionsRequest = crate::lenient::from_slice(&wire).expect("request decodes");
+    assert_eq!(decoded, req);
+
+    let turn = TimelineTurn {
+        session: SessionId::from("sess-1"),
+        agent: "claude".into(),
+        cwd: "/srv/project".into(),
+        title: Some("Fix test".into()),
+        at: 1500,
+        from: TurnFrom::User,
+        text: "fix the flaky test".into(),
+        ended_at: Some(1540),
+        stop: Some(StopReason::EndTurn),
+        tools: vec![3, 12],
+        questions: vec![TurnQuestion {
+            asked: 15,
+            answered: Some(25),
+        }],
+        steers: vec![TurnSteer {
+            at: 20,
+            text: "keep it short".into(),
+        }],
+        reply: "Fixed the test.".into(),
+    };
+    let reply = SessionsReply::Timeline {
+        turns: vec![turn.clone()],
+        more: true,
+    };
+    let wire = rmp_serde::to_vec(&reply).expect("reply encodes");
+    let decoded: SessionsReply = crate::lenient::from_slice(&wire).expect("reply decodes");
+    assert_eq!(decoded, reply);
+
+    // An older reader skips a trailing field appended to TimelineTurn.
+    let extended = (
+        &turn.session,
+        &turn.agent,
+        &turn.cwd,
+        &turn.title,
+        turn.at,
+        turn.from,
+        &turn.text,
+        turn.ended_at,
+        turn.stop,
+        &turn.tools,
+        &turn.questions,
+        &turn.steers,
+        &turn.reply,
+        "future_field",
+    );
+    let wire = rmp_serde::to_vec(&extended).expect("extended turn encodes");
+    let decoded: TimelineTurn = crate::lenient::from_slice(&wire).expect("extended turn decodes");
+    assert_eq!(decoded, turn);
+}

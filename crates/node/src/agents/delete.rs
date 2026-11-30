@@ -6,6 +6,7 @@ use super::{
     search::Opener,
     session::{Session, ended_for_good},
     sessions::{self, Sessions},
+    timeline::TimelineLog,
 };
 use crate::logs::found::Agent;
 use crate::occupancy::Occupancy;
@@ -42,6 +43,7 @@ pub(crate) struct Delete {
     pub(super) listings: Arc<Listings>,
     pub(super) occupancy: Occupancy,
     pub(super) search: Arc<Opener>,
+    pub(super) timeline: Arc<TimelineLog>,
 }
 
 impl Delete {
@@ -160,6 +162,11 @@ impl Delete {
                 .map(|(key, _)| key.clone())
                 .collect::<Vec<_>>(),
         );
+
+        for (key, _) in &records {
+            self.timeline.delete_session(key);
+        }
+        self.timeline.delete_session(&indexed);
 
         if let Some(index) = self.search.get() {
             for (key, _) in records.into_iter().filter(|(key, _)| *key != indexed) {

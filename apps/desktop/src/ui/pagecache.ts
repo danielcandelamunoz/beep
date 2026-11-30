@@ -4,9 +4,9 @@
 /// A project page section the cache keeps: where the project lives, its agent
 /// sessions, its pull requests and issues, its workflow runs, its terminals,
 /// its file sync, its checkouts' git branches and its team.
-export type PageSection = "where" | "sessions" | "threads" | "runs" | "terminals" | "filesync" | "gitsync" | "team";
+export type PageSection = "where" | "sessions" | "threads" | "runs" | "terminals" | "filesync" | "gitsync" | "team" | "timeline";
 
-const SECTIONS: readonly PageSection[] = ["where", "sessions", "threads", "runs", "terminals", "filesync", "gitsync", "team"];
+const SECTIONS: readonly PageSection[] = ["where", "sessions", "threads", "runs", "terminals", "filesync", "gitsync", "team", "timeline"];
 
 /// One kept answer: the data, when it was read (null for data held without a read, such as
 /// one the app amended or a failure, which is not saved), and when it was last read
@@ -64,6 +64,7 @@ const REFRESH: Record<PageSection, number> = {
   filesync: MACHINE_REFRESH_MS,
   gitsync: MACHINE_REFRESH_MS,
   team: MACHINE_REFRESH_MS,
+  timeline: MACHINE_REFRESH_MS,
 };
 /// Answers kept at most, across every project and section.
 const MAX_SLOTS = 150;

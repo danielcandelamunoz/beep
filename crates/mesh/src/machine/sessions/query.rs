@@ -6,7 +6,7 @@ use crate::{
 use beep_proto::SessionId;
 use beep_proto::node::agent::{
     Entry, ExternalAsk, ExternalSession, HistoryCursor, LiveStatus, ModelList, SessionFolder,
-    SessionInfo, SessionPage, SessionsReply, SessionsRequest, Steer,
+    SessionInfo, SessionPage, SessionsReply, SessionsRequest, Steer, TimelineTurn,
 };
 
 /// Every agent session on the node.
@@ -191,5 +191,28 @@ pub async fn models<S: Sessions + ?Sized>(node: &S, agent: &str) -> Result<Model
         Ok(SessionsReply::Error { message }) => Err(said(message)),
         Ok(other) => Err(unexpected(&other)),
         Err(e) => Err(e),
+    }
+}
+
+/// Dated session turns on the node (`since <= at < before`), newest first,
+/// capped at `limit`. Returns `Ok(None)` when the node is older than `Timeline`.
+pub async fn timeline<S: Sessions + ?Sized>(
+    node: &S,
+    before: Option<u64>,
+    since: Option<u64>,
+    limit: u32,
+) -> Result<Option<(Vec<TimelineTurn>, bool)>, MeshError> {
+    let request = SessionsRequest::Timeline {
+        before,
+        since,
+        limit,
+    };
+
+    match once(node, request).await {
+        Ok(SessionsReply::Timeline { turns, more }) => Ok(Some((turns, more))),
+        Err(MeshError::Link(_)) => Ok(None),
+        Ok(SessionsReply::Error { message }) => Err(said(message)),
+        Ok(other) => Err(unexpected(&other)),
+        Err(error) => Err(error),
     }
 }

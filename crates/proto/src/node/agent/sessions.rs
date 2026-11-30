@@ -413,6 +413,16 @@ pub enum SessionsRequest {
         /// Unused when `agent` is empty.
         session: SessionId,
     },
+    /// Recorded turns of this node's sessions with `since <= at < before`,
+    /// newest first, at most `limit`. A running turn is always included when
+    /// `before` is `None`. Answered with `Timeline`. Older nodes refuse this request.
+    Timeline {
+        #[serde(default)]
+        before: Option<u64>,
+        #[serde(default)]
+        since: Option<u64>,
+        limit: u32,
+    },
 }
 
 /// One session `SessionsRequest::Search` found.
@@ -833,6 +843,83 @@ pub enum SessionsReply {
     Moves {
         moves: Vec<MoveEntry>,
     },
+    /// The answer to `Timeline`: turns newest first, and `more` when older
+    /// turns in the window were cut.
+    Timeline {
+        turns: Vec<TimelineTurn>,
+        more: bool,
+    },
+}
+
+/// Who sent a turn's opening prompt on the Timeline.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "snake_case")]
+pub enum TurnFrom {
+    #[default]
+    User,
+    /// A child's report or another session's message.
+    Agent,
+    /// The node itself, such as continuing after a restart.
+    Node,
+}
+
+/// One permission question during a turn: seconds after `at` it was asked,
+/// and seconds after `at` it was answered (`None` while waiting).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnQuestion {
+    pub asked: u32,
+    #[serde(default)]
+    pub answered: Option<u32>,
+}
+
+/// One user steer that joined a running turn: seconds after `at`, and its
+/// text cut to 200 characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnSteer {
+    pub at: u32,
+    pub text: String,
+}
+
+/// One turn of a session, as `SessionsRequest::Timeline` returns it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimelineTurn {
+    /// The id the session is listed under; also opens a session the node no longer holds.
+    pub session: SessionId,
+    /// `claude`, `codex`, ...
+    pub agent: String,
+    /// The session's folder.
+    pub cwd: String,
+    /// The session's title when the turn was last written.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Unix seconds the prompt was sent; the prompt entry's `sent_at`.
+    pub at: u64,
+    /// Who sent the opening prompt.
+    #[serde(default)]
+    pub from: TurnFrom,
+    /// The user's own words, cut to 200 characters; empty unless `from` is `User`.
+    #[serde(default)]
+    pub text: String,
+    /// Unix seconds the turn ended; `None` while it runs.
+    #[serde(default)]
+    pub ended_at: Option<u64>,
+    /// Why the turn ended; `None` while it runs.
+    #[serde(default)]
+    pub stop: Option<StopReason>,
+    /// Seconds after `at` each tool call began, at most 200.
+    #[serde(default)]
+    pub tools: Vec<u32>,
+    /// Permission questions asked during the turn.
+    #[serde(default)]
+    pub questions: Vec<TurnQuestion>,
+    /// User steers that joined the running turn.
+    #[serde(default)]
+    pub steers: Vec<TurnSteer>,
+    /// The first 200 characters of the agent's last text of the turn.
+    #[serde(default)]
+    pub reply: String,
 }
 
 /// How the move of one session to a node stands.

@@ -11,6 +11,7 @@ use super::{
     images::Images,
     live::{Live, Mark},
     processes::Processes,
+    timeline::TimelineLog,
     usage::UsageHub,
 };
 use crate::known::{CODEX_CONFIG, OPENCODE_PERMISSION, known, route};
@@ -149,6 +150,8 @@ pub(super) struct Start<'a> {
     pub(super) images: Arc<Images>,
     /// Where what its turns spend goes.
     pub(super) usage: Arc<UsageHub>,
+    /// Persistent log of top-level session turns for the Timeline.
+    pub(super) timeline: Arc<TimelineLog>,
     /// Where what the user would want to hear about goes.
     pub(super) alerts: Arc<AlertHub>,
     /// What git says of the folder it works in.
@@ -202,6 +205,7 @@ impl Session {
             context,
             images,
             usage,
+            timeline,
             alerts,
             checkouts,
             stopping,
@@ -423,7 +427,7 @@ impl Session {
             issue,
             ..SessionInfo::default()
         };
-        let mut first = Live::new(info, images, usage);
+        let mut first = Live::new(info, images, usage).with_timeline(timeline);
         first.named = named;
         if let Some(note) = note {
             first.push(EntryKind::Other, &note);

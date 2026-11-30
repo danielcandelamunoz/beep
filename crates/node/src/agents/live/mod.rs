@@ -2,7 +2,7 @@
 //! built from the agent's `session/update` notifications, and the
 //! transcript, which stays here.
 
-use super::{acp::Prompt, images::Images, usage::UsageHub};
+use super::{acp::Prompt, images::Images, timeline::TimelineLog, usage::UsageHub};
 use agent_client_protocol::v1::schema::{CompactionId, MessageId, ToolCallId};
 use beep_proto::SessionId;
 use beep_proto::node::{
@@ -87,6 +87,10 @@ pub(crate) struct Live {
     /// Where finished turns' spending and plan limits go, shared by the
     /// node's sessions.
     usage: Arc<UsageHub>,
+    /// Persistent log of top-level turns on this node, shared by sessions.
+    timeline: Arc<TimelineLog>,
+    /// Timestamp (`at`) of the turn currently open in `timeline`, if any.
+    timeline_turn_at: Option<u64>,
     /// The session's cost so far as the agent last said, in US dollars:
     /// the agent reports a running total.
     cost_seen: f64,

@@ -20,6 +20,7 @@ use super::{
     session::{Begin, Start},
     sessions::Sessions,
     sessions::new_id,
+    timeline::TimelineLog,
     usage::Usage,
 };
 use crate::events::Hub;
@@ -55,6 +56,7 @@ pub(crate) struct Starter {
     pub(super) listings: Arc<Listings>,
     pub(super) reviews: Arc<Reviews>,
     pub(super) delete: Arc<Delete>,
+    pub(super) timeline: Arc<TimelineLog>,
 }
 
 impl Starter {
@@ -210,6 +212,11 @@ impl Starter {
         } else {
             self.alerts.clone()
         };
+        let timeline = if begin.review {
+            Arc::default()
+        } else {
+            self.timeline.clone()
+        };
         let mesh = self.links.mesh();
         let context = super::brief::Context {
             machine: mesh
@@ -248,6 +255,7 @@ impl Starter {
             context,
             images: self.images.clone(),
             usage: self.usage.hub.clone(),
+            timeline,
             alerts,
             checkouts: self.checkouts.clone(),
             stopping: self.sessions.stopping.clone(),

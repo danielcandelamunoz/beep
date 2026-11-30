@@ -1,604 +1,389 @@
-// Live controller and store for the Timeline screen: combines imported projects,
-// open pull requests, CI workflow runs, and live agent sessions across machines.
+// Live controller and store for the Session & Prompt Timeline (#781):
+// restores from PageCache, fetches dated turns from online machines, refreshes
+// affected machines on `agents` topic events (no polling), pages older turns on
+// scroll, and opens/reveals the clicked turn in the live session pane beside it.
+
 import { createStore } from "zustand";
-import {
-  buildTimeline,
-  ZOOM_DEFAULT,
-  ZOOM_MAX,
-  ZOOM_MIN,
-  type TimelineFilter,
-  type TimelineGroupId,
-  type TimelineModel,
-  type TimelinePr,
-  type TimelineProject,
-  type TimelineRow,
-  type TimelineRun,
-  type TimelineSession,
-} from "../../stores/timeline/timeline-state.ts";
-import { homeDataChanged, listsChanged, pages, state } from "../../stores/center/state.ts";
-import { projectRows } from "../../stores/project/projectrows.ts";
-import { localProjectId } from "../../stores/project/localid.ts";
-import { prSession } from "../../stores/project/pr-session.ts";
+import { AG, type AgentRow } from "../../stores/agents/agents-state.ts";
 import { ensureSessions, sessions, sessionsRead } from "../../stores/agents/sessions.ts";
-import type { AgentSession } from "../../stores/agents/agents-state.ts";
-import { sessionVisible } from "../../stores/agents/closing.ts";
-import { onPlaces, placeOf } from "../../stores/agents/place.ts";
-import { placeRepo } from "../../stores/agents/place-state.ts";
-import { projectStart } from "../../stores/center/openitems-state.ts";
-import { PROJECT_COLORS } from "../../ui/icons.tsx";
-import { invoke, openUrl } from "../../ui/tauri.ts";
+import { sessionBody } from "../../stores/agents/session-frame-state.ts";
+import { windowRequests } from "../../stores/bar/core.ts";
+import { homeDataChanged, keep, pages, state, type TimelineArg } from "../../stores/center/state.ts";
+import { projectRows } from "../../stores/project/projectrows.ts";
+import {
+  findTurnEntryIndex,
+  layoutTimeline,
+  machineRefreshSince,
+  mergeTimelineTurns,
+  oldestTurnAt,
+  turnKey,
+  type TimelineLayout,
+  type TimelineOutdatedMachine,
+  type TimelineProjectColor,
+  type TimelineTurn,
+} from "../../stores/timeline/timeline-state.ts";
+import { pageShown } from "../../ui/active.ts";
 import { reason } from "../../ui/format.ts";
-import { currentLocation, go } from "../center/nav.ts";
-import { ensureHome } from "../center/refresh.ts";
-import { refreshGit } from "../center/openitems.ts";
-import { fixRun } from "../project/composer.tsx";
-import type { RunDetail, RunRow, RunsRow } from "../project/runs.tsx";
+import { PROJECT_COLORS } from "../../ui/icons.tsx";
+import { subscribeChanges, topic } from "../../ui/mesh-events.ts";
+import { invoke } from "../../ui/tauri.ts";
+import { currentLocation } from "../center/nav.ts";
+import { shell } from "../center/window-shell.tsx";
+import { onLogDrawn, revealLogUnit } from "../session/logwindow.tsx";
+import { loadOlder } from "../session/older.ts";
 
-interface ProjectPrRow {
-  number: number;
-  title: string;
-  url: string;
-  author: string;
-  draft: boolean;
-  mine: boolean;
-  created_at: number;
-}
-
-interface ProjectListsRow {
-  prs: ProjectPrRow[];
-  prs_error: string | null;
+interface TimelinePageResponse {
+  turns: TimelineTurn[];
+  more: boolean;
+  needs_update: TimelineOutdatedMachine[];
 }
 
 export interface TimelineStoreState {
-  filter: TimelineFilter;
-  pxPerMin: number;
-  collapsed: Partial<Record<TimelineGroupId, boolean>>;
-  selectedId: string | null;
+  turns: TimelineTurn[];
+  more: boolean;
+  needsUpdate: TimelineOutdatedMachine[];
   loading: boolean;
-  refreshedAt: number | null;
+  loadingOlder: boolean;
   error: string | null;
-  runsByProject: Record<string, RunsRow>;
-  listsByProject: Record<string, ProjectListsRow>;
-  runDetails: Record<string, RunDetail>;
-  detailLoading: Record<string, boolean>;
-  detailErrors: Record<string, string>;
+  selectedTurnKey: string | null;
+  openSessionId: string | null;
+  /// Incremented when live projects or sessions change so project colors recompute.
   version: number;
 }
 
+const INITIAL_LIMIT = 200;
+const PAGE_CACHE_KEY = "all";
+const MAX_CACHED_TURNS = 400;
+
 export const timelineStore = createStore<TimelineStoreState>(() => ({
-  filter: {
-    project: null,
-    onlyNeedYou: false,
-    showAgents: true,
-    showEtas: true,
-    showShipped: true,
-  },
-  pxPerMin: ZOOM_DEFAULT,
-  collapsed: {},
-  selectedId: null,
+  turns: [],
+  more: false,
+  needsUpdate: [],
   loading: false,
-  refreshedAt: null,
+  loadingOlder: false,
   error: null,
-  runsByProject: {},
-  listsByProject: {},
-  runDetails: {},
-  detailLoading: {},
-  detailErrors: {},
+  selectedTurnKey: null,
+  openSessionId: null,
   version: 0,
 }));
 
-function bump() {
-  timelineStore.setState(s => ({ version: s.version + 1 }));
+let mounted = false;
+let loadSeq = 0;
+let stopReveal: (() => void) | null = null;
+const inFlightMachine = new Set<string>();
+const pendingMachine = new Set<string>();
+
+function isTimelineActive(): boolean {
+  return mounted && currentLocation()?.view === "timeline";
 }
 
-let wired = false;
-/// Set when `loadTimeline` ran before `state.home` was loaded, so the first `homeDataChanged` triggers project reads.
-let waitingForHomeProjects = false;
+function projectColors(): TimelineProjectColor[] {
+  const rows = projectRows() ?? [];
+  return rows.map((p, index) => ({
+    name: p.name,
+    color: PROJECT_COLORS[index % PROJECT_COLORS.length],
+    folders: p.machines.map(m => ({ machine_id: m.id, folder: m.folder })),
+  }));
+}
 
-function wireSubscriptions() {
-  if (wired) return;
-  wired = true;
-  const onChange = () => {
-    if (currentLocation()?.view !== "timeline") return;
-    if (waitingForHomeProjects && projectRows() !== null) {
-      waitingForHomeProjects = false;
-      void loadTimeline(false);
+export function deriveTimelineLayout(store: TimelineStoreState, nowMs = Date.now()): TimelineLayout {
+  return layoutTimeline({
+    turns: store.turns,
+    projects: projectColors(),
+    selectedTurnKey: store.selectedTurnKey,
+    openSessionId: store.openSessionId,
+    nowMs,
+  });
+}
+
+function persistCache(turns: readonly TimelineTurn[]) {
+  if (!turns.length) return;
+  keep("timeline", PAGE_CACHE_KEY, turns.slice(0, MAX_CACHED_TURNS));
+}
+
+function mergeOutdated(
+  existing: readonly TimelineOutdatedMachine[],
+  incoming: readonly TimelineOutdatedMachine[],
+  refreshedMachineId: string | null,
+): TimelineOutdatedMachine[] {
+  const map = new Map<string, TimelineOutdatedMachine>();
+  for (const m of existing) {
+    if (refreshedMachineId === null || m.machine_id !== refreshedMachineId) {
+      map.set(m.machine_id, m);
+    }
+  }
+  for (const m of incoming) map.set(m.machine_id, m);
+  return [...map.values()].sort((a, b) => a.machine_name.localeCompare(b.machine_name));
+}
+
+function hydrateFromCache() {
+  const cached = pages.get<TimelineTurn[]>("timeline", PAGE_CACHE_KEY);
+  if (!Array.isArray(cached) || !cached.length) return;
+  const current = timelineStore.getState();
+  if (current.turns.length) return;
+  timelineStore.setState({ turns: mergeTimelineTurns([], cached) });
+}
+
+/// Mounts the Timeline: restores cache immediately, fetches newest turns from online
+/// machines, and opens the requested (or newest) turn in the live pane beside the column.
+export async function mountTimeline(arg: TimelineArg | null): Promise<void> {
+  mounted = true;
+  const seq = ++loadSeq;
+  hydrateFromCache();
+
+  const wantedKey = arg?.selected ?? state.timelineSelected ?? timelineStore.getState().selectedTurnKey;
+  if (wantedKey) {
+    timelineStore.setState({ selectedTurnKey: wantedKey });
+    state.timelineSelected = wantedKey;
+  }
+
+  // If we already have cached turns, open the target turn right away so the pane fills immediately.
+  const cachedTurns = timelineStore.getState().turns;
+  if (cachedTurns.length) {
+    const initial = (wantedKey ? cachedTurns.find(t => turnKey(t) === wantedKey) : null) ?? cachedTurns[0];
+    if (initial) openTimelineTurn(initial);
+  }
+
+  timelineStore.setState(s => ({ loading: s.turns.length === 0, error: null }));
+
+  try {
+    const [, page] = await Promise.all([
+      ensureSessions().catch(() => []),
+      invoke<TimelinePageResponse>("agent_timeline", { limit: INITIAL_LIMIT }),
+    ]);
+    if (!mounted || seq !== loadSeq) return;
+
+    const merged = mergeTimelineTurns(timelineStore.getState().turns, page.turns);
+    const needsUpdate = mergeOutdated([], page.needs_update, null);
+    timelineStore.setState({
+      turns: merged,
+      more: page.more,
+      needsUpdate,
+      loading: false,
+      error: null,
+    });
+    persistCache(merged);
+
+    if (!merged.length) {
+      shell.setState({ timelineHasSession: false });
       return;
     }
-    bump();
-  };
-  homeDataChanged.follow(onChange);
-  listsChanged.follow(onChange);
-  sessionsRead.add(onChange);
-  onPlaces(onChange);
-}
 
-const MAX_CONCURRENT_PROJECTS = 4;
-
-async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>) {
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const idx = next++;
-      await work(items[idx]);
+    const activeKey = timelineStore.getState().selectedTurnKey;
+    const target = (activeKey ? merged.find(t => turnKey(t) === activeKey) : null) ?? merged[0];
+    if (target && (!shell.getState().timelineHasSession || activeKey !== turnKey(target))) {
+      openTimelineTurn(target);
     }
-  });
-  await Promise.all(workers);
-}
-
-let activeLoad: Promise<void> | null = null;
-let loadSeq = 0;
-
-/// Seeds from any kept project pages immediately, then reads fresh PR, CI, and session data.
-/// Uses a monotonic sequence number so a newer refresh always supersedes an older in-flight read.
-export async function loadTimeline(refresh = false): Promise<void> {
-  wireSubscriptions();
-  seedFromPageCache();
-
-  if (activeLoad && !refresh) return activeLoad;
-  const seq = ++loadSeq;
-  if (refresh) {
-    timelineStore.setState({ loading: true, error: null, runDetails: {}, detailErrors: {} });
-  } else {
-    timelineStore.setState({ loading: true, error: null });
-  }
-
-  let task: Promise<void> | null = null;
-  task = (async () => {
-    try {
-      ensureHome();
-      await Promise.allSettled([
-        ensureSessions(),
-        refresh || !state.git ? refreshGit() : Promise.resolve(),
-      ]);
-      if (seq !== loadSeq) return;
-
-      const allProjects = projectRows();
-      if (allProjects === null) {
-        waitingForHomeProjects = true;
-      } else {
-        waitingForHomeProjects = false;
-      }
-
-      const rows = (allProjects ?? []).filter(p => p.imported);
-      const runsUpdate: Record<string, RunsRow> = {};
-      const listsUpdate: Record<string, ProjectListsRow> = {};
-      let firstError: string | null = null;
-      let anySucceeded = false;
-
-      await mapBounded(rows, MAX_CONCURRENT_PROJECTS, async project => {
-        const projectId = localProjectId(project.name);
-        const [runsRes, listsRes] = await Promise.allSettled([
-          invoke<RunsRow>("center_project_runs", { projectId, refresh }),
-          invoke<ProjectListsRow | null>("center_project_lists", { projectId, refresh }),
-        ]);
-        if (seq !== loadSeq) return;
-        if (runsRes.status === "fulfilled" && runsRes.value) {
-          runsUpdate[project.name] = runsRes.value;
-          anySucceeded = true;
-        } else if (runsRes.status === "rejected" && !firstError) {
-          firstError = reason(runsRes.reason);
-        }
-        if (listsRes.status === "fulfilled" && listsRes.value) {
-          listsUpdate[project.name] = listsRes.value;
-          anySucceeded = true;
-        } else if (listsRes.status === "rejected" && !firstError) {
-          firstError = reason(listsRes.reason);
-        }
-      });
-
-      if (seq !== loadSeq) return;
-      const error = !anySucceeded && (firstError ?? state.gitError ?? state.error);
-
-      timelineStore.setState(s => ({
-        runsByProject: { ...s.runsByProject, ...runsUpdate },
-        listsByProject: { ...s.listsByProject, ...listsUpdate },
-        loading: false,
-        error: error || null,
-        refreshedAt: Date.now(),
-        version: s.version + 1,
-      }));
-
-      // On manual refresh, also re-fetch the currently open drawer's run detail
-      if (refresh) {
-        const cur = timelineStore.getState();
-        if (cur.selectedId) {
-          const model = deriveTimelineModel(cur);
-          const openRow = model.groups.flatMap(g => g.rows).find(r => r.id === cur.selectedId);
-          if (openRow && openRow.runId !== null && openRow.projectId) {
-            void loadRunDetail(openRow.project, openRow.projectId, openRow.runId, openRow.runHost, true);
-          }
-        }
-      }
-    } catch (e) {
-      if (seq === loadSeq) timelineStore.setState({ loading: false, error: reason(e) });
-    } finally {
-      if (activeLoad === task) activeLoad = null;
-    }
-  })();
-
-  activeLoad = task;
-  return task;
-}
-
-/// Pulls any cached project runs/lists from the shared PageCache so the Timeline draws at once.
-function seedFromPageCache() {
-  const rows = (projectRows() ?? []).filter(p => p.imported);
-  if (!rows.length) return;
-  const cur = timelineStore.getState();
-  const nextRuns: Record<string, RunsRow> = {};
-  const nextLists: Record<string, ProjectListsRow> = {};
-  let changed = false;
-
-  for (const project of rows) {
-    const id = localProjectId(project.name);
-    if (!cur.runsByProject[project.name]) {
-      const kept = pages.get("runs", id) as RunsRow | undefined;
-      if (kept && Array.isArray(kept.runs)) {
-        nextRuns[project.name] = kept;
-        changed = true;
-      }
-    }
-    if (!cur.listsByProject[project.name]) {
-      const kept = pages.get("threads", id) as ProjectListsRow | undefined;
-      if (kept && Array.isArray(kept.prs)) {
-        nextLists[project.name] = kept;
-        changed = true;
-      }
-    }
-  }
-
-  if (changed) {
-    timelineStore.setState(s => ({
-      runsByProject: { ...s.runsByProject, ...nextRuns },
-      listsByProject: { ...s.listsByProject, ...nextLists },
-      version: s.version + 1,
-    }));
-  }
-}
-
-export function setTimelineFilter(patch: Partial<TimelineFilter>) {
-  timelineStore.setState(s => ({ filter: { ...s.filter, ...patch } }));
-}
-
-export function setTimelineZoom(pxPerMin: number) {
-  const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pxPerMin));
-  timelineStore.setState({ pxPerMin: clamped });
-}
-
-export function toggleTimelineGroup(id: TimelineGroupId) {
-  timelineStore.setState(s => ({
-    collapsed: { ...s.collapsed, [id]: !s.collapsed[id] },
-  }));
-}
-
-export function runDetailKey(project: string, runId: number, host: string | null) {
-  return `${project}\n${host ?? ""}#${runId}`;
-}
-
-export function selectTimelineRow(row: TimelineRow | null) {
-  timelineStore.setState({ selectedId: row?.id ?? null });
-  if (row && row.runId !== null && row.projectId) {
-    void loadRunDetail(row.project, row.projectId, row.runId, row.runHost, false);
-  }
-}
-
-async function loadRunDetail(project: string, projectId: string, runId: number, host: string | null, refresh: boolean) {
-  const key = runDetailKey(project, runId, host);
-  const s = timelineStore.getState();
-  if (!refresh && (s.runDetails[key] || s.detailLoading[key])) return;
-  timelineStore.setState(cur => ({ detailLoading: { ...cur.detailLoading, [key]: true } }));
-  try {
-    const detail = await invoke<RunDetail>("center_project_run", {
-      projectId,
-      runId,
-      host,
-      refresh,
-    });
-    timelineStore.setState(cur => {
-      const nextErr = { ...cur.detailErrors };
-      delete nextErr[key];
-      return {
-        runDetails: { ...cur.runDetails, [key]: detail },
-        detailLoading: { ...cur.detailLoading, [key]: false },
-        detailErrors: nextErr,
-      };
-    });
   } catch (e) {
-    timelineStore.setState(cur => ({
-      detailLoading: { ...cur.detailLoading, [key]: false },
-      detailErrors: { ...cur.detailErrors, [key]: reason(e) },
-    }));
+    if (!mounted || seq !== loadSeq) return;
+    timelineStore.setState({ loading: false, error: reason(e) });
   }
 }
 
-function repoFromUrl(url: string): { host: string; repo: string } {
+/// Tears down Timeline subscriptions and active reveal listeners when navigating away.
+export function unmountTimeline() {
+  mounted = false;
+  loadSeq += 1;
+  cancelReveal();
+  shell.setState({ timelineHasSession: false });
+}
+
+/// Refreshes one machine from the start of its oldest running turn (or its newest turn)
+/// when its `agents` topic fires while the Timeline and window are visible.
+async function refreshMachine(machineId: string): Promise<void> {
+  if (!isTimelineActive() || !pageShown()) return;
+  if (inFlightMachine.has(machineId)) {
+    pendingMachine.add(machineId);
+    return;
+  }
+
+  inFlightMachine.add(machineId);
   try {
-    const u = new URL(url);
-    const parts = u.pathname.replace(/^\/+/, "").split("/");
-    return { host: u.host, repo: parts.length >= 2 ? `${parts[0]}/${parts[1]}` : "" };
-  } catch {
-    return { host: "", repo: "" };
-  }
-}
-
-function normalizeReview(value: string): "none" | "approved" | "changes_requested" {
-  if (value === "approved" || value === "changes_requested") return value;
-  return "none";
-}
-
-function visibleTopSessions(): AgentSession[] {
-  return sessions.filter(s => sessionVisible(s) && !s.assistant && !s.parent && !s.reviewer && !s.background);
-}
-
-export type TimelineModelInput = Pick<
-  TimelineStoreState,
-  "filter" | "pxPerMin" | "runsByProject" | "listsByProject"
->;
-
-/// Builds the full Timeline model from live Beep stores and fetched project runs/PRs.
-export function deriveTimelineModel(store: TimelineModelInput, now = Date.now()): TimelineModel {
-  const allProjects = projectRows() ?? [];
-  const projects: TimelineProject[] = allProjects.map((p, index) => ({
-    id: p.imported ? localProjectId(p.name) : null,
-    name: p.name,
-    repo: p.name,
-    color: PROJECT_COLORS[index % PROJECT_COLORS.length],
-    folders: p.machines.filter(m => m.folder).map(m => ({ machine_id: m.id, folder: m.folder })),
-  }));
-
-  const projectByRepo = new Map<string, TimelineProject>();
-  for (const p of projects) {
-    projectByRepo.set(p.name.toLowerCase(), p);
-  }
-
-  // Merge PRs from `state.git.items` and per-project `listsByProject`
-  const prMap = new Map<string, TimelinePr>();
-  const gitItems = state.git?.items ?? [];
-
-  for (const item of gitItems) {
-    if (item.kind !== "pull_request") continue;
-    const matched = projectByRepo.get(item.repo.toLowerCase()) ?? null;
-    const project = matched?.name ?? item.repo;
-    const key = `${project}#${item.number}`;
-    prMap.set(key, {
-      key,
-      project,
-      projectId: matched?.id ?? null,
-      host: item.host,
-      repo: item.repo,
-      number: item.number,
-      title: item.title,
-      url: item.url,
-      draft: item.draft,
-      authored: item.authored,
-      reviewRequested: item.review_requested,
-      review: normalizeReview(item.review),
-      checksFailing: item.checks_failing,
-      hasStatusMetadata: true,
-      openedAt: item.opened_at ?? item.updated_at,
-      updatedAt: item.updated_at,
-      branch: null,
+    const since = machineRefreshSince(timelineStore.getState().turns, machineId);
+    const page = await invoke<TimelinePageResponse>("agent_timeline", {
+      machineId,
+      since,
+      limit: INITIAL_LIMIT,
     });
-  }
+    if (!isTimelineActive()) return;
 
-  for (const [projectName, list] of Object.entries(store.listsByProject)) {
-    const matched = projectByRepo.get(projectName.toLowerCase()) ?? null;
-    for (const pr of list.prs) {
-      const key = `${projectName}#${pr.number}`;
-      const existing = prMap.get(key);
-      if (existing) {
-        if (pr.created_at > 0 && (!existing.openedAt || pr.created_at < existing.openedAt)) {
-          existing.openedAt = pr.created_at;
-        }
-        continue;
-      }
-      const parsed = repoFromUrl(pr.url);
-      prMap.set(key, {
-        key,
-        project: projectName,
-        projectId: matched?.id ?? localProjectId(projectName),
-        host: parsed.host,
-        repo: parsed.repo || projectName,
-        number: pr.number,
-        title: pr.title,
-        url: pr.url,
-        draft: pr.draft,
-        authored: pr.mine,
-        reviewRequested: false,
-        review: "none",
-        checksFailing: false,
-        hasStatusMetadata: false,
-        openedAt: pr.created_at,
-        updatedAt: pr.created_at,
-        branch: null,
-      });
+    const merged = mergeTimelineTurns(timelineStore.getState().turns, page.turns);
+    const needsUpdate = mergeOutdated(timelineStore.getState().needsUpdate, page.needs_update, machineId);
+    timelineStore.setState({ turns: merged, needsUpdate });
+    persistCache(merged);
+  } catch {
+    // Offline or transient failure: keep already-held turns for this machine.
+  } finally {
+    inFlightMachine.delete(machineId);
+    if (pendingMachine.delete(machineId) && isTimelineActive() && pageShown()) {
+      void refreshMachine(machineId);
     }
   }
-
-  // Collect workflow runs across projects and wire `ChecksRow.run_id` back to PRs + runs
-  const runs: TimelineRun[] = [];
-  for (const [projectName, row] of Object.entries(store.runsByProject)) {
-    const projectId = projectByRepo.get(projectName.toLowerCase())?.id ?? localProjectId(projectName);
-    const projectRuns = new Map<string, TimelineRun>();
-    const projectRunsById = new Map<number, TimelineRun>();
-
-    for (const r of row.runs ?? []) {
-      const tr = toTimelineRun(projectName, projectId, r);
-      runs.push(tr);
-      projectRuns.set(`${r.host ?? ""}#${r.id}`, tr);
-      if (!projectRunsById.has(r.id)) projectRunsById.set(r.id, tr);
-    }
-
-    for (const chk of row.checks ?? []) {
-      const pr = prMap.get(`${projectName}#${chk.number}`);
-      if (pr) {
-        if (chk.state === "failed") pr.checksFailing = true;
-        pr.hasStatusMetadata = true;
-      }
-      if (chk.run_id !== undefined) {
-        const matchedRun = projectRuns.get(`${chk.host ?? ""}#${chk.run_id}`) ?? projectRunsById.get(chk.run_id);
-        if (matchedRun) {
-          if (!matchedRun.pullRequests.includes(chk.number)) {
-            matchedRun.pullRequests = [...matchedRun.pullRequests, chk.number];
-          }
-          if (pr && !pr.branch && matchedRun.branch && matchedRun.branch !== "main" && matchedRun.branch !== "master" && !matchedRun.branch.startsWith("gh-readonly-queue/")) {
-            pr.branch = matchedRun.branch;
-          }
-        }
-      }
-    }
-  }
-
-  // Match sessions to PRs via prSession cache and session WorkPlace
-  const prUrlBySession = new Map<string, string>();
-  for (const pr of prMap.values()) {
-    const linked = prSession(pr.url, bump);
-    if (linked && linked !== "checking") {
-      prUrlBySession.set(`${linked.machine_id}:${linked.agent}:${linked.id}`, pr.url);
-    }
-  }
-
-  const timelineSessions: TimelineSession[] = visibleTopSessions().map(s => {
-    const place = placeOf(s);
-    const key = `${s.machine_id}:${s.agent}:${s.id}`;
-    return {
-      key,
-      machineId: s.machine_id,
-      machineName: s.machine_name,
-      id: s.id,
-      agent: s.agent,
-      title: s.title,
-      cwd: s.cwd,
-      status: s.status,
-      doing: s.doing,
-      startedAt: s.started_at,
-      lastActivity: s.last_activity,
-      external: s.external,
-      asking: s.status === "asking" || s.question !== null,
-      questionText: s.question ? (s.question.detail ? `${s.question.text}: ${s.question.detail}` : s.question.text) : null,
-      branch: place?.branch ?? null,
-      repo: place ? placeRepo(place) : null,
-      mainFolder: place?.main ?? null,
-      linkedPrUrl: prUrlBySession.get(key) ?? null,
-    };
-  });
-
-  // Include projects that appeared only in PRs or runs
-  const knownNames = new Set(projects.map(p => p.name));
-  for (const pr of prMap.values()) {
-    if (!knownNames.has(pr.project)) {
-      knownNames.add(pr.project);
-      projects.push({
-        id: pr.projectId,
-        name: pr.project,
-        repo: pr.repo,
-        color: PROJECT_COLORS[projects.length % PROJECT_COLORS.length],
-        folders: [],
-      });
-    }
-  }
-
-  return buildTimeline({
-    now,
-    projects,
-    prs: [...prMap.values()],
-    runs,
-    sessions: timelineSessions,
-    filter: store.filter,
-    pxPerMin: store.pxPerMin,
-  });
 }
 
-function toTimelineRun(project: string, projectId: string, r: RunRow): TimelineRun {
+/// Loads the next 200 turns older than the oldest held turn when scrolling near the bottom.
+export async function loadOlderTimeline(): Promise<void> {
+  const cur = timelineStore.getState();
+  if (!mounted || cur.loadingOlder || cur.loading || !cur.more) return;
+  const before = oldestTurnAt(cur.turns);
+  if (before === null) return;
+
+  timelineStore.setState({ loadingOlder: true });
+  try {
+    const page = await invoke<TimelinePageResponse>("agent_timeline", {
+      before,
+      limit: INITIAL_LIMIT,
+    });
+    if (!mounted) return;
+
+    const prevCount = timelineStore.getState().turns.length;
+    const merged = mergeTimelineTurns(timelineStore.getState().turns, page.turns);
+    timelineStore.setState({
+      turns: merged,
+      more: page.more && merged.length > prevCount,
+      loadingOlder: false,
+    });
+  } catch {
+    if (mounted) timelineStore.setState({ loadingOlder: false });
+  }
+}
+
+function resolveSessionRow(turn: TimelineTurn, allTurns: readonly TimelineTurn[]): AgentRow {
+  // If the session moved between machines, open it where it lives right now.
+  const live = sessions.find(s => s.id === turn.session);
+  if (live) return live;
+
+  let newest = turn;
+  for (const t of allTurns) {
+    if (t.session === turn.session && t.at > newest.at) newest = t;
+  }
+
   return {
-    key: `${project}:${r.host ?? ""}#${r.id}`,
-    id: r.id,
-    number: r.number,
-    project,
-    projectId,
-    host: r.host ?? null,
-    workflow: r.workflow,
-    title: r.title,
-    branch: r.branch,
-    event: r.event,
-    state: r.state,
-    url: r.url,
-    startedAt: r.started_at,
-    finishedAt: r.finished_at,
-    progress: r.progress
-      ? {
-          job: r.progress.job,
-          jobsDone: r.progress.jobs_done,
-          jobs: r.progress.jobs,
-          stepName: r.progress.step?.name ?? null,
-        }
-      : null,
-    pullRequests: r.pull_requests ? [...r.pull_requests] : [],
+    machine_id: newest.machine_id,
+    machine_name: newest.machine_name,
+    id: turn.session,
+    agent: newest.agent,
+    title: newest.title,
+    cwd: newest.cwd,
+    status: newest.ended_at === null ? "working" : "ended",
+    external: true,
   };
 }
 
-/// Opens the linked agent session in Beep's session pane.
-export function openTimelineSession(row: TimelineRow): boolean {
-  if (!row.agent) return false;
-  const session = sessions.find(s => s.machine_id === row.agent!.machineId && s.id === row.agent!.sessionId);
-  if (!session) return false;
-  return go("pane", { agent: session });
+function cancelReveal() {
+  stopReveal?.();
+  stopReveal = null;
 }
 
-/// Starts or prepares an agent to fix a failing PR/run.
-export function fixTimelineRow(row: TimelineRow) {
-  const detail = row.runId !== null
-    ? timelineStore.getState().runDetails[runDetailKey(row.project, row.runId, row.runHost)]
-    : null;
-  if (detail) {
-    go("projects", { project: row.project });
-    fixRun(row.project, detail);
-    return;
+/// Selects `turn`, opens its session in the live pane beside the column, and reveals the turn
+/// in the conversation (loading older transcript entries if needed, without polling).
+export function openTimelineTurn(turn: TimelineTurn) {
+  const key = turnKey(turn);
+  state.timelineSelected = key;
+  timelineStore.setState({ selectedTurnKey: key, openSessionId: turn.session });
+
+  const row = resolveSessionRow(turn, timelineStore.getState().turns);
+  const alreadyOpen =
+    shell.getState().timelineHasSession
+    && AG.open?.session === row.id
+    && AG.open?.machine_id === row.machine_id;
+
+  if (!shell.getState().timelineHasSession) {
+    shell.setState({ timelineHasSession: true });
   }
 
-  const project = (projectRows() ?? []).find(p => p.name === row.project);
-  const machines = state.home?.machines ?? [];
-  if (project) {
-    const start = projectStart(project, machines);
-    const prompt = row.prNumber
-      ? `Investigate and fix the failing checks on PR #${row.prNumber} (${row.title})${row.url ? `\n${row.url}` : ""}.`
-      : `Investigate and fix the failing workflow on ${row.branch ?? row.project}: ${row.title}.`;
-    go("pane", {
-      agentnew: {
-        prompt,
-        at: start,
-        assistant: false,
-      },
-    });
-    return;
+  if (!alreadyOpen) {
+    windowRequests.notify({ kind: "open-agent", agent: row });
   }
 
-  if (row.url) void openUrl(row.url);
+  scheduleTurnReveal(row, turn);
 }
 
-/// Opens the row's URL externally, falling back to its project tile.
-export function openTimelineExternal(row: TimelineRow) {
-  if (row.url) {
-    void openUrl(row.url);
-    return;
+function scheduleTurnReveal(row: AgentRow, turn: TimelineTurn) {
+  cancelReveal();
+  let active = true;
+  let running = false;
+  let askedOlder = false;
+  let unsubscribeLog: (() => void) | null = null;
+
+  const stop = () => {
+    active = false;
+    unsubscribeLog?.();
+    unsubscribeLog = null;
+  };
+  stopReveal = stop;
+
+  const tryReveal = () => {
+    if (!active || running || !isTimelineActive()) {
+      if (!active || !isTimelineActive()) stop();
+      return;
+    }
+
+    const body = sessionBody();
+    const page = AG.page;
+    const open = AG.open;
+    if (!body || !page || !open || open.session !== row.id || open.machine_id !== row.machine_id) {
+      return;
+    }
+
+    running = true;
+    try {
+      const index = findTurnEntryIndex(page.entries, page.earlier, turn);
+      if (index !== null) {
+        const el = revealLogUnit(body, `t${index}`);
+        if (el) {
+          stop();
+          return;
+        }
+      }
+
+      if (!unsubscribeLog) {
+        unsubscribeLog = onLogDrawn(body, tryReveal);
+      }
+
+      // Turn is older than the currently loaded transcript window: page older entries once.
+      if (page.earlier > 0 && !askedOlder) {
+        askedOlder = true;
+        void loadOlder(true).then(() => {
+          if (active) tryReveal();
+        });
+        return;
+      }
+
+      // Entire transcript is loaded and we still did not match (e.g. undated fallback miss):
+      // leave the conversation open at its end per spec.
+      if (page.earlier === 0 && page.entries.length > 0 && askedOlder) {
+        stop();
+      }
+    } finally {
+      running = false;
+    }
+  };
+
+  tryReveal();
+  // Attach to the freshly mounted log immediately if `openSession` just rendered it.
+  const body = sessionBody();
+  if (active && body && !unsubscribeLog) {
+    unsubscribeLog = onLogDrawn(body, tryReveal);
   }
-  openTimelineProject(row);
 }
 
-/// Opens the row's PR or Actions run inside the project page.
-export function openTimelineProject(row: TimelineRow) {
-  if (!row.projectId) return;
-  if (row.kind === "pr") {
-    go("projects", {
-      project: row.project,
-      tile: row.prNumber !== null ? `pr:${row.prNumber}` : "prs",
-    });
-    return;
-  }
-  go("projects", {
-    project: row.project,
-    tile: row.runId !== null ? "actions" : "prs",
-    run: row.runId !== null && row.runHost ? { id: row.runId, host: row.runHost } : null,
-  });
-}
+// Live updates driven strictly by `agents` topic events (zero polling).
+subscribeChanges(
+  topic("agents"),
+  {
+    deliver: "each",
+    receive: event => {
+      if (event.machine_id) void refreshMachine(event.machine_id);
+    },
+  },
+  { when: isTimelineActive },
+);
+
+const bumpVersion = () => {
+  if (!isTimelineActive()) return;
+  timelineStore.setState(s => ({ version: s.version + 1 }));
+};
+
+homeDataChanged.follow(bumpVersion);
+sessionsRead.add(bumpVersion);

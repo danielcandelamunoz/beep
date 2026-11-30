@@ -9,7 +9,7 @@ import type { ViewName } from "../../stores/center/state.ts";
 
 /// The places of the window that modules fill.
 export type ShellPart = "opening" | "sidebar" | "mobile-back" | "project-back" | "title" | "date" | "scope" | "tools" | "usage" | "notices"
-  | "mobile-settings" | "home" | "home-composer" | "pages" | "mobile-tabs" | "palette" | "assistant" | "rail";
+  | "mobile-settings" | "home" | "home-composer" | "pages" | "mobile-tabs" | "palette" | "assistant" | "rail" | "timeline";
 
 interface Shell {
   /// The view showing; null before the first.
@@ -17,6 +17,8 @@ interface Shell {
   /// The pane shows the Assistant page: its chats beside the bar, and whether a chat or the
   /// start composer is picked, which the phone shows in place of the chats.
   assistant: { picked: boolean } | null;
+  /// True when Timeline has a session open in the live pane beside the column.
+  timelineHasSession: boolean;
   parts: Partial<Record<ShellPart, ReactNode>>;
   side: Side;
 }
@@ -35,7 +37,7 @@ const sameRail = (a: Rail | null, b: Rail | null) =>
 /// The project whose sessions the rail shows, if any.
 export const railProject = (rail: Rail | null) => rail?.kind === "project" ? rail.project : null;
 
-export const shell = createStore<Shell>(() => ({ view: null, assistant: null, parts: { title: "Home" }, side: { collapsed: false, rail: null, railHidden: false, over: false } }));
+export const shell = createStore<Shell>(() => ({ view: null, assistant: null, timelineHasSession: false, parts: { title: "Home" }, side: { collapsed: false, rail: null, railHidden: false, over: false } }));
 
 /// Whether the sidebar shows only its icons, as the user left it. Beside a project's session the
 /// sidebar and the project's sessions take turns in its full column, so the session stays put.
@@ -162,8 +164,15 @@ function HomeBox() {
   </div>;
 }
 
+function TimelineAside() {
+  const on = useStore(shell, s => s.view === "timeline");
+  const content = useStore(shell, s => s.parts.timeline);
+  if (!on) return null;
+  return <aside className="tline" id="timeline" aria-label="Timeline">{content}</aside>;
+}
+
 function PaneBox() {
-  const hidden = useStore(shell, s => s.view !== "pane");
+  const hidden = useStore(shell, s => s.view !== "pane" && !(s.view === "timeline" && s.timelineHasSession));
   const assistant = useStore(shell, s => s.assistant);
   const content = useStore(shell, s => s.parts.assistant);
   return <div className={`cc-box${assistant ? ` pj-split${assistant.picked ? " picked" : ""}` : ""}`} id="pane-box" hidden={hidden} ref={refs.paneBox}>{content}</div>;
@@ -175,6 +184,7 @@ export function CenterWindow() {
     <SideAside />
     <WidthGrip column={SIDEBAR} id="side-grip" />
     <RailAside />
+    <TimelineAside />
     <div className="cc-main" id="main" ref={refs.main}>
       <PartSlot name="project-back" />
       <div className="cc-top" data-tauri-drag-region="" ref={refs.top}>

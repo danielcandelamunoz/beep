@@ -182,11 +182,46 @@ body:not(.mobile) .cc-top h2 { font-size: 14px; font-weight: 600; letter-spacing
 body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])) { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
 body:not(.mobile) .cc-pjc .box, body:not(.mobile) .cc-pjc.centered .box { box-shadow: 0 10px 30px -8px color-mix(in srgb, var(--shade) 70%, transparent), 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent) inset }
 
-/* ----- Terminals: the list and the terminal are two cards, as a session's conversation and pane are ----- */
+/* ----- Terminals & Timeline: side-by-side cards ----- */
 body:not(.mobile) .cc-box:has(> .tl-view), body:not(.mobile) .cc-box:has(.tl-view > .tl) { border-color: transparent; background: transparent; overflow: visible }
 body:not(.mobile) .tl-view > .tl { gap: 6px; overflow: visible }
-body:not(.mobile) .tl-view > .tl > * { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
+body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .tline { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
 body:not(.mobile) .tl-view > .tl > .tl-list { overflow-y: auto }
+
+/* Timeline (#781): 360px vertical card between the sidebar and the live conversation. */
+body:not(.mobile) .cwin:has(> .tline) { grid-template-columns: var(--side-w) 360px minmax(0, 1fr) }
+body:not(.mobile) .cwin.side-collapsed:has(> .tline) { grid-template-columns: 52px 360px minmax(0, 1fr) }
+body:not(.mobile) .tline { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-height: 0; margin: 6px 6px 6px 0 }
+body:not(.mobile) .cwin:has(> .tline) > .cc-main { grid-column: 3; grid-row: 1 }
+body:not(.mobile) .tline-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; outline: none }
+body:not(.mobile) .tline-scroll :is(.cc-empty, .dskel-rows) { margin: 12px }
+body:not(.mobile) .tline-outdated { padding: 7px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 3px }
+body:not(.mobile) .tline-track { position: relative }
+body:not(.mobile) .tline-lines { position: absolute; inset: 0; pointer-events: none }
+body:not(.mobile) .tline-track > :not(svg) { position: absolute }
+body:not(.mobile) :is(.tline-time, .tline-quiet, .tline-day) { left: 10px; margin: 0; transform: translateY(-50%); font-family: var(--mono); font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums }
+body:not(.mobile) .tline-day { font-size: var(--label-size); font-weight: 600; letter-spacing: var(--label-track); text-transform: var(--label-case) }
+body:not(.mobile) .tline-quiet { left: 0; right: 0; text-align: center }
+body:not(.mobile) .tline-sess { right: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--mono); font-size: 10.5px; line-height: 15px; color: var(--dim); pointer-events: none }
+body:not(.mobile) .tline-sess.faint { opacity: .55 }
+body:not(.mobile) .tline-now { transform: translate(-50%, -50%); display: grid; padding: 2px; border-radius: 50%; background: var(--ink) }
+body:not(.mobile) .tline-mark { all: unset; box-sizing: border-box; right: 6px; display: grid; min-width: 0; padding: 3px 8px; border-radius: var(--radius-sm); line-height: 17px; cursor: default }
+body:not(.mobile) .tline-mark:hover { background: color-mix(in srgb, var(--fg) 4%, transparent) }
+body:not(.mobile) .tline-mark[aria-current="true"] { background: var(--ctl-fill) }
+body:not(.mobile) .tline-mark.focused { background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 2px 0 0 var(--accent) }
+body:not(.mobile) .tline-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+body:not(.mobile) .tline-mark.faint:not([aria-current="true"]):not(:hover) { opacity: .66 }
+body:not(.mobile) .tline-mark > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+body:not(.mobile) .tline-mark b { font-size: 12.5px; font-weight: 500; color: var(--fg) }
+body:not(.mobile) .tline-mark span { font-size: 11.5px; color: var(--muted) }
+body:not(.mobile) .tline-mark.prompt > span, body:not(.mobile) .tline-mark.auto > .tline-lbl, body:not(.mobile) .tline-mark.now > .tline-lbl, body:not(.mobile) .tline-mark.end > .tline-lbl { font-family: var(--mono); font-size: 11px }
+body:not(.mobile) .tline-mark.prompt > span, body:not(.mobile) .tline-mark.auto > .tline-lbl { color: var(--dim) }
+body:not(.mobile) .tline-mark.steer > .tline-lbl { font-size: 12px; color: var(--fg) }
+body:not(.mobile) .tline-mark.tone-accent > .tline-lbl { color: var(--accent) }
+body:not(.mobile) .tline-mark.tone-err > .tline-lbl { color: var(--err) }
+body:not(.mobile) .tline-dot-hit { all: unset; width: 16px; height: 16px; border-radius: 50%; cursor: default }
+body:not(.mobile) .tline-dot-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px }
+body:not(.mobile) .tline-more { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; font-family: var(--mono); font-size: 11px; color: var(--dim) }
 
 /* ----- Controls: one family. A button is a quiet fill with no border, in one height and one
    text size; the main action alone takes the accent; a chosen state is a stronger fill. ----- */
@@ -269,7 +304,7 @@ body:not(.mobile) .ag-head .dstate.run::before { box-shadow: 0 0 10px 1px curren
 body:not(.mobile) :is(.cc-si[aria-current="true"], .cc-org[aria-current="true"], .cc-chat:has(.open[aria-current="true"])) { box-shadow: inset 2px 0 0 var(--accent) }
 
 /* Cards have a lit top edge. */
-body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), body:not(.mobile) .agshell :is(.agconv, .agpane), body:not(.mobile) .tl-view > .tl > * { background: var(--lit), var(--ink) }
+body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), body:not(.mobile) .agshell :is(.agconv, .agpane), body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .tline { background: var(--lit), var(--ink) }
 
 
 /* Glass: only layers that float. */

@@ -135,6 +135,8 @@ pub(crate) mod spend;
 #[cfg(feature = "host")]
 pub(crate) mod start;
 #[cfg(feature = "host")]
+pub(crate) mod timeline;
+#[cfg(feature = "host")]
 mod tool_diff;
 #[cfg(feature = "host")]
 pub(crate) mod transcripts;
@@ -238,6 +240,8 @@ pub struct Agents {
     pub(crate) family: Arc<family::Family>,
     /// Reads a session's transcript, live or found.
     pub(crate) transcripts: Arc<transcripts::Transcripts>,
+    /// Persistent log of top-level session turns for the Timeline.
+    pub(crate) timeline: Arc<timeline::TimelineLog>,
     /// Starts sessions and puts each in its family.
     pub(crate) starter: Arc<running::Starter>,
 }
@@ -316,6 +320,13 @@ impl Agents {
             sessions.clone(),
         ));
 
+        let timeline_path = parts
+            .search
+            .as_deref()
+            .and_then(|path| path.parent())
+            .map(|dir| dir.join("timeline.jsonl"));
+        let timeline = Arc::new(timeline::TimelineLog::open(timeline_path));
+
         let search = Arc::new(search::Opener::new(
             parts.search,
             listings.clone(),
@@ -333,6 +344,7 @@ impl Agents {
             listings: listings.clone(),
             occupancy: parts.occupancy.clone(),
             search: search.clone(),
+            timeline: timeline.clone(),
         });
         let family = Arc::new(family::Family {
             sessions: sessions.clone(),
@@ -364,6 +376,7 @@ impl Agents {
             listings: listings.clone(),
             reviews: reviews.clone(),
             delete: delete.clone(),
+            timeline: timeline.clone(),
         });
 
         Self {
@@ -387,6 +400,7 @@ impl Agents {
             moves,
             family,
             transcripts,
+            timeline,
             starter,
         }
     }

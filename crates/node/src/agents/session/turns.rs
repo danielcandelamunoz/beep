@@ -429,6 +429,7 @@ impl Actor {
         self.live.send_modify(|live| {
             live.end_thought(Instant::now());
             live.stopped(by_user);
+            live.timeline_turn_ended(stop);
             live.info.turns += 1;
             live.info.last_activity = crate::logs::unix_now();
             live.info.question = None;

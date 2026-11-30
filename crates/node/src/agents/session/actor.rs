@@ -555,6 +555,11 @@ impl Actor {
             live.orphaned_subagents = false;
             live.held = waiting;
             live.stopped(closed && by_user);
+            live.timeline_turn_ended(if closed {
+                beep_proto::node::agent::StopReason::Cancelled
+            } else {
+                beep_proto::node::agent::StopReason::Failed
+            });
             if !closed {
                 live.info.state.error = Some(reason);
             }
@@ -1265,9 +1270,11 @@ impl Actor {
         // From now on the session goes by the agent's own id, which
         // still finds it once the node restarts.
         self.live.send_modify(|live| {
+            let old = live.info.id.clone();
             let id = Into::<beep_proto::SessionId>::into(&*session.0);
             live.agent_session = Some(id.clone());
-            live.info.id = id;
+            live.info.id = id.clone();
+            live.timeline_rename(&old, &id);
         });
         crate::events::open_changed();
         let Some(model) = opening.model.take() else {

@@ -289,6 +289,7 @@ pub fn run() {
             agents::sessions::agent_delete,
             agents::sessions::agent_relocate,
             fleet::agents::agent_hosts,
+            fleet::agents::agent_timeline,
             agents::sessions::agent_models,
             agents::sessions::agent_resume,
             agents::sessions::agent_sessions,

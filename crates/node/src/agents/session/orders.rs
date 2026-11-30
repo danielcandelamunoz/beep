@@ -503,6 +503,7 @@ impl Actor {
                 EntryKind::Question,
                 &format!("Asked: {}{detail}", question.text),
             );
+            live.timeline_question_asked();
         });
         self.asked.push_back(Asked {
             question,
@@ -630,6 +631,7 @@ impl Actor {
     fn answered(&mut self, name: &str) {
         self.live.send_modify(|live| {
             live.push(EntryKind::Question, &format!("Answered: {name}"));
+            live.timeline_question_answered();
         });
         self.show_question();
     }

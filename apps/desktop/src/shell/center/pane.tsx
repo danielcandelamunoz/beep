@@ -48,6 +48,18 @@ export function initPaneView() {
   placeWindowParts({ assistant: <AssistantList /> });
 }
 
+/// Mounts or tears down the shared live pane when Timeline opens a session beside its column.
+export function setTimelinePane(on: boolean) {
+  if (on) {
+    initPaneView();
+    pane.mounted(true);
+  } else {
+    pane.mounted(false);
+    pane.leave();
+    leaveAssistantPage();
+  }
+}
+
 export const paneView: CenterView<"pane"> = {
   title: paneTitle,
   mount(_el, arg) {

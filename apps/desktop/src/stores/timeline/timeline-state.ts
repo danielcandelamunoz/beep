@@ -1,1161 +1,728 @@
-// Pure state, grouping, ETA math, and horizontal Gantt geometry for the Timeline screen.
-// Zero DOM or Tauri imports so it can be unit-tested directly.
+// Pure data merging, lane assignment, vertical layout, and viewport windowing
+// for the Session & Prompt Timeline (#781).
 
-export type TimelineGroupId =
-  | "shipping"
-  | "failing"
-  | "review"
-  | "ready"
-  | "running"
-  | "working"
-  | "drafts"
-  | "shipped";
+import { base, formatAgo, plural } from "../../ui/format.ts";
 
-export type SegmentKind =
-  | "ci-pass"
-  | "ci-run"
-  | "ci-fail"
-  | "ready"
-  | "queue"
-  | "deploy"
-  | "review"
-  | "idle"
-  | "eta"
-  | "eta-ci";
+export type TurnFrom = "user" | "agent" | "node";
 
-export type StatusTone = "ship" | "queue" | "ok" | "err" | "warn" | "muted";
+export type TurnStopReason =
+  | "end_turn"
+  | "max_tokens"
+  | "max_turn_requests"
+  | "refusal"
+  | "cancelled"
+  | "failed"
+  | "other";
 
-export interface TimelineProject {
-  id: string | null;
+export interface TimelineQuestion {
+  /// Seconds after `turn.at` when the question was asked.
+  asked: number;
+  /// Seconds after `turn.at` when answered; null while still waiting.
+  answered: number | null;
+}
+
+export interface TimelineSteer {
+  /// Seconds after `turn.at` when the steer joined the running turn.
+  at: number;
+  text: string;
+}
+
+export interface TimelineTurn {
+  machine_id: string;
+  machine_name: string;
+  session: string;
+  agent: string;
+  cwd: string;
+  title: string | null;
+  /// Unix seconds when the prompt was sent.
+  at: number;
+  from: TurnFrom;
+  text: string;
+  /// Unix seconds when the turn ended; null while running.
+  ended_at: number | null;
+  stop: TurnStopReason | null;
+  /// Seconds after `at` when each tool call started.
+  tools: number[];
+  questions: TimelineQuestion[];
+  steers: TimelineSteer[];
+  reply: string;
+}
+
+export interface TimelineOutdatedMachine {
+  machine_id: string;
+  machine_name: string;
+}
+
+export interface TimelineProjectColor {
   name: string;
-  repo: string | null;
   color: string;
   folders: readonly { machine_id: string; folder: string }[];
 }
 
-export interface TimelinePr {
+export interface TimelineLayoutInput {
+  turns: readonly TimelineTurn[];
+  projects: readonly TimelineProjectColor[];
+  selectedTurnKey: string | null;
+  openSessionId: string | null;
+  nowMs?: number;
+}
+
+export type MomentKind = "prompt" | "steer" | "end" | "now";
+export type MomentTone = "default" | "muted" | "accent" | "err";
+
+export interface TimelinePoint {
   key: string;
-  project: string;
-  projectId: string | null;
-  host: string;
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  draft: boolean;
-  authored: boolean;
-  reviewRequested: boolean;
-  review: "none" | "approved" | "changes_requested";
-  checksFailing: boolean;
-  /// True when review/check status came from `git_items` (false for bare `center_project_lists` rows).
-  hasStatusMetadata: boolean;
-  openedAt: number;
-  updatedAt: number;
-  branch: string | null;
-}
-
-export interface TimelineRunProgress {
-  job: string;
-  jobsDone: number;
-  jobs: number;
-  stepName: string | null;
-}
-
-export interface TimelineRun {
-  key: string;
-  id: number;
-  number: number;
-  project: string;
-  projectId: string | null;
-  host: string | null;
-  workflow: string;
-  title: string;
-  branch: string;
-  event: string;
-  state: string;
-  url: string;
-  startedAt: number | null;
-  finishedAt: number | null;
-  progress: TimelineRunProgress | null;
-  pullRequests: readonly number[];
-}
-
-export interface TimelineSession {
-  key: string;
-  machineId: string;
-  machineName: string;
-  id: string;
-  agent: string;
-  title: string | null;
-  cwd: string;
-  status: string;
-  doing: string | null;
-  startedAt: number;
-  lastActivity: number;
-  external: boolean;
-  asking: boolean;
-  questionText: string | null;
-  branch: string | null;
-  repo: string | null;
-  mainFolder: string | null;
-  linkedPrUrl: string | null;
-}
-
-export interface TimelineFilter {
-  project: string | null;
-  onlyNeedYou: boolean;
-  showAgents: boolean;
-  showEtas: boolean;
-  showShipped: boolean;
-}
-
-export interface TimelineSegment {
-  id: string;
-  kind: SegmentKind;
-  /// Real unclamped timestamps, used for hover tooltips and summaries.
-  from: number;
-  to: number;
-  /// Clamped timestamps within `[minAt, maxAt]`, used for canvas rendering.
-  drawFrom: number;
-  drawTo: number;
+  turnKey: string;
+  session: string;
+  turn: TimelineTurn;
+  kind: MomentKind;
+  /// Milliseconds since epoch.
+  atMs: number;
+  x: number;
+  y: number;
+  color: string;
+  faint: boolean;
+  /// True when the prompt dot is filled (user prompt or steer); false for hollow dot.
+  filled: boolean;
+  /// Dot radius in px (0 when rendered by Spinner).
+  radius: number;
+  /// Main label text; empty on ordinary finished unselected end dots.
   label: string;
-  title: string;
-  desc: string;
-  stateLabel: string;
-  runId: number | null;
-  runHost: string | null;
-  clampedLeft: boolean;
-  clampedRight: boolean;
-}
-
-export interface AgentActivitySpan {
-  id: string;
-  kind: "work" | "asking";
-  live: boolean;
-  /// Real unclamped timestamps, used for hover tooltips.
-  from: number;
-  to: number;
-  /// Clamped timestamps within `[minAt, maxAt]`, used for canvas rendering.
-  drawFrom: number;
-  drawTo: number;
-  prompt: string;
+  /// Secondary mono subtitle (e.g. "12 tools · 3 min").
   detail: string;
-}
-
-export interface TimelineAgentLink {
-  sessionKey: string;
-  machineId: string;
-  machineName: string;
-  sessionId: string;
-  agent: string;
-  name: string;
-  status: string;
+  tone: MomentTone;
+  /// True when this point is the session's newest moment and carries the mono session header above it.
+  header: string | null;
+  /// True when a running turn is waiting on a permission question.
   asking: boolean;
+}
+
+export interface TimelineNote {
+  key: string;
+  y: number;
+  day: string | null;
+  quiet: string | null;
+}
+
+export interface TimelineLine {
+  key: string;
+  session: string;
+  x: number;
+  top: number;
+  bottom: number;
+  color: string;
   working: boolean;
-  doing: string | null;
-  questionText: string | null;
-  spans: AgentActivitySpan[];
+  faint: boolean;
 }
 
-export interface TimelineRow {
-  id: string;
-  kind: "pr" | "run" | "session";
-  group: TimelineGroupId;
-  project: string;
-  projectId: string | null;
-  projectColor: string;
-  refLabel: string;
-  title: string;
-  branch: string | null;
-  url: string | null;
-  prNumber: number | null;
-  runId: number | null;
-  runHost: string | null;
-  statusText: string;
-  statusTone: StatusTone;
-  statusSub: string;
-  progressPct: number | null;
-  needYou: boolean;
-  openedAt: number;
-  deployedAt: number | null;
-  segments: TimelineSegment[];
-  callout: { at: number; text: string; tone: StatusTone } | null;
-  agent: TimelineAgentLink | null;
-  agentHint: string;
-}
-
-export interface TimelineGroup {
-  id: TimelineGroupId;
-  title: string;
-  summary: string;
-  tone: StatusTone;
-  compact: boolean;
-  needYou: boolean;
-  rows: TimelineRow[];
-}
-
-export interface TimelineSummary {
-  needYou: number;
-  asking: number;
-  failingNoAgent: number;
-  inReview: number;
-  ready: number;
-  nextLiveMs: number | null;
-  landedCount: number;
-  lastLandedAt: number | null;
-  distribution: { ready: number; running: number; shipping: number; failing: number; working: number };
-  topBottleneck: string | null;
+export interface TimelineWaitSpan {
+  key: string;
+  session: string;
+  x: number;
+  top: number;
+  bottom: number;
+  faint: boolean;
 }
 
 export interface TimelineTick {
-  at: number;
+  key: string;
+  session: string;
   x: number;
-  label: string;
+  y: number;
+  color: string;
+  faint: boolean;
 }
 
-export interface TimelinePin {
-  id: string;
-  at: number;
-  x: number;
-  label: string;
-}
-
-export interface TimelineModel {
-  now: number;
-  minAt: number;
-  maxAt: number;
-  pxPerMin: number;
-  canvasWidth: number;
-  nowX: number;
+export interface TimelineLayout {
+  height: number;
+  /// X coordinate where labels begin, to the right of all active lanes.
+  textX: number;
+  points: TimelinePoint[];
+  /// Prompt points in top-to-bottom order for Up/Down keyboard navigation.
+  promptKeys: string[];
+  notes: TimelineNote[];
+  lines: TimelineLine[];
+  waits: TimelineWaitSpan[];
   ticks: TimelineTick[];
-  pins: TimelinePin[];
-  summary: TimelineSummary;
-  groups: TimelineGroup[];
-  allRowCount: number;
-  /// Every project present before filtering, so the project picker stays complete.
-  allProjectNames: string[];
 }
 
-export interface TimelineInput {
-  now: number;
-  projects: readonly TimelineProject[];
-  prs: readonly TimelinePr[];
-  runs: readonly TimelineRun[];
-  sessions: readonly TimelineSession[];
-  filter: TimelineFilter;
-  pxPerMin: number;
+export interface TimelineSlice {
+  points: TimelinePoint[];
+  notes: TimelineNote[];
+  lines: TimelineLine[];
+  waits: TimelineWaitSpan[];
+  ticks: TimelineTick[];
 }
 
-const MIN_MS = 60_000;
-const HOUR_MS = 60 * MIN_MS;
-const DEFAULT_PAST_MS = 3 * HOUR_MS;
-const MAX_PAST_MS = 12 * HOUR_MS;
-const RECENT_SESSION_MS = 4 * HOUR_MS;
-const RECENT_SHIPPED_MS = 6 * HOUR_MS;
-const DEFAULT_FUTURE_MS = 45 * MIN_MS;
-const COMPACT_FUTURE_MS = 25 * MIN_MS;
-const DEFAULT_ETA_MS = 10 * MIN_MS;
-const ACTIVE_STATUSES = new Set(["working", "running", "starting", "asking"]);
-const DEFAULT_BRANCHES = new Set(["main", "master"]);
+const GUTTER = 48;
+const LANE = 14;
+const MAX_LANES = 6;
+const QUIET_MS = 45 * 60_000;
+const MAX_GAP_PX = 32;
+const MAX_HELD_TURNS = 2500;
+const UNPROJECTED_COLOR = "var(--muted)";
 
-const GROUP_ORDER: readonly TimelineGroupId[] = [
-  "shipping",
-  "failing",
-  "review",
-  "ready",
-  "running",
-  "working",
-  "drafts",
-  "shipped",
-];
-
-const GROUP_META: Record<TimelineGroupId, { title: string; tone: StatusTone; compact: boolean }> = {
-  shipping: { title: "Shipping", tone: "ship", compact: false },
-  failing: { title: "Failing", tone: "err", compact: false },
-  review: { title: "In review", tone: "warn", compact: false },
-  ready: { title: "Ready to merge", tone: "ok", compact: false },
-  running: { title: "Checks running", tone: "muted", compact: false },
-  working: { title: "Agents working", tone: "ok", compact: false },
-  drafts: { title: "Drafts", tone: "muted", compact: false },
-  shipped: { title: "Shipped", tone: "ship", compact: true },
-};
-
-export const ZOOM_MIN = 2;
-export const ZOOM_MAX = 12;
-export const ZOOM_DEFAULT = 5;
-
-export function isRunningState(state: string): boolean {
-  return state === "running" || state === "queued" || state === "waiting";
+/// Stable key identifying one turn across refreshes and cache restores.
+export function turnKey(turn: Pick<TimelineTurn, "machine_id" | "session" | "at">): string {
+  return `${turn.machine_id}\n${turn.session}\n${turn.at}`;
 }
 
-export function isSessionActive(status: string): boolean {
-  return ACTIVE_STATUSES.has(status);
+/// Merges `incoming` turns into `existing`, newest first, deduplicated by `(machine_id, session, at)`.
+export function mergeTimelineTurns(
+  existing: readonly TimelineTurn[],
+  incoming: readonly TimelineTurn[],
+): TimelineTurn[] {
+  const byKey = new Map<string, TimelineTurn>();
+  for (const turn of existing) byKey.set(turnKey(turn), turn);
+  for (const turn of incoming) byKey.set(turnKey(turn), turn);
+
+  const merged = [...byKey.values()].sort(
+    (a, b) =>
+      b.at - a.at
+      || a.session.localeCompare(b.session)
+      || a.machine_id.localeCompare(b.machine_id),
+  );
+  return merged.length > MAX_HELD_TURNS ? merged.slice(0, MAX_HELD_TURNS) : merged;
 }
 
-export function isMergeQueueBranch(branch: string): boolean {
-  return branch.startsWith("gh-readonly-queue/");
+/// Returns the unix-second cursor to query `machineId` from on a live `agents` event:
+/// the oldest running turn on that machine, else its newest turn, else `null`.
+export function machineRefreshSince(turns: readonly TimelineTurn[], machineId: string): number | null {
+  let oldestRunning: number | null = null;
+  let newestAny: number | null = null;
+
+  for (const turn of turns) {
+    if (turn.machine_id !== machineId) continue;
+    if (newestAny === null || turn.at > newestAny) newestAny = turn.at;
+    if (turn.ended_at === null && (oldestRunning === null || turn.at < oldestRunning)) {
+      oldestRunning = turn.at;
+    }
+  }
+
+  return oldestRunning ?? newestAny;
 }
 
-function validTs(ts: number | null | undefined, fallback: number): number {
-  return typeof ts === "number" && Number.isFinite(ts) && ts > 0 ? ts : fallback;
-}
-
-/// Short duration like `45s`, `12m`, or `1h 24m`.
-export function formatDuration(ms: number): string {
-  const clamped = Math.max(0, Math.round(ms));
-  if (clamped < MIN_MS) return `${Math.max(1, Math.round(clamped / 1000))}s`;
-  const mins = Math.round(clamped / MIN_MS);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  const rem = mins % 60;
-  return rem ? `${hours}h ${rem}m` : `${hours}h`;
-}
-
-/// Wall clock label `HH:MM` (24-hour local time).
-export function formatClock(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+/// Returns the oldest `at` timestamp held, for paging older turns via `before`.
+export function oldestTurnAt(turns: readonly TimelineTurn[]): number | null {
+  if (!turns.length) return null;
+  let oldest = turns[0].at;
+  for (const turn of turns) {
+    if (turn.at < oldest) oldest = turn.at;
+  }
+  return oldest;
 }
 
 function normalizePath(path: string): string {
-  return path.replace(/\/+$/, "");
+  const clean = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  return clean || "/";
 }
 
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+function pathInside(cwd: string, folder: string): boolean {
+  const a = normalizePath(cwd);
+  const b = normalizePath(folder);
+  return a === b || a.startsWith(`${b}/`);
 }
 
-/// Computes rolling median duration per `(project, workflow)` from completed passed runs.
-export function workflowMedians(runs: readonly TimelineRun[]): Map<string, number> {
-  const buckets = new Map<string, number[]>();
-  for (const run of runs) {
-    if (run.state !== "passed" || run.startedAt === null || run.finishedAt === null) continue;
-    if (run.startedAt <= 0 || run.finishedAt <= 0) continue;
-    const dur = run.finishedAt - run.startedAt;
-    if (dur < 5_000 || dur > 4 * HOUR_MS) continue;
-    const key = `${run.project}\n${run.workflow}`;
-    const list = buckets.get(key) ?? [];
-    if (list.length < 10) list.push(dur);
-    buckets.set(key, list);
-  }
-  const out = new Map<string, number>();
-  for (const [key, values] of buckets) {
-    const med = median(values);
-    if (med !== null) out.set(key, med);
-  }
-  return out;
-}
+function projectColorFor(
+  turn: Pick<TimelineTurn, "machine_id" | "cwd">,
+  projects: readonly TimelineProjectColor[],
+): string {
+  if (!turn.cwd) return UNPROJECTED_COLOR;
+  let bestLen = -1;
+  let bestColor: string | null = null;
 
-/// Remaining ETA in ms for a running workflow, using workflow history or progress ratio.
-export function estimateRemainingMs(run: TimelineRun, medians: Map<string, number>, now: number): number {
-  const elapsed = run.startedAt && run.startedAt > 0 ? Math.max(0, now - run.startedAt) : 0;
-  const med = medians.get(`${run.project}\n${run.workflow}`);
-  if (med !== undefined) {
-    return Math.max(MIN_MS, med - elapsed);
-  }
-  if (run.progress && run.progress.jobs > 0 && run.progress.jobsDone > 0 && elapsed > 0) {
-    const projectedTotal = (elapsed * run.progress.jobs) / run.progress.jobsDone;
-    return Math.max(MIN_MS, Math.min(2 * HOUR_MS, projectedTotal - elapsed));
-  }
-  return Math.max(MIN_MS, DEFAULT_ETA_MS - Math.min(elapsed, DEFAULT_ETA_MS - MIN_MS));
-}
-
-function matchSessionProject(session: TimelineSession, projects: readonly TimelineProject[]): TimelineProject | null {
-  if (session.repo) {
-    const lower = session.repo.toLowerCase();
-    const byRepo = projects.find(p => (p.repo ?? p.name).toLowerCase() === lower || p.name.toLowerCase() === lower);
-    if (byRepo) return byRepo;
-  }
-  const cwd = normalizePath(session.cwd);
-  const main = session.mainFolder ? normalizePath(session.mainFolder) : null;
   for (const project of projects) {
-    for (const f of project.folders) {
-      if (f.machine_id !== session.machineId) continue;
-      const root = normalizePath(f.folder);
-      if (cwd === root || cwd.startsWith(`${root}/`) || (main !== null && main === root)) {
-        return project;
+    for (const loc of project.folders) {
+      if (loc.machine_id === turn.machine_id && pathInside(turn.cwd, loc.folder)) {
+        const len = normalizePath(loc.folder).length;
+        if (len > bestLen) {
+          bestLen = len;
+          bestColor = project.color;
+        }
       }
     }
   }
-  return null;
-}
+  if (bestColor) return bestColor;
 
-function sessionPriority(a: TimelineSession, b: TimelineSession): number {
-  const rank = (s: TimelineSession) => (s.asking ? 3 : isSessionActive(s.status) ? 2 : 1);
-  return rank(b) - rank(a) || b.lastActivity - a.lastActivity;
-}
-
-function buildAgentLink(session: TimelineSession, now: number): TimelineAgentLink {
-  const working = isSessionActive(session.status);
-  const lastActivity = validTs(session.lastActivity, now);
-  const end = working ? now : lastActivity;
-  const rawStart = validTs(session.startedAt, end - MIN_MS);
-  const start = Math.min(rawStart, end - MIN_MS);
-  const prompt = session.asking && session.questionText
-    ? session.questionText
-    : session.doing ?? session.title ?? `${session.agent} session`;
-  const detail = session.asking
-    ? "Waiting for your answer"
-    : working
-      ? session.doing ?? "Working"
-      : `Last active ${formatClock(lastActivity)}`;
-
-  const spans: AgentActivitySpan[] = [{
-    id: `${session.key}:span`,
-    kind: session.asking ? "asking" : "work",
-    live: working && !session.asking,
-    from: start,
-    to: end,
-    drawFrom: start,
-    drawTo: end,
-    prompt,
-    detail,
-  }];
-
-  return {
-    sessionKey: session.key,
-    machineId: session.machineId,
-    machineName: session.machineName,
-    sessionId: session.id,
-    agent: session.agent,
-    name: session.title || session.branch || session.agent,
-    status: session.status,
-    asking: session.asking,
-    working,
-    doing: session.doing,
-    questionText: session.questionText,
-    spans,
-  };
-}
-
-function progressPercent(progress: TimelineRunProgress | null): number | null {
-  if (!progress || progress.jobs <= 0) return null;
-  return Math.max(6, Math.min(98, Math.round((progress.jobsDone / progress.jobs) * 100)));
-}
-
-function projectColorOf(project: string, map: Map<string, TimelineProject>): string {
-  return map.get(project)?.color ?? "var(--accent)";
-}
-
-function segmentKindForRun(run: TimelineRun, isDeploy: boolean): SegmentKind {
-  if (isMergeQueueBranch(run.branch)) return run.state === "failed" ? "ci-fail" : "queue";
-  if (isDeploy && (isRunningState(run.state) || run.state === "passed")) return "deploy";
-  if (run.state === "failed") return "ci-fail";
-  if (isRunningState(run.state)) return "ci-run";
-  return "ci-pass";
-}
-
-function segmentLabelForRun(run: TimelineRun, durMs: number, isDeploy: boolean): string {
-  const dur = formatDuration(durMs);
-  if (isMergeQueueBranch(run.branch)) {
-    return run.state === "failed" ? `ejected ${dur}` : `Queue ${dur}`;
-  }
-  if (isDeploy) return isRunningState(run.state) ? `${run.workflow} ${dur}` : `live ${dur}`;
-  if (run.state === "failed") return `${run.workflow} ${dur}`;
-  if (isRunningState(run.state)) return `Checks ${dur}`;
-  return `passed ${dur}`;
-}
-
-function runSortKey(run: TimelineRun, now: number): number {
-  if (run.startedAt && run.startedAt > 0) return run.startedAt;
-  if (isRunningState(run.state)) return now;
-  return run.finishedAt && run.finishedAt > 0 ? run.finishedAt : 0;
-}
-
-function buildPrRow(
-  pr: TimelinePr,
-  matchedRuns: TimelineRun[],
-  linkedSession: TimelineSession | null,
-  hasOtherProjectAgent: boolean,
-  medians: Map<string, number>,
-  projectMap: Map<string, TimelineProject>,
-  now: number,
-  showEtas: boolean,
-): TimelineRow {
-  const openedAt = validTs(pr.openedAt, validTs(pr.updatedAt, now - MIN_MS));
-  const sortedRuns = [...matchedRuns].sort((a, b) => runSortKey(a, now) - runSortKey(b, now));
-  const latestRun = sortedRuns.at(-1) ?? null;
-  const activeRun = [...sortedRuns].reverse().find(r => isRunningState(r.state)) ?? null;
-  const latestFailed = [...sortedRuns].reverse().find(r => r.state === "failed") ?? null;
-  const isQueue = activeRun ? isMergeQueueBranch(activeRun.branch) : false;
-  const checksFailed = (!activeRun && (pr.checksFailing || latestRun?.state === "failed"));
-  const agent = linkedSession ? buildAgentLink(linkedSession, now) : null;
-  const hasKnownChecks = pr.hasStatusMetadata || sortedRuns.length > 0;
-
-  let group: TimelineGroupId;
-  if (isQueue) group = "shipping";
-  else if (checksFailed || agent?.asking) group = "failing";
-  else if (activeRun) group = "running";
-  else if (pr.draft) group = "drafts";
-  else if (pr.reviewRequested || pr.review === "changes_requested") group = "review";
-  else group = "ready";
-
-  const segments: TimelineSegment[] = [];
-  let cursor = openedAt;
-
-  for (const run of sortedRuns) {
-    const running = isRunningState(run.state);
-    const start = run.startedAt && run.startedAt > 0
-      ? run.startedAt
-      : running
-        ? now - MIN_MS
-        : run.finishedAt && run.finishedAt > 0
-          ? run.finishedAt - MIN_MS
-          : null;
-    if (start === null) continue;
-    const rawEnd = run.finishedAt && run.finishedAt > 0 ? run.finishedAt : now;
-    if (rawEnd < start) continue;
-    const drawEnd = Math.max(start + MIN_MS, rawEnd);
-    const kind = segmentKindForRun(run, false);
-    const dur = Math.max(1_000, rawEnd - start);
-    segments.push({
-      id: `run:${run.key}`,
-      kind,
-      from: start,
-      to: rawEnd,
-      drawFrom: start,
-      drawTo: drawEnd,
-      label: segmentLabelForRun(run, dur, false),
-      title: run.workflow,
-      desc: run.progress
-        ? `${run.progress.job} (${run.progress.jobsDone}/${run.progress.jobs} jobs)`
-        : `${run.workflow} on ${run.branch || pr.repo}`,
-      stateLabel: run.state,
-      runId: run.id,
-      runHost: run.host,
-      clampedLeft: false,
-      clampedRight: false,
-    });
-    cursor = Math.max(cursor, drawEnd);
-  }
-
-  // Fill post-run waiting window up to `now` when checks are not currently running
-  if (!activeRun && now - cursor >= MIN_MS) {
-    const waitMs = now - cursor;
-    const waitKind: SegmentKind =
-      group === "review" ? "review"
-        : group === "ready" && hasKnownChecks ? "ready"
-          : "idle";
-    const waitLabel =
-      group === "review" ? `In review ${formatDuration(waitMs)}`
-        : group === "ready" && hasKnownChecks ? `Ready ${formatDuration(waitMs)}`
-          : "";
-    const waitDesc =
-      group === "review" ? "Waiting on review or requested changes."
-        : group === "ready" && hasKnownChecks ? "Checks green and ready to merge."
-          : checksFailed ? "Checks failed; waiting for a fix."
-            : "Open pull request; no check runs recorded yet.";
-
-    segments.push({
-      id: `wait:${pr.key}`,
-      kind: waitKind,
-      from: cursor,
-      to: now,
-      drawFrom: cursor,
-      drawTo: now,
-      label: waitLabel,
-      title: group === "review" ? "In review" : group === "ready" && hasKnownChecks ? "Ready to merge" : "Waiting",
-      desc: waitDesc,
-      stateLabel: group,
-      runId: latestRun?.id ?? null,
-      runHost: latestRun?.host ?? null,
-      clampedLeft: false,
-      clampedRight: false,
-    });
-  }
-
-  // Projected future ETA segment when a run is in flight
-  let etaEnd: number | null = null;
-  if (activeRun && showEtas) {
-    const remaining = estimateRemainingMs(activeRun, medians, now);
-    etaEnd = now + remaining;
-    segments.push({
-      id: `eta:${activeRun.key}`,
-      kind: isQueue ? "eta" : "eta-ci",
-      from: now,
-      to: etaEnd,
-      drawFrom: now,
-      drawTo: etaEnd,
-      label: `+${formatDuration(remaining)}`,
-      title: `${activeRun.workflow} ETA`,
-      desc: "Estimated remaining duration from recent completed runs.",
-      stateLabel: "estimated",
-      runId: activeRun.id,
-      runHost: activeRun.host,
-      clampedLeft: false,
-      clampedRight: false,
-    });
-  }
-
-  // Status text + callout
-  let statusText = "open";
-  let statusTone: StatusTone = "muted";
-  let statusSub = "";
-  let needYou = false;
-  let callout: TimelineRow["callout"] = null;
-
-  if (agent?.asking) {
-    statusText = "Asks you";
-    statusTone = "warn";
-    statusSub = agent.machineName;
-    needYou = true;
-    callout = { at: now, text: "agent asking", tone: "warn" };
-  } else if (group === "shipping" && activeRun) {
-    const rem = estimateRemainingMs(activeRun, medians, now);
-    statusText = "In queue";
-    statusTone = "queue";
-    statusSub = activeRun.progress
-      ? `${activeRun.progress.jobsDone}/${activeRun.progress.jobs} jobs`
-      : formatDuration(now - validTs(activeRun.startedAt, now));
-    callout = { at: etaEnd ?? now, text: `merges in ${formatDuration(rem)}`, tone: "ship" };
-  } else if (group === "failing") {
-    const failName = latestFailed?.workflow ?? "checks failed";
-    statusText = failName;
-    statusTone = "err";
-    statusSub = agent?.working ? `${agent.agent} fixing` : hasOtherProjectAgent ? "agent on another branch" : "no agent on it";
-    needYou = !agent?.working;
-    callout = { at: now, text: `${failName} needs a fix`, tone: "err" };
-  } else if (group === "review") {
-    statusText = pr.review === "changes_requested" ? "Changes asked" : "Needs review";
-    statusTone = "warn";
-    statusSub = pr.reviewRequested ? "review requested" : "open feedback";
-    needYou = true;
-    callout = { at: now, text: pr.review === "changes_requested" ? "address feedback" : "review PR", tone: "warn" };
-  } else if (group === "ready") {
-    const waitMs = Math.max(MIN_MS, now - cursor);
-    if (hasKnownChecks) {
-      statusText = `ready ${formatDuration(waitMs)}`;
-      statusTone = "ok";
-      statusSub = pr.review === "approved" ? "approved" : "checks green";
-      needYou = pr.authored || pr.review === "approved";
-      callout = { at: now, text: "ready to merge", tone: "ok" };
-    } else {
-      statusText = `open ${formatDuration(waitMs)}`;
-      statusTone = "muted";
-      statusSub = "no checks yet";
-      needYou = false;
-      callout = { at: now, text: "open", tone: "muted" };
-    }
-  } else if (group === "running" && activeRun) {
-    const rem = estimateRemainingMs(activeRun, medians, now);
-    statusText = activeRun.startedAt && activeRun.startedAt > 0
-      ? `running ${formatDuration(now - activeRun.startedAt)}`
-      : "queued";
-    statusTone = "muted";
-    statusSub = activeRun.progress ? `${activeRun.progress.jobsDone}/${activeRun.progress.jobs} jobs` : activeRun.workflow;
-    callout = { at: etaEnd ?? now, text: `done in ${formatDuration(rem)}`, tone: "muted" };
-  } else {
-    statusText = "draft";
-    statusTone = "muted";
-    statusSub = latestRun?.state === "passed" ? "checks green" : "work in progress";
-    callout = { at: now, text: latestRun?.state === "passed" ? "mark ready" : "draft", tone: "muted" };
-  }
-
-  const agentHint = agent
-    ? `${agent.name} · ${agent.machineName}`
-    : hasOtherProjectAgent ? "agent on another branch" : "no agent on it";
-
-  return {
-    id: `pr:${pr.key}`,
-    kind: "pr",
-    group,
-    project: pr.project,
-    projectId: pr.projectId,
-    projectColor: projectColorOf(pr.project, projectMap),
-    refLabel: `#${pr.number}`,
-    title: pr.title,
-    branch: pr.branch ?? latestRun?.branch ?? null,
-    url: pr.url,
-    prNumber: pr.number,
-    runId: (activeRun ?? latestFailed ?? latestRun)?.id ?? null,
-    runHost: (activeRun ?? latestFailed ?? latestRun)?.host ?? null,
-    statusText,
-    statusTone,
-    statusSub,
-    progressPct: activeRun ? progressPercent(activeRun.progress) : null,
-    needYou,
-    openedAt,
-    deployedAt: null,
-    segments,
-    callout,
-    agent,
-    agentHint,
-  };
-}
-
-function buildMainRunRow(
-  run: TimelineRun,
-  medians: Map<string, number>,
-  projectMap: Map<string, TimelineProject>,
-  now: number,
-  showEtas: boolean,
-): TimelineRow | null {
-  const going = isRunningState(run.state);
-  const start = run.startedAt && run.startedAt > 0
-    ? run.startedAt
-    : going
-      ? now - MIN_MS
-      : null;
-  if (start === null) return null;
-  const end = run.finishedAt && run.finishedAt > 0 ? run.finishedAt : now;
-  if (end < start) return null;
-  if (!going && now - end > RECENT_SHIPPED_MS) return null;
-
-  const group: TimelineGroupId = going ? "shipping" : run.state === "failed" ? "failing" : "shipped";
-  const dur = Math.max(1_000, end - start);
-  const drawEnd = Math.max(start + MIN_MS, end);
-  const segments: TimelineSegment[] = [{
-    id: `run:${run.key}`,
-    kind: segmentKindForRun(run, true),
-    from: start,
-    to: end,
-    drawFrom: start,
-    drawTo: drawEnd,
-    label: segmentLabelForRun(run, dur, true),
-    title: run.workflow,
-    desc: `${run.workflow} on ${run.branch}`,
-    stateLabel: run.state,
-    runId: run.id,
-    runHost: run.host,
-    clampedLeft: false,
-    clampedRight: false,
-  }];
-
-  let etaEnd: number | null = null;
-  let callout: TimelineRow["callout"] = null;
-  if (going) {
-    const rem = estimateRemainingMs(run, medians, now);
-    if (showEtas) {
-      etaEnd = now + rem;
-      segments.push({
-        id: `eta:${run.key}`,
-        kind: "eta",
-        from: now,
-        to: etaEnd,
-        drawFrom: now,
-        drawTo: etaEnd,
-        label: `+${formatDuration(rem)}`,
-        title: `${run.workflow} ETA`,
-        desc: "Estimated remaining build/deploy duration.",
-        stateLabel: "estimated",
-        runId: run.id,
-        runHost: run.host,
-        clampedLeft: false,
-        clampedRight: false,
-      });
-    }
-    callout = { at: etaEnd ?? now, text: `live in ${formatDuration(rem)}`, tone: "ship" };
-  } else if (run.state === "failed") {
-    callout = { at: now, text: `${run.workflow} failed on ${run.branch}`, tone: "err" };
-  } else {
-    callout = { at: drawEnd, text: `landed in ${formatDuration(dur)}`, tone: "muted" };
-  }
-
-  return {
-    id: `run:${run.key}`,
-    kind: "run",
-    group,
-    project: run.project,
-    projectId: run.projectId,
-    projectColor: projectColorOf(run.project, projectMap),
-    refLabel: run.branch,
-    title: run.title || run.workflow,
-    branch: run.branch,
-    url: run.url,
-    prNumber: null,
-    runId: run.id,
-    runHost: run.host,
-    statusText: going ? "Shipping" : run.state === "failed" ? run.workflow : formatClock(end),
-    statusTone: going ? "ship" : run.state === "failed" ? "err" : "ship",
-    statusSub: going ? (run.progress ? `${run.progress.jobsDone}/${run.progress.jobs} jobs` : run.workflow) : run.state === "failed" ? `failed on ${run.branch}` : "",
-    progressPct: going ? progressPercent(run.progress) : null,
-    needYou: run.state === "failed",
-    openedAt: start,
-    deployedAt: going || run.state === "failed" ? null : end,
-    segments,
-    callout,
-    agent: null,
-    agentHint: run.workflow,
-  };
-}
-
-function buildSessionRow(
-  session: TimelineSession,
-  project: TimelineProject | null,
-  now: number,
-): TimelineRow | null {
-  const active = isSessionActive(session.status);
-  const lastActivity = validTs(session.lastActivity, now);
-  if (!active && now - lastActivity > RECENT_SESSION_MS) return null;
-  const agent = buildAgentLink(session, now);
-  const end = active ? now : lastActivity;
-  const start = Math.min(validTs(session.startedAt, end - MIN_MS), end - MIN_MS);
-  const group: TimelineGroupId = session.asking ? "failing" : "working";
-
-  const segments: TimelineSegment[] = [{
-    id: `sess:${session.key}`,
-    kind: "idle",
-    from: start,
-    to: end,
-    drawFrom: start,
-    drawTo: end,
-    label: "no PR yet",
-    title: session.branch ? `Branch ${session.branch}` : "Local session",
-    desc: session.asking ? (session.questionText ?? "Waiting for your answer.") : (session.doing ?? "Agent session active without an open PR."),
-    stateLabel: session.status,
-    runId: null,
-    runHost: null,
-    clampedLeft: false,
-    clampedRight: false,
-  }];
-
-  return {
-    id: `session:${session.key}`,
-    kind: "session",
-    group,
-    project: project?.name ?? session.repo ?? "Other",
-    projectId: project?.id ?? null,
-    projectColor: project?.color ?? "var(--muted)",
-    refLabel: session.branch ?? "local",
-    title: session.title || session.branch || `${session.agent} on ${session.machineName}`,
-    branch: session.branch,
-    url: null,
-    prNumber: null,
-    runId: null,
-    runHost: null,
-    statusText: session.asking ? "Asks you" : active ? "Working" : "Idle",
-    statusTone: session.asking ? "warn" : active ? "ok" : "muted",
-    statusSub: `${session.agent} · ${session.machineName}`,
-    progressPct: null,
-    needYou: session.asking,
-    openedAt: start,
-    deployedAt: null,
-    segments,
-    callout: {
-      at: end,
-      text: session.asking ? "agent asking" : active ? "agent working" : `idle ${formatDuration(now - lastActivity)}`,
-      tone: session.asking ? "warn" : active ? "ok" : "muted",
-    },
-    agent,
-    agentHint: `${agent.name} · ${agent.machineName}`,
-  };
-}
-
-function groupSummary(id: TimelineGroupId, rows: readonly TimelineRow[], now: number): string {
-  if (!rows.length) return "";
-  switch (id) {
-    case "shipping": {
-      const etas = rows
-        .flatMap(r => r.segments.filter(s => s.kind === "eta" || s.kind === "eta-ci").map(s => s.to - now))
-        .filter(ms => ms > 0);
-      if (etas.length) return `all live in ${formatDuration(Math.max(...etas))}`;
-      return `${rows.length} in flight`;
-    }
-    case "failing": {
-      const asking = rows.filter(r => r.agent?.asking).length;
-      const noAgent = rows.filter(r => !r.agent?.working && !r.agent?.asking).length;
-      return [asking ? `${asking} asking` : "", noAgent ? `${noAgent} nobody fixing` : ""].filter(Boolean).join(" · ") || `${rows.length} failing`;
-    }
-    case "review": return `${rows.length} waiting on review`;
-    case "ready": {
-      const oldest = Math.min(...rows.map(r => r.segments.at(-1)?.from ?? r.openedAt));
-      return `longest ready ${formatDuration(Math.max(MIN_MS, now - oldest))}`;
-    }
-    case "running": {
-      const etas = rows
-        .flatMap(r => r.segments.filter(s => s.kind === "eta-ci" || s.kind === "eta").map(s => s.to - now))
-        .filter(ms => ms > 0);
-      return etas.length ? `done in ${formatDuration(Math.max(...etas))}` : `${rows.length} running`;
-    }
-    case "working": {
-      const live = rows.filter(r => r.agent?.working).length;
-      return live ? `${live} live · no PR yet` : `${rows.length} recent`;
-    }
-    case "drafts": return `${rows.length} draft`;
-    case "shipped": {
-      const latest = Math.max(...rows.map(r => r.deployedAt ?? 0));
-      return latest > 0 ? `last ${formatClock(latest)}` : `${rows.length} landed`;
-    }
-  }
-}
-
-export function buildTimeline(input: TimelineInput): TimelineModel {
-  const { now, projects, prs, runs, filter } = input;
-  const pxPerMin = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, input.pxPerMin));
-  const projectMap = new Map(projects.map(p => [p.name, p]));
-  const medians = workflowMedians(runs);
-
-  // Order sessions so live asking/working sessions always win branch matching over older idle ones
-  const orderedSessions = [...input.sessions].sort(sessionPriority);
-
-  const sessionProject = new Map<string, TimelineProject | null>();
-  const projectActiveSessions = new Map<string, TimelineSession[]>();
-  for (const s of orderedSessions) {
-    const p = matchSessionProject(s, projects);
-    sessionProject.set(s.key, p);
-    if (p && isSessionActive(s.status)) {
-      const list = projectActiveSessions.get(p.name) ?? [];
-      list.push(s);
-      projectActiveSessions.set(p.name, list);
-    }
-  }
-
-  // Group runs by PR number (deduped) and keep default-branch push runs separate
-  const runsByPr = new Map<string, TimelineRun[]>();
-  const seenPrRun = new Set<string>();
-  const usedRunKeys = new Set<string>();
-  const prBranches = new Map<string, string>();
-
-  for (const pr of prs) {
-    if (pr.branch) prBranches.set(pr.key, pr.branch);
-  }
-
-  const addPrRun = (prKey: string, run: TimelineRun) => {
-    const pair = `${prKey}\n${run.key}`;
-    if (seenPrRun.has(pair)) return;
-    seenPrRun.add(pair);
-    const list = runsByPr.get(prKey) ?? [];
-    list.push(run);
-    runsByPr.set(prKey, list);
-    usedRunKeys.add(run.key);
-  };
-
-  for (const run of runs) {
-    for (const num of new Set(run.pullRequests)) {
-      const pr = prs.find(p => p.project === run.project && p.number === num);
-      if (pr) {
-        addPrRun(pr.key, run);
-        if (!prBranches.has(pr.key) && run.branch && !DEFAULT_BRANCHES.has(run.branch) && !isMergeQueueBranch(run.branch)) {
-          prBranches.set(pr.key, run.branch);
+  for (const project of projects) {
+    for (const loc of project.folders) {
+      if (pathInside(turn.cwd, loc.folder)) {
+        const len = normalizePath(loc.folder).length;
+        if (len > bestLen) {
+          bestLen = len;
+          bestColor = project.color;
         }
       }
     }
   }
 
-  // Fallback branch match for runs whose host omitted `pull_requests`
-  for (const run of runs) {
-    if (usedRunKeys.has(run.key) || !run.branch || DEFAULT_BRANCHES.has(run.branch)) continue;
-    const pr = prs.find(p => p.project === run.project && prBranches.get(p.key) === run.branch);
-    if (pr) addPrRun(pr.key, run);
+  return bestColor ?? UNPROJECTED_COLOR;
+}
+
+export function formatTurnDuration(durationSec: number): string | null {
+  if (!Number.isFinite(durationSec) || durationSec < 1) return null;
+  const secs = Math.round(durationSec);
+  if (secs < 60) return `${secs} s`;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hours} h ${rem} m` : `${hours} h`;
+}
+
+function nonUserPromptLabel(from: TurnFrom): string {
+  if (from === "node") return "Continued after restart";
+  return "Subagent reported";
+}
+
+function stopLabel(stop: TurnStopReason | null): { text: string; tone: MomentTone } | null {
+  switch (stop) {
+    case "failed": return { text: "Failed", tone: "err" };
+    case "refusal": return { text: "Refused", tone: "err" };
+    case "cancelled": return { text: "Stopped", tone: "muted" };
+    case "max_tokens": return { text: "Token limit", tone: "muted" };
+    case "max_turn_requests": return { text: "Request limit", tone: "muted" };
+    case "other": return { text: "Stopped", tone: "muted" };
+    default: return null;
+  }
+}
+
+export function dayHeading(ms: number, nowMs: number): string {
+  const date = new Date(ms);
+  const today = new Date(nowMs);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+interface RawMoment {
+  key: string;
+  turnKey: string;
+  session: string;
+  turn: TimelineTurn;
+  kind: MomentKind;
+  atMs: number;
+  orderRank: number; // higher renders above when timestamps tie (end > steer > prompt)
+  filled: boolean;
+  radius: number;
+  label: string;
+  detail: string;
+  tone: MomentTone;
+  asking: boolean;
+}
+
+interface TurnSpanRef {
+  turnKey: string;
+  session: string;
+  fromKey: string;
+  toKey: string;
+  startSec: number;
+  endSec: number;
+  tools: readonly number[];
+  questions: readonly TimelineQuestion[];
+}
+
+function sessionHeaderText(turn: TimelineTurn): string {
+  const name = turn.title?.trim() || base(turn.cwd) || turn.session.slice(0, 8);
+  return [name, turn.agent, turn.machine_name].filter(Boolean).join(" · ");
+}
+
+/// Lays out turns newest-first on parallel vertical session lines.
+export function layoutTimeline(input: TimelineLayoutInput): TimelineLayout {
+  const nowMs = input.nowMs ?? Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const { turns, projects, selectedTurnKey, openSessionId } = input;
+
+  if (!turns.length) {
+    return { height: 0, textX: GUTTER + LANE + 6, points: [], promptKeys: [], notes: [], lines: [], waits: [], ticks: [] };
   }
 
-  const matchedSessionKeys = new Set<string>();
-  const allRows: TimelineRow[] = [];
+  const rawMoments: RawMoment[] = [];
+  const spans: TurnSpanRef[] = [];
+  // Track each session's color and newest turn (for its one-time mono header).
+  const sessionColor = new Map<string, string>();
+  const newestTurnBySession = new Map<string, TimelineTurn>();
 
-  for (const pr of prs) {
-    const branch = prBranches.get(pr.key) ?? null;
-    // Match linked session: explicit PR URL first, then same project + branch; never reuse a matched session
-    let linked = orderedSessions.find(s => !matchedSessionKeys.has(s.key) && s.linkedPrUrl === pr.url) ?? null;
-    if (!linked && branch) {
-      linked = orderedSessions.find(s => {
-        if (matchedSessionKeys.has(s.key)) return false;
-        const sp = sessionProject.get(s.key);
-        return sp?.name === pr.project && s.branch === branch;
-      }) ?? null;
+  for (const turn of turns) {
+    const existing = newestTurnBySession.get(turn.session);
+    if (!existing || turn.at > existing.at) {
+      newestTurnBySession.set(turn.session, turn);
+      sessionColor.set(turn.session, projectColorFor(turn, projects));
     }
-    if (linked) matchedSessionKeys.add(linked.key);
 
-    const hasOtherAgent = (projectActiveSessions.get(pr.project) ?? []).some(s => s.key !== linked?.key);
-    allRows.push(buildPrRow(
-      { ...pr, branch },
-      runsByPr.get(pr.key) ?? [],
-      linked,
-      hasOtherAgent,
-      medians,
-      projectMap,
-      now,
-      filter.showEtas,
-    ));
-  }
+    const tKey = turnKey(turn);
+    const startMs = turn.at * 1000;
+    const running = turn.ended_at === null;
+    const endSec = running ? Math.max(nowSec, turn.at) : Math.max(turn.ended_at!, turn.at);
+    const endMs = running ? Math.max(nowMs, startMs) : endSec * 1000;
+    const durationSec = Math.max(0, endSec - turn.at);
+    const durText = formatTurnDuration(durationSec);
+    const detail = [
+      turn.tools.length ? plural(turn.tools.length, "tool", "tools") : null,
+      durText,
+    ].filter(Boolean).join(" · ");
 
-  // Default-branch push / release runs -> Shipping or Shipped
-  for (const run of runs) {
-    if (usedRunKeys.has(run.key)) continue;
-    if (!DEFAULT_BRANCHES.has(run.branch)) continue;
-    if (run.event !== "push" && run.event !== "release" && run.event !== "workflow_dispatch") continue;
-    const row = buildMainRunRow(run, medians, projectMap, now, filter.showEtas);
-    if (row) allRows.push(row);
-  }
+    const promptKey = `${tKey}:p`;
+    const isUser = turn.from === "user";
+    rawMoments.push({
+      key: promptKey,
+      turnKey: tKey,
+      session: turn.session,
+      turn,
+      kind: "prompt",
+      atMs: startMs,
+      orderRank: 0,
+      filled: isUser,
+      radius: isUser ? 5 : 3.5,
+      label: isUser ? (turn.text.trim() || "Prompt") : nonUserPromptLabel(turn.from),
+      detail,
+      tone: isUser ? "default" : "muted",
+      asking: false,
+    });
 
-  // Standalone sessions not attached to an open PR
-  for (const s of orderedSessions) {
-    if (matchedSessionKeys.has(s.key)) continue;
-    const row = buildSessionRow(s, sessionProject.get(s.key) ?? null, now);
-    if (row) allRows.push(row);
-  }
-
-  const allProjectNames = [...new Set([
-    ...projects.map(p => p.name),
-    ...allRows.map(r => r.project),
-  ])].sort((a, b) => a.localeCompare(b));
-
-  // Compute summary over project-filtered (but not onlyNeedYou-filtered) rows so the top strip stays stable
-  const projectScoped = filter.project
-    ? allRows.filter(r => r.project === filter.project)
-    : allRows;
-
-  const asking = projectScoped.filter(r => r.agent?.asking).length;
-  const failingNoAgent = projectScoped.filter(r => r.group === "failing" && !r.agent?.asking && !r.agent?.working).length;
-  const inReview = projectScoped.filter(r => r.group === "review").length;
-  const ready = projectScoped.filter(r => r.group === "ready" && r.needYou).length;
-  const needYou = projectScoped.filter(r => r.needYou).length;
-
-  const shippingEtas = projectScoped
-    .filter(r => r.group === "shipping")
-    .flatMap(r => r.segments.filter(s => s.kind === "eta" || s.kind === "eta-ci").map(s => s.to - now))
-    .filter(ms => ms > 0);
-  const nextLiveMs = shippingEtas.length ? Math.min(...shippingEtas) : null;
-
-  const shippedRows = projectScoped.filter(r => r.group === "shipped");
-  const lastLandedAt = shippedRows.length
-    ? Math.max(...shippedRows.map(r => r.deployedAt ?? 0)) || null
-    : null;
-
-  const activeCount = projectScoped.filter(r => r.group !== "shipped").length;
-  const pct = (n: number) => activeCount ? Math.round((n / activeCount) * 100) : 0;
-  const distribution = {
-    ready: pct(projectScoped.filter(r => r.group === "ready").length),
-    running: pct(projectScoped.filter(r => r.group === "running").length),
-    shipping: pct(projectScoped.filter(r => r.group === "shipping").length),
-    failing: pct(projectScoped.filter(r => r.group === "failing").length),
-    working: pct(projectScoped.filter(r => r.group === "working").length),
-  };
-
-  const bottlenecks: [number, string][] = [
-    [distribution.failing, `${distribution.failing}% failing`],
-    [distribution.ready, `${distribution.ready}% ready to merge`],
-    [distribution.running, `${distribution.running}% running checks`],
-    [distribution.working, `${distribution.working}% agents working`],
-  ];
-  bottlenecks.sort((a, b) => b[0] - a[0]);
-  const topBottleneck = bottlenecks[0][0] > 0 ? bottlenecks[0][1] : null;
-
-  // Apply visibility filters
-  const visible = projectScoped.filter(row => {
-    if (row.group === "shipped" && !filter.showShipped) return false;
-    if (filter.onlyNeedYou && !row.needYou) return false;
-    return true;
-  });
-
-  // Determine time axis bounds
-  let earliest = now - DEFAULT_PAST_MS;
-  let latest = now + (filter.showEtas ? DEFAULT_FUTURE_MS : COMPACT_FUTURE_MS);
-  for (const row of visible) {
-    for (const seg of row.segments) {
-      if (seg.drawFrom < earliest) earliest = seg.drawFrom;
-      if (seg.drawTo > latest) latest = seg.drawTo + 15 * MIN_MS;
-    }
-    if (row.agent && filter.showAgents) {
-      for (const sp of row.agent.spans) {
-        if (sp.drawFrom < earliest) earliest = sp.drawFrom;
-      }
-    }
-  }
-  const minAt = Math.max(now - MAX_PAST_MS, earliest - 10 * MIN_MS);
-  const maxAt = Math.min(now + 2 * HOUR_MS, latest);
-
-  // Clamp draw coordinates to [minAt, maxAt] while keeping real `from`/`to` intact for tooltips and summaries
-  for (const row of visible) {
-    row.segments = row.segments
-      .filter(s => s.drawTo > minAt && s.drawFrom < maxAt)
-      .map(s => {
-        const clampedLeft = s.drawFrom < minAt;
-        const clampedRight = s.drawTo > maxAt;
-        return {
-          ...s,
-          drawFrom: clampedLeft ? minAt : s.drawFrom,
-          drawTo: clampedRight ? maxAt : s.drawTo,
-          clampedLeft,
-          clampedRight,
-        };
+    turn.steers.forEach((steer, idx) => {
+      rawMoments.push({
+        key: `${tKey}:s:${idx}`,
+        turnKey: tKey,
+        session: turn.session,
+        turn,
+        kind: "steer",
+        atMs: startMs + steer.at * 1000,
+        orderRank: 1,
+        filled: true,
+        radius: 3.5,
+        label: steer.text,
+        detail: "",
+        tone: "default",
+        asking: false,
       });
-    if (row.agent) {
-      row.agent.spans = row.agent.spans
-        .filter(sp => sp.drawTo > minAt && sp.drawFrom < maxAt)
-        .map(sp => ({
-          ...sp,
-          drawFrom: sp.drawFrom < minAt ? minAt : sp.drawFrom,
-          drawTo: sp.drawTo > maxAt ? maxAt : sp.drawTo,
-        }));
-    }
-    if (row.callout) {
-      row.callout = { ...row.callout, at: Math.max(minAt, Math.min(maxAt, row.callout.at)) };
-    }
-  }
+    });
 
-  // Group and sort rows inside each group
-  const groups: TimelineGroup[] = [];
-  for (const gid of GROUP_ORDER) {
-    const groupRows = visible
-      .filter(r => r.group === gid)
-      .sort((a, b) => Number(b.needYou) - Number(a.needYou) || b.openedAt - a.openedAt);
-    if (!groupRows.length) continue;
-    const meta = GROUP_META[gid];
-    groups.push({
-      id: gid,
-      title: meta.title,
-      summary: groupSummary(gid, groupRows, now),
-      tone: meta.tone,
-      compact: meta.compact,
-      needYou: groupRows.some(r => r.needYou),
-      rows: groupRows,
+    const endKey = `${tKey}:e`;
+    if (running) {
+      const asking = turn.questions.some(q => q.answered === null);
+      rawMoments.push({
+        key: endKey,
+        turnKey: tKey,
+        session: turn.session,
+        turn,
+        kind: "now",
+        atMs: endMs,
+        orderRank: 2,
+        filled: false,
+        radius: 0,
+        label: asking ? "Asks you" : "Working",
+        detail: "",
+        tone: asking ? "accent" : "muted",
+        asking,
+      });
+    } else {
+      const stop = stopLabel(turn.stop);
+      const selected = selectedTurnKey === tKey;
+      const reply = selected && turn.reply.trim() ? turn.reply.trim() : "";
+      let label = "";
+      let tone: MomentTone = "muted";
+      if (stop && reply) {
+        label = `${stop.text} · ${reply}`;
+        tone = stop.tone;
+      } else if (stop) {
+        label = stop.text;
+        tone = stop.tone;
+      } else if (reply) {
+        label = reply;
+        tone = "muted";
+      }
+
+      rawMoments.push({
+        key: endKey,
+        turnKey: tKey,
+        session: turn.session,
+        turn,
+        kind: "end",
+        atMs: endMs,
+        orderRank: 2,
+        filled: false,
+        radius: 3.5,
+        label,
+        detail: "",
+        tone,
+        asking: false,
+      });
+    }
+
+    spans.push({
+      turnKey: tKey,
+      session: turn.session,
+      fromKey: promptKey,
+      toKey: endKey,
+      startSec: turn.at,
+      endSec,
+      tools: turn.tools,
+      questions: turn.questions,
     });
   }
 
-  const xOf = (at: number) => Math.round(((at - minAt) / MIN_MS) * pxPerMin);
-  const canvasWidth = Math.max(640, xOf(maxAt));
-  const nowX = xOf(now);
+  rawMoments.sort(
+    (a, b) =>
+      b.atMs - a.atMs
+      || b.orderRank - a.orderRank
+      || a.session.localeCompare(b.session),
+  );
 
-  // Ruler ticks
-  const stepMin = pxPerMin >= 7 ? 10 : pxPerMin >= 4 ? 15 : pxPerMin >= 2.5 ? 30 : 60;
-  const stepMs = stepMin * MIN_MS;
-  const firstTick = Math.ceil(minAt / stepMs) * stepMs;
-  const ticks: TimelineTick[] = [];
-  for (let t = firstTick; t <= maxAt; t += stepMs) {
-    ticks.push({ at: t, x: xOf(t), label: formatClock(t) });
+  // Determine which moment is the newest (topmost) for each session so it carries the mono header once.
+  const newestMomentKeyBySession = new Map<string, string>();
+  for (const m of rawMoments) {
+    if (!newestMomentKeyBySession.has(m.session)) {
+      newestMomentKeyBySession.set(m.session, m.key);
+    }
   }
 
-  // Deploy pins on the ruler from shipped rows (unique id per run)
-  const pins: TimelinePin[] = shippedRows
-    .filter(r => r.deployedAt !== null && r.deployedAt >= minAt && r.deployedAt <= maxAt)
-    .map(r => ({
-      id: r.id,
-      at: r.deployedAt!,
-      x: xOf(r.deployedAt!),
-      label: `${r.project} landed at ${formatClock(r.deployedAt!)}`,
-    }));
+  const notes: TimelineNote[] = [];
+  const yByKey = new Map<string, number>();
+  const extent = new Map<string, { top: number; bottom: number }>();
+
+  let y = 4;
+  let prev: RawMoment | null = null;
+
+  for (const m of rawMoments) {
+    const gap = prev ? Math.max(0, prev.atMs - m.atMs) : 0;
+
+    if (!prev || new Date(prev.atMs).toDateString() !== new Date(m.atMs).toDateString()) {
+      notes.push({ key: `day:${m.key}`, y: y + 14, day: dayHeading(m.atMs, nowMs), quiet: null });
+      y += 30;
+    } else if (gap >= QUIET_MS) {
+      notes.push({ key: `quiet:${m.key}`, y: y + 14, day: null, quiet: formatAgo(m.atMs, "short", prev.atMs) });
+      y += 28;
+    } else if (gap > 0) {
+      y += Math.min(MAX_GAP_PX, Math.round(8 * Math.log2(1 + gap / 60_000)));
+    }
+
+    const hasHeader = newestMomentKeyBySession.get(m.session) === m.key;
+    if (hasHeader) y += 17;
+
+    const middle = y + 11;
+    yByKey.set(m.key, middle);
+
+    const span = extent.get(m.session);
+    extent.set(m.session, { top: span ? Math.min(span.top, middle) : middle, bottom: span ? Math.max(span.bottom, middle) : middle });
+
+    let rowH: number;
+    if (m.kind === "prompt") {
+      rowH = m.detail ? 40 : 26;
+    } else if (m.kind === "steer" || m.kind === "now") {
+      rowH = 24;
+    } else {
+      rowH = m.label ? 24 : 16;
+    }
+    y += rowH;
+    prev = m;
+  }
+
+  // Assign lanes: sessions active over the same vertical stretch sit side by side;
+  // reuse a lane once its previous session's line has ended.
+  const laneBySession = new Map<string, number>();
+  const laneEnds: number[] = [];
+
+  for (const [session, span] of [...extent].sort((a, b) => a[1].top - b[1].top || a[0].localeCompare(b[0]))) {
+    let chosen = laneEnds.findIndex(end => end < span.top - 16);
+    if (chosen < 0) {
+      if (laneEnds.length < MAX_LANES) {
+        chosen = laneEnds.length;
+      } else {
+        // Overflow: share the lane that ends earliest.
+        chosen = 0;
+        for (let i = 1; i < laneEnds.length; i++) {
+          if (laneEnds[i] < laneEnds[chosen]) chosen = i;
+        }
+      }
+    }
+    laneEnds[chosen] = Math.max(laneEnds[chosen] ?? 0, span.bottom);
+    laneBySession.set(session, chosen);
+  }
+
+  const laneCount = Math.max(1, laneEnds.length);
+  const textX = GUTTER + laneCount * LANE + 6;
+  const xOf = (session: string) => GUTTER + (laneBySession.get(session) ?? 0) * LANE;
+  const colorOf = (session: string) => sessionColor.get(session) ?? UNPROJECTED_COLOR;
+  const isFaint = (session: string) => openSessionId !== null && openSessionId !== session;
+
+  const lines: TimelineLine[] = [...extent].map(([session, span]) => ({
+    key: `line:${session}`,
+    session,
+    x: xOf(session),
+    top: span.top,
+    bottom: span.bottom,
+    color: colorOf(session),
+    working: false,
+    faint: isFaint(session),
+  }));
+
+  const waits: TimelineWaitSpan[] = [];
+  const ticks: TimelineTick[] = [];
+
+  for (const span of spans) {
+    const bottom = yByKey.get(span.fromKey);
+    const top = yByKey.get(span.toKey);
+    if (bottom === undefined || top === undefined) continue;
+
+    const x = xOf(span.session);
+    const color = colorOf(span.session);
+    const faint = isFaint(span.session);
+    const dur = Math.max(1, span.endSec - span.startSec);
+
+    lines.push({
+      key: `work:${span.turnKey}`,
+      session: span.session,
+      x,
+      top,
+      bottom,
+      color,
+      working: true,
+      faint,
+    });
+
+    span.tools.forEach((toolSec, idx) => {
+      const frac = Math.min(1, Math.max(0, toolSec / dur));
+      const tickY = bottom - (bottom - top) * frac;
+      ticks.push({
+        key: `tick:${span.turnKey}:${idx}`,
+        session: span.session,
+        x,
+        y: tickY,
+        color,
+        faint,
+      });
+    });
+
+    span.questions.forEach((q, idx) => {
+      const qStart = Math.min(dur, Math.max(0, q.asked));
+      const qEnd = Math.min(dur, Math.max(qStart, q.answered ?? dur));
+      const qBottom = bottom - (bottom - top) * (qStart / dur);
+      const qTop = bottom - (bottom - top) * (qEnd / dur);
+      if (qBottom - qTop >= 1) {
+        waits.push({
+          key: `wait:${span.turnKey}:${idx}`,
+          session: span.session,
+          x,
+          top: qTop,
+          bottom: qBottom,
+          faint,
+        });
+      }
+    });
+  }
+
+  const points: TimelinePoint[] = rawMoments.map(m => {
+    const header = newestMomentKeyBySession.get(m.session) === m.key
+      ? sessionHeaderText(newestTurnBySession.get(m.session) ?? m.turn)
+      : null;
+    return {
+      key: m.key,
+      turnKey: m.turnKey,
+      session: m.session,
+      turn: m.turn,
+      kind: m.kind,
+      atMs: m.atMs,
+      x: xOf(m.session),
+      y: yByKey.get(m.key) ?? 0,
+      color: colorOf(m.session),
+      faint: isFaint(m.session),
+      filled: m.filled,
+      radius: m.radius,
+      label: m.label,
+      detail: m.detail,
+      tone: m.tone,
+      header,
+      asking: m.asking,
+    };
+  });
+
+  const promptKeys = points.filter(p => p.kind === "prompt").map(p => p.turnKey);
 
   return {
-    now,
-    minAt,
-    maxAt,
-    pxPerMin,
-    canvasWidth,
-    nowX,
+    height: y + 20,
+    textX,
+    points,
+    promptKeys,
+    notes,
+    lines,
+    waits,
     ticks,
-    pins,
-    summary: {
-      needYou,
-      asking,
-      failingNoAgent,
-      inReview,
-      ready,
-      nextLiveMs,
-      landedCount: shippedRows.length,
-      lastLandedAt,
-      distribution,
-      topBottleneck,
-    },
-    groups,
-    allRowCount: projectScoped.length,
-    allProjectNames,
   };
 }
 
-/// Converts a timestamp into a pixel coordinate on the timeline canvas.
-export function xAt(model: Pick<TimelineModel, "minAt" | "pxPerMin">, at: number): number {
-  return Math.round(((at - model.minAt) / MIN_MS) * model.pxPerMin);
+/// Returns only the layout elements intersecting `[scrollTop - overscan, scrollTop + viewportHeight + overscan]`,
+/// clipping vertical lines to the visible band so 2,000+ turns stay smooth.
+export function visibleTimelineSlice(
+  layout: TimelineLayout,
+  scrollTop: number,
+  viewportHeight: number,
+  overscan = 320,
+): TimelineSlice {
+  const minY = Math.max(0, scrollTop - overscan);
+  const maxY = scrollTop + Math.max(viewportHeight, 400) + overscan;
+
+  const points = layout.points.filter(p => p.y >= minY - 40 && p.y <= maxY + 40);
+  const notes = layout.notes.filter(n => n.y >= minY && n.y <= maxY);
+  const ticks = layout.ticks.filter(t => t.y >= minY && t.y <= maxY);
+
+  const lines: TimelineLine[] = [];
+  for (const line of layout.lines) {
+    if (line.bottom < minY || line.top > maxY) continue;
+    lines.push({
+      ...line,
+      top: Math.max(line.top, minY),
+      bottom: Math.min(line.bottom, maxY),
+    });
+  }
+
+  const waits: TimelineWaitSpan[] = [];
+  for (const wait of layout.waits) {
+    if (wait.bottom < minY || wait.top > maxY) continue;
+    waits.push({
+      ...wait,
+      top: Math.max(wait.top, minY),
+      bottom: Math.min(wait.bottom, maxY),
+    });
+  }
+
+  return { points, notes, lines, waits, ticks };
+}
+
+/// Matches a Timeline turn to an entry index inside a loaded transcript (`page.entries`, offset `page.earlier`).
+/// Prefers exact `sent_at === turn.at`; falls back to normalized prompt text when entries are undated.
+export function findTurnEntryIndex(
+  entries: readonly { kind: string; text: string; sent_at?: number | null }[],
+  earlier: number,
+  turn: Pick<TimelineTurn, "at" | "text" | "from">,
+): number | null {
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.kind === "user" && entry.sent_at === turn.at) {
+      return earlier + i;
+    }
+  }
+
+  // Fallback for undated external/saved sessions when we know the user's prompt text.
+  const needle = normalizeWords(turn.text);
+  if (turn.from !== "user" || !needle) return null;
+
+  const hasDated = entries.some(e => e.kind === "user" && typeof e.sent_at === "number" && e.sent_at > 0);
+  if (hasDated) return null;
+
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry.kind !== "user") continue;
+    const hay = normalizeWords(entry.text);
+    if (hay === needle || hay.includes(needle) || (hay.length >= 16 && needle.startsWith(hay))) {
+      return earlier + i;
+    }
+  }
+
+  return null;
+}
+
+function normalizeWords(text: string): string {
+  return text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 }

@@ -611,34 +611,48 @@ test("terminals", async ({ page }) => {
 });
 
 test("timeline", async ({ page }) => {
-  const min = 60_000;
-  const git_items = {
-    hosts: [{ host: "github.com", kind: "github", account: "example", error: null }],
-    items: [
-      { host: "github.com", repo: projectName, number: 12, kind: "pull_request", title: "Fix redirect cookie read", url: `https://example.test/${projectName}/pull/12`, updated_at: NOW - 5 * min, opened_at: NOW - 65 * min, authored: true, assigned: false, review_requested: false, draft: false, review: "none", checks_failing: true },
-      { host: "github.com", repo: projectName, number: 13, kind: "pull_request", title: "Keep query string on redirect", url: `https://example.test/${projectName}/pull/13`, updated_at: NOW - 15 * min, opened_at: NOW - 50 * min, authored: true, assigned: false, review_requested: false, draft: false, review: "approved", checks_failing: false },
-    ],
-  };
-  const center_project_runs = {
-    synced_at: NOW, error: null, rate_limited_until: null,
-    hosts: [{ host: "github.com", kind: "github", repo: projectName, primary: true, synced_at: NOW, error: null, rate_limited_until: null }],
-    checks: [{ number: 12, state: "failed", run_id: 101, progress: null, host: "github.com" }, { number: 13, state: "passed", run_id: 102, progress: null, host: "github.com" }],
-    runs: [
-      { id: 101, number: 101, workflow: "clippy", title: "Fix redirect cookie read", branch: "fix/redirect", event: "pull_request", actor: "example", state: "failed", url: `https://example.test/${projectName}/actions/runs/101`, started_at: NOW - 25 * min, finished_at: NOW - 15 * min, progress: null, pull_requests: [12], host: "github.com" },
-      { id: 102, number: 102, workflow: "ci", title: "Keep query string on redirect", branch: "feat/query", event: "pull_request", actor: "example", state: "passed", url: `https://example.test/${projectName}/actions/runs/102`, started_at: NOW - 45 * min, finished_at: NOW - 35 * min, progress: null, pull_requests: [13], host: "github.com" },
-    ],
-  };
+  const nowSec = Math.floor(NOW / 1000);
+  const turns = [
+    {
+      machine_id: machineId, machine_name: machineId, session: session.id, agent: "claude",
+      cwd: folder, title: session.title, at: nowSec - 180, from: "user",
+      text: "Check the redirect middleware and keep the query string",
+      ended_at: null, stop: null, tools: [15, 45, 90],
+      questions: [{ asked: 60, answered: null }],
+      steers: [{ at: 30, text: "Keep existing cookie behavior" }],
+      reply: "",
+    },
+    {
+      machine_id: "gpu-box", machine_name: "gpu-box", session: "session-2", agent: "codex",
+      cwd: "/srv/example/web", title: "Fix flaky test", at: nowSec - 660, from: "user",
+      text: "Stabilize the login retry test",
+      ended_at: nowSec - 540, stop: "end_turn", tools: [12, 48],
+      questions: [], steers: [], reply: "Fixed the retry timing and verified.",
+    },
+    {
+      machine_id: machineId, machine_name: machineId, session: session.id, agent: "claude",
+      cwd: folder, title: session.title, at: nowSec - 3 * 3600, from: "user",
+      text: "Audit session cookie parsing",
+      ended_at: nowSec - 3 * 3600 + 95, stop: "end_turn", tools: [20],
+      questions: [], steers: [], reply: "Cookie header parsing is clean.",
+    },
+  ];
   await openDesktop(page, false, {
     center_home: home,
-    git_items,
-    center_project_runs,
-    center_project_lists: { prs: [], prs_error: null, issues: [], issues_error: null },
     agent_sessions: running.map(r => ({ ...r, assistant: false, persona: null })),
-    agent_places: { kind: "found", places: [] },
-    center_find_prompts: [],
+    agent_timeline: { turns, more: false, needs_update: [] },
+    agent_view: {
+      ...agentView,
+      session: { ...session, question: null },
+      entries: [
+        { kind: "user", text: "Check the redirect middleware and keep the query string", html: "<p>Check the redirect middleware and keep the query string</p>", sent_at: nowSec - 180 },
+        { kind: "agent", text: "Inspecting the redirect handler and test coverage.", html: "<p>Inspecting the redirect handler and test coverage.</p>", sent_at: nowSec - 120 },
+      ],
+    },
   });
   await page.evaluate(() => window.__navigation.open("timeline"));
-  await expect(page.locator(".tlg-screen").getByText("Fix redirect cookie read")).toBeVisible();
+  await expect(page.locator("#timeline").getByText("Check the redirect middleware and keep the query string")).toBeVisible();
+  await expect(page.locator("#pane-box").getByText("Inspecting the redirect handler and test coverage.")).toBeVisible();
   await baseline(page, "timeline");
 });
 

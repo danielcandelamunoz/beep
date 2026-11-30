@@ -612,6 +612,22 @@ pub async fn serve_sessions(
             agents.catalog.install_adapters_now();
             SessionsReply::AdaptersInstalling {}
         }
+        SessionsRequest::Timeline {
+            before,
+            since,
+            limit,
+        } => {
+            if agents.timeline.is_fresh() {
+                let sessions: Vec<_> = agents.sessions.read().values().cloned().collect();
+                for session in sessions {
+                    if !session.reviewer {
+                        watched::read(&session.live, |live| live.seed_timeline(&agents.timeline));
+                    }
+                }
+            }
+            let (turns, more) = agents.timeline.query(before, since, limit);
+            SessionsReply::Timeline { turns, more }
+        }
         other => SessionsReply::Error {
             message: format!("this node does not serve {other:?}"),
         },

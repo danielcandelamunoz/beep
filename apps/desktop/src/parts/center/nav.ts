@@ -107,6 +107,7 @@ export function currentLocation(): Location | null {
 
   // Project sections change without mounting the page again.
   if (nav.page.view === "projects") return { view: "projects", arg: nav.projectsLoaded ? { project: state.picked, tile: pa.tile } : { project: null, tile: null } };
+  if (nav.page.view === "timeline") return { view: "timeline", arg: state.timelineSelected ? { selected: state.timelineSelected } : null };
 
   return nav.page;
 }
@@ -150,7 +151,7 @@ export function go(...[name, arg]: NavigationArgs): boolean {
   switch (name) {
     case "home": return goTo({ view: name, arg: null });
     case "terminals": return goTo({ view: name, arg: null });
-    case "timeline": return goTo({ view: name, arg: null });
+    case "timeline": return goTo({ view: name, arg: arg ?? null });
     case "pane": return goTo({ view: name, arg: arg ?? null });
     case "projects": return goTo({ view: name, arg: arg ?? null });
     case "providers": return goTo({ view: name, arg: arg ?? null });

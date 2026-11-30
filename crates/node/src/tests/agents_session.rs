@@ -1054,6 +1054,7 @@ fn start_on<'a>(kind: &'a AgentKind, dir: &'a Path, model: Option<&str>) -> Star
         context: crate::agents::brief::Context::default(),
         images: Arc::default(),
         usage: Arc::default(),
+        timeline: Arc::default(),
         alerts: Arc::default(),
         checkouts: Arc::default(),
         stopping: Arc::default(),

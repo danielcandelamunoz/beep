@@ -1,269 +1,265 @@
-import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import {
-  buildTimeline,
-  estimateRemainingMs,
-  formatDuration,
-  workflowMedians,
-  xAt,
-  type TimelineFilter,
-  type TimelinePr,
-  type TimelineProject,
-  type TimelineRun,
-  type TimelineSession,
+  findTurnEntryIndex,
+  formatTurnDuration,
+  layoutTimeline,
+  machineRefreshSince,
+  mergeTimelineTurns,
+  oldestTurnAt,
+  turnKey,
+  visibleTimelineSlice,
+  type TimelineProjectColor,
+  type TimelineTurn,
 } from "../src/stores/timeline/timeline-state.ts";
 
-const NOW = Date.UTC(2026, 10, 29, 14, 0, 0);
-const MIN = 60_000;
-const HOUR = 60 * MIN;
+const NOW_SEC = 1_764_504_000; // 2025-11-30 12:00:00 UTC
+const NOW_MS = NOW_SEC * 1000;
 
-const DEFAULT_FILTER: TimelineFilter = {
-  project: null,
-  onlyNeedYou: false,
-  showAgents: true,
-  showEtas: true,
-  showShipped: true,
-};
-
-const PROJECTS: TimelineProject[] = [
-  { id: "p1", name: "acme/app", repo: "acme/app", color: "#5e6ad2", folders: [{ machine_id: "m1", folder: "/srv/app" }] },
-  { id: "p2", name: "acme/web", repo: "acme/web", color: "#4cb782", folders: [{ machine_id: "m2", folder: "/srv/web" }] },
+const PROJECTS: TimelineProjectColor[] = [
+  {
+    name: "acme/app",
+    color: "#F07A6A",
+    folders: [{ machine_id: "m-build", folder: "/srv/app" }],
+  },
+  {
+    name: "acme/web",
+    color: "#6FA8DC",
+    folders: [{ machine_id: "m-gpu", folder: "/srv/web" }],
+  },
 ];
 
-const makePr = (overrides: Partial<TimelinePr>): TimelinePr => ({
-  key: "acme/app:1",
-  project: "acme/app",
-  projectId: "p1",
-  host: "github.com",
-  repo: "acme/app",
-  number: 1,
-  title: "fix: sample pr",
-  url: "https://github.com/acme/app/pull/1",
-  draft: false,
-  authored: true,
-  reviewRequested: false,
-  review: "none",
-  checksFailing: false,
-  hasStatusMetadata: true,
-  openedAt: NOW - 60 * MIN,
-  updatedAt: NOW - 5 * MIN,
-  branch: "feat/sample",
-  ...overrides,
+function makeTurn(partial: Partial<TimelineTurn> & Pick<TimelineTurn, "session" | "at">): TimelineTurn {
+  return {
+    machine_id: "m-build",
+    machine_name: "build-box",
+    agent: "claude",
+    cwd: "/srv/app",
+    title: "Build timeline",
+    from: "user",
+    text: "Implement the feature",
+    ended_at: partial.at + 90,
+    stop: "end_turn",
+    tools: [10, 35, 70],
+    questions: [],
+    steers: [],
+    reply: "Implemented and verified.",
+    ...partial,
+  };
+}
+
+describe("timeline-state merging and cursors", () => {
+  it("deduplicates by (machine_id, session, at) and sorts newest first", () => {
+    const a = makeTurn({ session: "s1", at: NOW_SEC - 300, ended_at: null, stop: null });
+    const aDone = makeTurn({ session: "s1", at: NOW_SEC - 300, ended_at: NOW_SEC - 200, stop: "end_turn" });
+    const b = makeTurn({ session: "s2", at: NOW_SEC - 100 });
+
+    const merged = mergeTimelineTurns([a], [b, aDone]);
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].session, "s2");
+    assert.equal(merged[1].ended_at, NOW_SEC - 200);
+    assert.equal(oldestTurnAt(merged), NOW_SEC - 300);
+  });
+
+  it("picks oldest running turn else newest turn for live machine refresh cursor", () => {
+    const turns = [
+      makeTurn({ machine_id: "m1", session: "s1", at: NOW_SEC - 500, ended_at: NOW_SEC - 400 }),
+      makeTurn({ machine_id: "m1", session: "s2", at: NOW_SEC - 200, ended_at: null, stop: null }),
+      makeTurn({ machine_id: "m1", session: "s3", at: NOW_SEC - 80, ended_at: null, stop: null }),
+      makeTurn({ machine_id: "m2", session: "s4", at: NOW_SEC - 150, ended_at: NOW_SEC - 100 }),
+    ];
+
+    assert.equal(machineRefreshSince(turns, "m1"), NOW_SEC - 200);
+    assert.equal(machineRefreshSince(turns, "m2"), NOW_SEC - 150);
+    assert.equal(machineRefreshSince(turns, "m-other"), null);
+  });
 });
 
-const makeRun = (overrides: Partial<TimelineRun>): TimelineRun => ({
-  key: "gh#10",
-  id: 10,
-  number: 10,
-  project: "acme/app",
-  projectId: "p1",
-  host: "github.com",
-  workflow: "ci",
-  title: "CI",
-  branch: "feat/sample",
-  event: "pull_request",
-  state: "passed",
-  url: "https://github.com/acme/app/actions/runs/10",
-  startedAt: NOW - 50 * MIN,
-  finishedAt: NOW - 40 * MIN,
-  progress: null,
-  pullRequests: [1],
-  ...overrides,
+describe("layoutTimeline geometry, lanes, and visual marks", () => {
+  it("places overlapping sessions in adjacent lanes and reuses lanes once a session ends", () => {
+    // s1 active [NOW-180, NOW-60], s2 active [NOW-120, NOW-30] (overlaps s1),
+    // s3 active [NOW-400, NOW-350] (does not overlap s1 or s2 -> reuses lane 0).
+    const turns = [
+      makeTurn({ session: "s2", at: NOW_SEC - 120, ended_at: NOW_SEC - 30, machine_id: "m-gpu", machine_name: "gpu-box", cwd: "/srv/web", agent: "codex" }),
+      makeTurn({ session: "s1", at: NOW_SEC - 180, ended_at: NOW_SEC - 60 }),
+      makeTurn({ session: "s3", at: NOW_SEC - 400, ended_at: NOW_SEC - 350, cwd: "/tmp/scratch" }),
+    ];
+
+    const layout = layoutTimeline({
+      turns,
+      projects: PROJECTS,
+      selectedTurnKey: null,
+      openSessionId: null,
+      nowMs: NOW_MS,
+    });
+
+    const lineBySess = new Map(layout.lines.filter(l => !l.working).map(l => [l.session, l]));
+    assert.notEqual(lineBySess.get("s1")!.x, lineBySess.get("s2")!.x, "overlapping sessions occupy separate lanes");
+    assert.equal(lineBySess.get("s3")!.x, lineBySess.get("s2")!.x, "ended lane is reused for older non-overlapping session");
+    assert.equal(lineBySess.get("s1")!.color, "#F07A6A");
+    assert.equal(lineBySess.get("s2")!.color, "#6FA8DC");
+    assert.equal(lineBySess.get("s3")!.color, "var(--muted)");
+
+    // Session header appears exactly once per session, at its newest moment.
+    const headers = layout.points.filter(p => p.header !== null);
+    assert.equal(headers.length, 3);
+    assert.ok(headers.some(p => p.session === "s1" && p.header?.includes("claude") && p.header.includes("build-box")));
+  });
+
+  it("keeps a moved session on one vertical line and marks non-open sessions faint", () => {
+    const turns = [
+      makeTurn({ session: "moved", at: NOW_SEC - 60, machine_id: "m-gpu", machine_name: "gpu-box", cwd: "/srv/web" }),
+      makeTurn({ session: "moved", at: NOW_SEC - 300, machine_id: "m-build", machine_name: "build-box", cwd: "/srv/app" }),
+      makeTurn({ session: "other", at: NOW_SEC - 120 }),
+    ];
+
+    const layout = layoutTimeline({
+      turns,
+      projects: PROJECTS,
+      selectedTurnKey: turnKey(turns[0]),
+      openSessionId: "moved",
+      nowMs: NOW_MS,
+    });
+
+    const sessionLines = layout.lines.filter(l => !l.working);
+    assert.equal(sessionLines.length, 2, "same session id across machines shares one line");
+    const movedLine = sessionLines.find(l => l.session === "moved")!;
+    const otherLine = sessionLines.find(l => l.session === "other")!;
+    assert.equal(movedLine.faint, false);
+    assert.equal(otherLine.faint, true);
+
+    // Selected turn shows its reply on the end dot; unselected ordinary turn has no end label.
+    const selectedEnd = layout.points.find(p => p.turnKey === turnKey(turns[0]) && p.kind === "end")!;
+    const unselectedEnd = layout.points.find(p => p.turnKey === turnKey(turns[2]) && p.kind === "end")!;
+    assert.equal(selectedEnd.label, "Implemented and verified.");
+    assert.equal(unselectedEnd.label, "");
+  });
+
+  it("draws question waits, tool ticks, steers, non-user turns, error stops, quiet gaps, and day headings", () => {
+    const turns = [
+      makeTurn({
+        session: "live",
+        at: NOW_SEC - 120,
+        ended_at: null,
+        stop: null,
+        tools: [15, 45],
+        questions: [{ asked: 30, answered: null }],
+        steers: [{ at: 20, text: "Keep the existing API" }],
+      }),
+      makeTurn({
+        session: "failed",
+        at: NOW_SEC - 180,
+        ended_at: NOW_SEC - 140,
+        from: "agent",
+        text: "",
+        stop: "failed",
+        tools: [],
+      }),
+      makeTurn({
+        session: "earlier",
+        at: NOW_SEC - 3 * 3600, // > 45 min gap -> quiet note
+        ended_at: NOW_SEC - 3 * 3600 + 45,
+        from: "node",
+        text: "",
+      }),
+      makeTurn({
+        session: "yesterday",
+        at: NOW_SEC - 26 * 3600, // previous day -> day heading
+        ended_at: NOW_SEC - 26 * 3600 + 30,
+      }),
+    ];
+
+    const layout = layoutTimeline({
+      turns,
+      projects: PROJECTS,
+      selectedTurnKey: null,
+      openSessionId: null,
+      nowMs: NOW_MS,
+    });
+
+    const liveHead = layout.points.find(p => p.session === "live" && p.kind === "now")!;
+    assert.equal(liveHead.asking, true);
+    assert.equal(liveHead.label, "Asks you");
+    assert.equal(liveHead.tone, "accent");
+
+    const steer = layout.points.find(p => p.kind === "steer")!;
+    assert.equal(steer.label, "Keep the existing API");
+    assert.equal(steer.filled, true);
+
+    assert.equal(layout.waits.length, 1, "permission question wait span is emitted");
+    assert.equal(layout.ticks.filter(t => t.session === "live").length, 2, "tool ticks emitted");
+
+    const agentPrompt = layout.points.find(p => p.session === "failed" && p.kind === "prompt")!;
+    assert.equal(agentPrompt.filled, false);
+    assert.equal(agentPrompt.label, "Subagent reported");
+    const failedEnd = layout.points.find(p => p.session === "failed" && p.kind === "end")!;
+    assert.equal(failedEnd.label, "Failed");
+    assert.equal(failedEnd.tone, "err");
+
+    const nodePrompt = layout.points.find(p => p.session === "earlier" && p.kind === "prompt")!;
+    assert.equal(nodePrompt.label, "Continued after restart");
+
+    assert.ok(layout.notes.some(n => n.quiet !== null), "quiet gap note emitted for >= 45 min");
+    assert.ok(layout.notes.filter(n => n.day !== null).length >= 2, "day headings emitted across days");
+  });
+
+  it("virtualizes 2,000 turns cleanly to a small viewport slice", () => {
+    const many: TimelineTurn[] = [];
+    for (let i = 0; i < 2000; i++) {
+      many.push(makeTurn({
+        session: `s-${i % 8}`,
+        at: NOW_SEC - i * 180,
+        ended_at: NOW_SEC - i * 180 + 40,
+        tools: [10, 25],
+      }));
+    }
+
+    const layout = layoutTimeline({
+      turns: many,
+      projects: PROJECTS,
+      selectedTurnKey: null,
+      openSessionId: null,
+      nowMs: NOW_MS,
+    });
+
+    assert.equal(layout.promptKeys.length, 2000);
+    const slice = visibleTimelineSlice(layout, 2000, 700, 250);
+    assert.ok(slice.points.length > 0 && slice.points.length < 80, `expected small visible slice, got ${slice.points.length}`);
+    assert.ok(slice.lines.every(l => l.top >= 1750 && l.bottom <= 2950), "visible lines are clipped to viewport band");
+  });
 });
 
-const makeSession = (overrides: Partial<TimelineSession>): TimelineSession => ({
-  key: "m1:claude:s1",
-  machineId: "m1",
-  machineName: "build-box",
-  id: "s1",
-  agent: "claude",
-  title: "Sample session",
-  cwd: "/srv/app",
-  status: "working",
-  doing: "running tests",
-  startedAt: NOW - 30 * MIN,
-  lastActivity: NOW - MIN,
-  external: false,
-  asking: false,
-  questionText: null,
-  branch: "feat/sample",
-  repo: "acme/app",
-  mainFolder: "/srv/app",
-  linkedPrUrl: null,
-  ...overrides,
-});
-
-describe("timeline-state", () => {
-  it("computes rolling medians per workflow and projects remaining ETA", () => {
-    const runs = [
-      makeRun({ key: "r1", id: 1, startedAt: NOW - 90 * MIN, finishedAt: NOW - 82 * MIN }), // 8m
-      makeRun({ key: "r2", id: 2, startedAt: NOW - 70 * MIN, finishedAt: NOW - 58 * MIN }), // 12m
-      makeRun({ key: "r3", id: 3, startedAt: NOW - 50 * MIN, finishedAt: NOW - 40 * MIN }), // 10m
-      makeRun({ key: "r4", id: 4, state: "failed", startedAt: NOW - 30 * MIN, finishedAt: NOW - 29 * MIN }), // ignored
+describe("findTurnEntryIndex and formatting", () => {
+  it("matches exact sent_at first, and falls back to normalized prompt text for undated sessions", () => {
+    const dated = [
+      { kind: "user", text: "first prompt", sent_at: 1000 },
+      { kind: "agent", text: "ok", sent_at: 1020 },
+      { kind: "user", text: "second prompt", sent_at: 2000 },
     ];
-    const medians = workflowMedians(runs);
-    assert.equal(medians.get("acme/app\nci"), 10 * MIN);
+    assert.equal(
+      findTurnEntryIndex(dated, 10, { at: 2000, text: "second prompt", from: "user" }),
+      12,
+    );
+    assert.equal(
+      findTurnEntryIndex(dated, 10, { at: 500, text: "second prompt", from: "user" }),
+      null,
+      "does not fall back to wrong turn when entries are dated",
+    );
 
-    const running = makeRun({ key: "r5", id: 5, state: "running", startedAt: NOW - 4 * MIN, finishedAt: null });
-    assert.equal(estimateRemainingMs(running, medians, NOW), 6 * MIN);
+    const undated = [
+      { kind: "user", text: "<beep-context>info</beep-context>\n  Fix   the flaky test " },
+      { kind: "agent", text: "Done" },
+    ];
+    assert.equal(
+      findTurnEntryIndex(undated, 4, { at: 9999, text: "Fix the flaky test", from: "user" }),
+      4,
+    );
   });
 
-  it("groups PRs by urgency, matches sessions by branch, and flags failing PRs with no agent", () => {
-    const prs = [
-      makePr({ key: "acme/app:101", number: 101, title: "failing without agent", checksFailing: true, branch: "fix/broken" }),
-      makePr({ key: "acme/app:102", number: 102, title: "needs review", reviewRequested: true, branch: "feat/review" }),
-      makePr({ key: "acme/app:103", number: 103, title: "ready to land", review: "approved", branch: "feat/ready" }),
-      makePr({ key: "acme/app:104", number: 104, title: "checks running", branch: "feat/running" }),
-      makePr({ key: "acme/app:105", number: 105, title: "draft pr", draft: true, branch: "wip/draft" }),
-    ];
-    const runs = [
-      makeRun({ key: "r-hist", id: 1, workflow: "test", branch: "main", event: "push", state: "passed", pullRequests: [], startedAt: NOW - 40 * MIN, finishedAt: NOW - 30 * MIN }),
-      makeRun({ key: "r-fail", id: 2, workflow: "clippy", branch: "fix/broken", state: "failed", pullRequests: [101], startedAt: NOW - 20 * MIN, finishedAt: NOW - 15 * MIN }),
-      makeRun({ key: "r-run", id: 3, workflow: "test", branch: "feat/running", state: "running", pullRequests: [104], startedAt: NOW - 3 * MIN, finishedAt: null, progress: { job: "unit", jobsDone: 2, jobs: 4, stepName: null } }),
-    ];
-    const sessions = [
-      makeSession({ key: "m1:claude:s-ready", id: "s-ready", branch: "feat/ready", status: "idle" }),
-      makeSession({ key: "m1:codex:s-solo", id: "s-solo", agent: "codex", branch: "feat/new-work", status: "working", title: "New branch work" }),
-    ];
-
-    const model = buildTimeline({ now: NOW, projects: PROJECTS, prs, runs, sessions, filter: DEFAULT_FILTER, pxPerMin: 5 });
-
-    const ids = model.groups.map(g => g.id);
-    assert.deepEqual(ids, ["failing", "review", "ready", "running", "working", "drafts", "shipped"]);
-
-    const failing = model.groups.find(g => g.id === "failing")!;
-    assert.equal(failing.rows[0].prNumber, 101);
-    assert.equal(failing.rows[0].needYou, true);
-    assert.equal(failing.rows[0].statusSub, "agent on another branch");
-
-    const ready = model.groups.find(g => g.id === "ready")!;
-    assert.equal(ready.rows[0].agent?.sessionId, "s-ready");
-
-    const running = model.groups.find(g => g.id === "running")!;
-    assert.equal(running.rows[0].progressPct, 50);
-    assert.ok(running.rows[0].segments.some(s => s.kind === "eta-ci"), "adds projected ETA segment");
-
-    const working = model.groups.find(g => g.id === "working")!;
-    assert.equal(working.rows[0].kind, "session");
-    assert.equal(working.rows[0].agent?.sessionId, "s-solo");
-
-    assert.equal(model.summary.failingNoAgent, 1);
-    assert.equal(model.summary.inReview, 1);
-    assert.equal(model.summary.ready, 1);
-    assert.equal(model.summary.landedCount, 1);
-    assert.equal(model.pins.length, 1);
-  });
-
-  it("filters by project, onlyNeedYou, and keeps allProjectNames intact", () => {
-    const prs = [
-      makePr({ key: "acme/app:1", project: "acme/app", number: 1, checksFailing: true }),
-      makePr({ key: "acme/web:2", project: "acme/web", projectId: "p2", repo: "acme/web", number: 2, draft: true }),
-    ];
-    const webOnly = buildTimeline({
-      now: NOW,
-      projects: PROJECTS,
-      prs,
-      runs: [],
-      sessions: [],
-      filter: { ...DEFAULT_FILTER, project: "acme/web" },
-      pxPerMin: 5,
-    });
-    assert.equal(webOnly.groups.length, 1);
-    assert.equal(webOnly.groups[0].rows[0].project, "acme/web");
-    assert.deepEqual(webOnly.allProjectNames, ["acme/app", "acme/web"]);
-
-    const needOnly = buildTimeline({
-      now: NOW,
-      projects: PROJECTS,
-      prs,
-      runs: [],
-      sessions: [],
-      filter: { ...DEFAULT_FILTER, onlyNeedYou: true },
-      pxPerMin: 5,
-    });
-    assert.equal(needOnly.groups.length, 1);
-    assert.equal(needOnly.groups[0].id, "failing");
-  });
-
-  it("places asking sessions into the failing/attention group and formats durations", () => {
-    const asking = makeSession({
-      key: "m1:claude:ask",
-      id: "ask",
-      branch: "feat/ask",
-      status: "asking",
-      asking: true,
-      questionText: "Allow cargo test?",
-    });
-    const model = buildTimeline({
-      now: NOW,
-      projects: PROJECTS,
-      prs: [],
-      runs: [],
-      sessions: [asking],
-      filter: DEFAULT_FILTER,
-      pxPerMin: 6,
-    });
-    assert.equal(model.groups[0].id, "failing");
-    assert.equal(model.groups[0].rows[0].statusText, "Asks you");
-    assert.equal(model.summary.asking, 1);
-    assert.equal(xAt(model, NOW), model.nowX);
-    assert.equal(formatDuration(90 * MIN), "1h 30m");
-    assert.equal(formatDuration(45_000), "45s");
-  });
-
-  it("handles null startedAt queued runs, zero timestamps, same-second runs, and duplicate PR refs", () => {
-    const pr = makePr({ key: "acme/app:7", number: 7, openedAt: 0, updatedAt: NOW - 30 * MIN, branch: "feat/q" });
-    const runs = [
-      makeRun({ key: "r-old", id: 1, branch: "feat/q", state: "passed", pullRequests: [7, 7], startedAt: NOW - 20 * MIN, finishedAt: NOW - 20 * MIN }),
-      makeRun({ key: "r-queued", id: 2, branch: "feat/q", state: "queued", pullRequests: [7], startedAt: null, finishedAt: null }),
-      makeRun({ key: "r-main-q", id: 3, branch: "main", event: "push", state: "queued", pullRequests: [], startedAt: null, finishedAt: null }),
-    ];
-    const model = buildTimeline({ now: NOW, projects: PROJECTS, prs: [pr], runs, sessions: [], filter: DEFAULT_FILTER, pxPerMin: 5 });
-
-    // Queued main run is kept in shipping
-    const shipping = model.groups.find(g => g.id === "shipping");
-    assert.ok(shipping, "queued main push run stays visible in shipping");
-
-    // PR row is in running (queued), with deduped same-second passed run + queued run near now
-    const running = model.groups.find(g => g.id === "running")!;
-    assert.equal(running.rows[0].statusText, "queued");
-    const runSegs = running.rows[0].segments.filter(s => s.id.startsWith("run:"));
-    assert.equal(runSegs.length, 2);
-    assert.equal(runSegs[1].from, NOW - MIN);
-    assert.ok(model.minAt >= NOW - 4 * HOUR, "zero openedAt does not collapse minAt to 12h ago");
-  });
-
-  it("preserves real timestamps when clamping segments and clamps long ETAs to maxAt", () => {
-    const pr = makePr({ key: "acme/app:9", number: 9, openedAt: NOW - 20 * HOUR, updatedAt: NOW - 15 * HOUR, review: "approved" });
-    const longHist = makeRun({ key: "r-long", id: 1, workflow: "slow", state: "passed", pullRequests: [], branch: "main", event: "schedule", startedAt: NOW - 10 * HOUR, finishedAt: NOW - 7 * HOUR }); // 3h median
-    const active = makeRun({ key: "r-act", id: 2, workflow: "slow", state: "running", pullRequests: [], branch: "main", event: "push", startedAt: NOW - 5 * MIN, finishedAt: null });
-
-    const model = buildTimeline({ now: NOW, projects: PROJECTS, prs: [pr], runs: [longHist, active], sessions: [], filter: DEFAULT_FILTER, pxPerMin: 5 });
-
-    const ready = model.groups.find(g => g.id === "ready")!;
-    const waitSeg = ready.rows[0].segments[0];
-    assert.equal(waitSeg.clampedLeft, true);
-    assert.equal(waitSeg.from, NOW - 20 * HOUR, "real from timestamp preserved for tooltips");
-    assert.equal(waitSeg.drawFrom, model.minAt, "drawFrom clamped to minAt");
-    assert.equal(ready.summary, "longest ready 20h");
-
-    const shipping = model.groups.find(g => g.id === "shipping")!;
-    const etaSeg = shipping.rows[0].segments.find(s => s.kind === "eta")!;
-    assert.equal(etaSeg.clampedRight, true);
-    assert.equal(etaSeg.drawTo, model.maxAt);
-    assert.ok(shipping.rows[0].callout!.at <= model.maxAt);
-  });
-
-  it("prefers live sessions over idle ones on the same branch and avoids falsely marking bare PRs green", () => {
-    const pr = makePr({ key: "acme/app:11", number: 11, branch: "feat/shared", hasStatusMetadata: false });
-    const sessions = [
-      makeSession({ key: "m1:claude:old", id: "old", branch: "feat/shared", status: "idle", lastActivity: NOW - 30 * MIN }),
-      makeSession({ key: "m1:codex:live", id: "live", agent: "codex", branch: "feat/shared", status: "working", lastActivity: NOW - MIN }),
-    ];
-    const model = buildTimeline({ now: NOW, projects: PROJECTS, prs: [pr], runs: [], sessions, filter: DEFAULT_FILTER, pxPerMin: 5 });
-    const ready = model.groups.find(g => g.id === "ready")!;
-    assert.equal(ready.rows[0].agent?.sessionId, "live", "active session wins over older idle session");
-    assert.equal(ready.rows[0].statusSub, "no checks yet");
-    assert.equal(ready.rows[0].needYou, false);
+  it("formats turn durations concisely", () => {
+    assert.equal(formatTurnDuration(0), null);
+    assert.equal(formatTurnDuration(42), "42 s");
+    assert.equal(formatTurnDuration(180), "3 min");
+    assert.equal(formatTurnDuration(4200), "1 h 10 m");
   });
 });
