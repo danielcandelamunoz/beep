@@ -159,12 +159,11 @@ pub async fn agent_tree_save(
     root: String,
     path: String,
 ) -> Result<PathBuf> {
+    let dir = crate::platform::saves_dir(&app)?;
+    let to = free_name(&dir, &file_name(&path));
     let chunk = u32::try_from(AGENT_FILE_CHUNK).map_err(anyhow::Error::from)?;
-    let mut data = Vec::new();
-
-    loop {
-        let offset = u64::try_from(data.len()).map_err(anyhow::Error::from)?;
-        let part = read_part(
+    let temporary = super::media::download_file(&dir, |offset| {
+        read_part(
             &fleet,
             ReadWorkFile {
                 machine_id: machine_id.clone(),
@@ -174,25 +173,11 @@ pub async fn agent_tree_save(
                 len: chunk,
             },
         )
-        .await?;
-
-        data.extend_from_slice(&part.data);
-        let have = u64::try_from(data.len()).map_err(anyhow::Error::from)?;
-
-        if have >= part.size {
-            data.truncate(usize::try_from(part.size).map_err(anyhow::Error::from)?);
-            break;
-        }
-
-        if part.data.is_empty() {
-            return Err(DesktopError::BadRequest(
-                "the file changed while read".into(),
-            ));
-        }
-    }
-
-    let to = free_name(&crate::platform::saves_dir(&app)?, &file_name(&path));
-    fs::write(&to, &data).map_err(anyhow::Error::from)?;
+    })
+    .await?;
+    temporary
+        .persist_noclobber(&to)
+        .map_err(anyhow::Error::from)?;
     Ok(to)
 }
 
@@ -302,7 +287,6 @@ pub async fn agent_tree_save_many(
 ) -> Result<PathBuf> {
     use std::{
         collections::{HashMap, HashSet, VecDeque},
-        io::Write,
         path::{Component, Path},
     };
 
@@ -426,62 +410,37 @@ pub async fn agent_tree_save_many(
 
             listings.insert(path, folder);
         } else {
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(anyhow::Error::from)?;
-            }
-
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&dest)
+            let parent = dest
+                .parent()
+                .ok_or_else(|| DesktopError::BadRequest("Invalid destination".into()))?;
+            fs::create_dir_all(parent).map_err(anyhow::Error::from)?;
+            let chunk = u32::try_from(AGENT_FILE_CHUNK).map_err(anyhow::Error::from)?;
+            let base = total;
+            let temporary = super::media::download_file(parent, |offset| {
+                let ask = ReadWorkFile {
+                    machine_id: machine_id.clone(),
+                    root: root.clone(),
+                    path: path.clone(),
+                    offset,
+                    len: chunk,
+                };
+                let fleet = &fleet;
+                async move {
+                    let part = direct::read(fleet, machine, &ask).await?;
+                    if base.saturating_add(part.size) > 256 * 1024 * 1024 {
+                        return Err(DesktopError::BadRequest(
+                            "Download at most 256 MB at once".into(),
+                        ));
+                    }
+                    Ok(part)
+                }
+            })
+            .await?;
+            total =
+                total.saturating_add(fs::metadata(&temporary).map_err(anyhow::Error::from)?.len());
+            temporary
+                .persist_noclobber(&dest)
                 .map_err(anyhow::Error::from)?;
-            let mut offset = 0;
-            let mut size = None;
-
-            loop {
-                let part = direct::read(
-                    &fleet,
-                    machine,
-                    &ReadWorkFile {
-                        machine_id: machine_id.clone(),
-                        root: root.clone(),
-                        path: path.clone(),
-                        offset,
-                        len: u32::try_from(AGENT_FILE_CHUNK).map_err(anyhow::Error::from)?,
-                    },
-                )
-                .await?;
-
-                let count = u64::try_from(part.data.len()).map_err(anyhow::Error::from)?;
-
-                if size.is_some_and(|size| size != part.size) || offset + count > part.size {
-                    return Err(DesktopError::BadRequest(
-                        "The file changed while downloading".into(),
-                    ));
-                }
-                size = Some(part.size);
-                total = total
-                    .checked_add(count)
-                    .ok_or_else(|| DesktopError::BadRequest("The download is too large".into()))?;
-                if total > 256 * 1024 * 1024 {
-                    return Err(DesktopError::BadRequest(
-                        "Download at most 256 MB at once".into(),
-                    ));
-                }
-
-                file.write_all(&part.data).map_err(anyhow::Error::from)?;
-                offset += count;
-
-                if offset >= part.size {
-                    break;
-                }
-
-                if count == 0 {
-                    return Err(DesktopError::BadRequest(
-                        "The file changed while downloading".into(),
-                    ));
-                }
-            }
         }
     }
 

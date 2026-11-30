@@ -14,7 +14,6 @@ use sha2::{Digest as _, Sha256};
 use std::{
     collections::HashMap,
     fmt, fs,
-    io::Read as _,
     path::{Path, PathBuf},
     str::FromStr,
     sync::{
@@ -48,13 +47,43 @@ pub enum LocalModelId {
 impl LocalModelId {
     pub const ALL: [Self; 2] = [Self::ParakeetUnified, Self::Nemotron35Asr];
 
-    pub const fn as_str(self) -> &'static str {
+    #[allow(clippy::type_complexity)]
+    const fn meta(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        u64,
+        &'static str,
+        Option<&'static str>,
+    ) {
         match self {
-            Self::ParakeetUnified => "local:parakeet-unified",
-            Self::Nemotron35Asr => "local:nemotron-3.5-asr",
+            Self::ParakeetUnified => (
+                "local:parakeet-unified",
+                "Parakeet Unified",
+                "parakeet-unified-en-0.6b-Q8_0.gguf",
+                "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/7e948f21b7bdbac698d3318db9d350f1096f3b6c/parakeet-unified-en-0.6b-Q8_0.gguf",
+                731_357_568,
+                "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795",
+                Some("en"),
+            ),
+            Self::Nemotron35Asr => (
+                "local:nemotron-3.5-asr",
+                "Nemotron 3.5",
+                "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
+                "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/53ce288f69326b415aeef030cfcb02a08a8096dd/nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
+                751_094_240,
+                "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
+                None,
+            ),
         }
     }
 
+    pub const fn as_str(self) -> &'static str {
+        self.meta().0
+    }
     pub fn from_slug(slug: &str) -> Option<Self> {
         match slug {
             "parakeet-unified" => Some(Self::ParakeetUnified),
@@ -62,55 +91,23 @@ impl LocalModelId {
             _ => None,
         }
     }
-
     pub const fn display_name(self) -> &'static str {
-        match self {
-            Self::ParakeetUnified => "Parakeet Unified",
-            Self::Nemotron35Asr => "Nemotron 3.5",
-        }
+        self.meta().1
     }
-
     pub const fn filename(self) -> &'static str {
-        match self {
-            Self::ParakeetUnified => "parakeet-unified-en-0.6b-Q8_0.gguf",
-            Self::Nemotron35Asr => "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
-        }
+        self.meta().2
     }
-
     pub const fn url(self) -> &'static str {
-        match self {
-            Self::ParakeetUnified => {
-                "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/7e948f21b7bdbac698d3318db9d350f1096f3b6c/parakeet-unified-en-0.6b-Q8_0.gguf"
-            }
-            Self::Nemotron35Asr => {
-                "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/53ce288f69326b415aeef030cfcb02a08a8096dd/nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf"
-            }
-        }
+        self.meta().3
     }
-
     pub const fn bytes(self) -> u64 {
-        match self {
-            Self::ParakeetUnified => 731_357_568,
-            Self::Nemotron35Asr => 751_094_240,
-        }
+        self.meta().4
     }
-
     pub const fn sha256(self) -> &'static str {
-        match self {
-            Self::ParakeetUnified => {
-                "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795"
-            }
-            Self::Nemotron35Asr => {
-                "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c"
-            }
-        }
+        self.meta().5
     }
-
     pub const fn language(self) -> Option<&'static str> {
-        match self {
-            Self::ParakeetUnified => Some("en"),
-            Self::Nemotron35Asr => None,
-        }
+        self.meta().6
     }
 }
 
@@ -654,17 +651,17 @@ fn stamp_from_meta(file: &Path, meta: &fs::Metadata, sha256: &str) -> std::io::R
 }
 
 fn sha256_file(path: &Path) -> std::io::Result<String> {
+    use std::io::Read as _;
     let mut file = fs::File::open(path)?;
-    let mut buf = vec![0u8; 256 * 1024];
     let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
     loop {
         let read = file.read(&mut buf)?;
         if read == 0 {
-            break;
+            return Ok(hex::encode(hasher.finalize()));
         }
         hasher.update(&buf[..read]);
     }
-    Ok(hex::encode(hasher.finalize()))
 }
 
 pub(crate) async fn run_local(

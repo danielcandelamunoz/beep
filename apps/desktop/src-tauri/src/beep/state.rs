@@ -279,11 +279,7 @@ impl Prefs {
 /// Writes `bytes` to `path` through a temporary file, so a reader never
 /// sees half of it.
 pub fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(".part");
-    fs::write(&partial, bytes)?;
-    fs::rename(&partial, path)?;
-    Ok(())
+    crate::store::write_part(path, bytes)
 }
 
 #[cfg(test)]

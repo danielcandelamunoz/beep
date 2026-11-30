@@ -2,9 +2,8 @@
 //! those it keeps following off screen, each cancelled when the view drops it.
 
 use super::{
-    kept_transcripts::{KeptTranscripts, SessionKey},
+    kept_transcripts::{AgentsShown, KeptTranscripts, SessionKey},
     sessions::{ModesRow, SessionPage},
-    shown::AgentsShown,
 };
 use crate::store::lock;
 use crate::{

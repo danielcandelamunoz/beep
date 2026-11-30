@@ -40,9 +40,13 @@ pub(crate) struct InputState {
     pub default_uid: String,
     pub default_name: String,
     pub built_in: bool,
+    #[allow(dead_code)]
     pub sample_rate: u32,
+    #[allow(dead_code)]
     pub channels: u16,
+    #[allow(dead_code)]
     pub volume_percent: Option<u8>,
+    #[allow(dead_code)]
     pub muted: Option<bool>,
     pub clamshell_closed: Option<bool>,
     pub devices: Vec<String>,
@@ -173,6 +177,18 @@ pub(crate) trait MediaBackend: Send + Sync + 'static {
     }
 }
 
+async fn probe_ready<B: MediaBackend>(backend: &B, baseline: &OutputState) -> Option<bool> {
+    let Some(state) = backend.output_state().await else {
+        return Some(true);
+    };
+    let present = backend.device_present(&baseline.device_id).await;
+    match check_output_ready(baseline, &state, present) {
+        ResumeCheck::Ready => Some(true),
+        ResumeCheck::AbortDisconnected => Some(false),
+        ResumeCheck::WaitForNonCall => None,
+    }
+}
+
 async fn wait_for_non_call<B: MediaBackend>(
     backend: &B,
     baseline: &OutputState,
@@ -182,35 +198,20 @@ async fn wait_for_non_call<B: MediaBackend>(
     if watched::read(&cancel, |&cur| cur != expected_gen) {
         return None;
     }
-
-    let Some(initial) = backend.output_state().await else {
-        return Some(true);
-    };
-    let initial_present = backend.device_present(&baseline.device_id).await;
-    match check_output_ready(baseline, &initial, initial_present) {
-        ResumeCheck::Ready => return Some(true),
-        ResumeCheck::AbortDisconnected => return Some(false),
-        ResumeCheck::WaitForNonCall => {}
+    if let Some(decision) = probe_ready(backend, baseline).await {
+        return Some(decision);
     }
 
     let Some(mut watcher) = backend.watch_output().await else {
-        return Some(should_resume_after_deadline(
-            baseline,
-            &initial,
-            initial_present,
-        ));
+        let current = backend.output_state().await?;
+        let present = backend.device_present(&baseline.device_id).await;
+        return Some(should_resume_after_deadline(baseline, &current, present));
     };
 
     // Re-read after subscribing so a transition between the initial check and
     // listener registration is never missed.
-    let Some(rechecked) = backend.output_state().await else {
-        return Some(true);
-    };
-    let rechecked_present = backend.device_present(&baseline.device_id).await;
-    match check_output_ready(baseline, &rechecked, rechecked_present) {
-        ResumeCheck::Ready => return Some(true),
-        ResumeCheck::AbortDisconnected => return Some(false),
-        ResumeCheck::WaitForNonCall => {}
+    if let Some(decision) = probe_ready(backend, baseline).await {
+        return Some(decision);
     }
 
     let waited = timeout(backend.non_call_deadline(), async {
@@ -223,14 +224,8 @@ async fn wait_for_non_call<B: MediaBackend>(
                     if !open {
                         return Err(());
                     }
-                    let Some(current) = backend.output_state().await else {
-                        return Ok(Some(true));
-                    };
-                    let present = backend.device_present(&baseline.device_id).await;
-                    match check_output_ready(baseline, &current, present) {
-                        ResumeCheck::Ready => return Ok(Some(true)),
-                        ResumeCheck::AbortDisconnected => return Ok(Some(false)),
-                        ResumeCheck::WaitForNonCall => {}
+                    if let Some(decision) = probe_ready(backend, baseline).await {
+                        return Ok(Some(decision));
                     }
                 }
             }
@@ -349,41 +344,33 @@ impl<B: MediaBackend> Coordinator<B> {
     }
 
     pub(crate) async fn leave(&self, id: Uuid) -> bool {
-        let (baseline, cancel_rx, expected_gen) = {
-            let mut inner = self.inner.lock().await;
-            if inner.leases.remove(&id).is_none() {
-                return false;
-            }
-            if !inner.leases.is_empty() {
-                return false;
-            }
-            let Some(release) = inner.release() else {
-                return false;
-            };
-            release
-        };
-
-        self.finish_when_ready(baseline, cancel_rx, expected_gen)
+        self.release_where(|leases| leases.remove(&id).is_some())
             .await
     }
 
     pub(crate) async fn clear_window(&self, window: &str) {
+        let _ = self
+            .release_where(|leases| {
+                let before = leases.len();
+                leases.retain(|_, owner| owner != window);
+                leases.len() != before
+            })
+            .await;
+    }
+
+    async fn release_where(&self, remove: impl FnOnce(&mut HashMap<Uuid, String>) -> bool) -> bool {
         let (baseline, cancel_rx, expected_gen) = {
             let mut inner = self.inner.lock().await;
-            let before = inner.leases.len();
-            inner.leases.retain(|_, owner| owner != window);
-            if inner.leases.len() == before || !inner.leases.is_empty() {
-                return;
+            if !remove(&mut inner.leases) || !inner.leases.is_empty() {
+                return false;
             }
             let Some(release) = inner.release() else {
-                return;
+                return false;
             };
             release
         };
-
-        let _ = self
-            .finish_when_ready(baseline, cancel_rx, expected_gen)
-            .await;
+        self.finish_when_ready(baseline, cancel_rx, expected_gen)
+            .await
     }
 
     async fn finish_when_ready(
@@ -433,54 +420,19 @@ fn unknown_output_state() -> OutputState {
 }
 
 fn log_mic_lease(window: &str, input: Option<&InputState>, output: &OutputState) {
-    let Some(inp) = input else {
-        log::info!(
-            "dictation mic lease window={window} output={:?} output_kind={:?} output_rate={}Hz output_channels={}",
-            output.device_id,
-            output.kind,
-            output.sample_rate,
-            output.channels,
-        );
-        return;
-    };
-
-    if inp.default_uid.is_empty() {
-        log::warn!(
-            "dictation mic lease window={window}: no default audio input device (inputs={:?}, output={:?} {:?})",
-            inp.devices,
-            output.device_id,
-            output.kind,
-        );
-        return;
-    }
-
     log::info!(
-        "dictation mic lease window={window} default_input={:?} uid={:?} built_in={} rate={}Hz channels={} volume_pct={:?} muted={:?} clamshell_closed={:?} inputs={:?} output={:?} output_kind={:?}",
-        inp.default_name,
-        inp.default_uid,
-        inp.built_in,
-        inp.sample_rate,
-        inp.channels,
-        inp.volume_percent,
-        inp.muted,
-        inp.clamshell_closed,
-        inp.devices,
+        "dictation mic lease window={window} input={:?} output={:?} ({:?})",
+        input.map(|i| (
+            &i.default_name,
+            &i.default_uid,
+            i.built_in,
+            i.clamshell_closed
+        )),
         output.device_id,
         output.kind,
     );
-
-    if built_in_mic_closed_lid(inp) {
-        log::warn!(
-            "dictation default input {:?} is the built-in microphone while the laptop lid is closed; macOS hardware-disconnects it until an external microphone is selected (available inputs: {:?})",
-            inp.default_name,
-            inp.devices,
-        );
-    }
 }
 
-/// Parses `pactl get-default-sink`, `pactl list sinks short`, and
-/// `pactl list source-outputs short` into a normalized `OutputState` and the
-/// list of present sink names.
 #[cfg(any(
     test,
     target_os = "linux",
@@ -506,11 +458,10 @@ pub(crate) fn parse_pactl_state(
             continue;
         }
         let _driver = cols.next();
-        let spec = cols.next().unwrap_or("");
-        let (mut rate, mut channels) = parse_sample_spec(spec);
+        let (mut rate, mut channels) = parse_sample_spec(cols.next().unwrap_or(""));
         if is_bluetooth_call_sink_name(name) {
             rate = if rate == 0 { 16_000 } else { rate.min(32_000) };
-            channels = if channels == 0 { 1 } else { channels.min(1) };
+            channels = 1;
         }
         sinks.push(name.to_owned());
         if name == target || (target.is_empty() && matched.is_none()) {
@@ -519,18 +470,13 @@ pub(crate) fn parse_pactl_state(
     }
 
     let (device_id, sample_rate, channels) = matched?;
-    let kind = classify_sink_name(&device_id);
-    let mic_input_active = source_outputs_short
-        .lines()
-        .any(|line| !line.trim().is_empty());
-
     Some((
         OutputState {
+            kind: classify_sink_name(&device_id),
             device_id,
-            kind,
             sample_rate,
             channels,
-            mic_input_active,
+            mic_input_active: source_outputs_short.lines().any(|l| !l.trim().is_empty()),
         },
         sinks,
     ))
@@ -545,20 +491,10 @@ pub(crate) fn parse_pactl_state(
     target_os = "openbsd"
 ))]
 pub(crate) fn pactl_device_present(baseline_id: &str, sinks: &[String]) -> bool {
-    if baseline_id.is_empty() {
-        return false;
-    }
-    if sinks.iter().any(|sink| sink == baseline_id) {
-        return true;
-    }
-    // PipeWire/PulseAudio renames the suffix of a `bluez_output.<addr>.*` sink
-    // when switching a connected headset between A2DP and HFP profiles.
-    if let Some(prefix) = bluetooth_card_prefix(baseline_id) {
-        return sinks
-            .iter()
-            .any(|sink| bluetooth_card_prefix(sink) == Some(prefix));
-    }
-    false
+    !baseline_id.is_empty()
+        && (sinks.iter().any(|s| s == baseline_id)
+            || bluetooth_card_prefix(baseline_id)
+                .is_some_and(|p| sinks.iter().any(|s| bluetooth_card_prefix(s) == Some(p))))
 }
 
 #[cfg(any(
@@ -570,8 +506,7 @@ pub(crate) fn pactl_device_present(baseline_id: &str, sinks: &[String]) -> bool 
     target_os = "openbsd"
 ))]
 fn bluetooth_card_prefix(sink_name: &str) -> Option<&str> {
-    let rest = sink_name.strip_prefix("bluez_output.")?;
-    let end = rest.find('.')?;
+    let end = sink_name.strip_prefix("bluez_output.")?.find('.')?;
     Some(&sink_name[..("bluez_output.".len() + end)])
 }
 
@@ -584,17 +519,12 @@ fn bluetooth_card_prefix(sink_name: &str) -> Option<&str> {
     target_os = "openbsd"
 ))]
 fn parse_sample_spec(spec: &str) -> (u32, u16) {
-    let mut rate = 0u32;
-    let mut channels = 0u16;
+    let (mut rate, mut channels) = (0u32, 0u16);
     for part in spec.split_whitespace() {
-        if let Some(ch) = part.strip_suffix("ch")
-            && let Ok(parsed) = ch.parse::<u16>()
-        {
-            channels = parsed;
-        } else if let Some(hz) = part.strip_suffix("Hz")
-            && let Ok(parsed) = hz.parse::<u32>()
-        {
-            rate = parsed;
+        if let Some(Ok(ch)) = part.strip_suffix("ch").map(str::parse) {
+            channels = ch;
+        } else if let Some(Ok(hz)) = part.strip_suffix("Hz").map(str::parse) {
+            rate = hz;
         }
     }
     (rate, channels)
@@ -610,10 +540,14 @@ fn parse_sample_spec(spec: &str) -> (u32, u16) {
 ))]
 fn is_bluetooth_call_sink_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.contains("headset-head-unit")
-        || lower.contains("handsfree_head_unit")
-        || lower.contains("hfp_hf")
-        || lower.contains("hsp_hs")
+    [
+        "headset-head-unit",
+        "handsfree_head_unit",
+        "hfp_hf",
+        "hsp_hs",
+    ]
+    .iter()
+    .any(|pat| lower.contains(pat))
 }
 
 #[cfg(any(
@@ -647,25 +581,19 @@ fn classify_sink_name(name: &str) -> OutputKind {
 ))]
 pub(crate) fn parse_pactl_input_state(default_source: &str, sources_short: &str) -> InputState {
     let target = default_source.trim();
-    let mut devices = Vec::new();
-    let mut matched: Option<(String, u32, u16)> = None;
-    let mut fallback: Option<(String, u32, u16)> = None;
+    let (mut devices, mut matched, mut fallback) = (Vec::new(), None, None);
 
     for line in sources_short.lines() {
         let mut cols = line.split('\t');
-        let Some(_id) = cols.next() else {
-            continue;
-        };
-        let Some(raw_name) = cols.next() else {
+        let (Some(_), Some(raw_name)) = (cols.next(), cols.next()) else {
             continue;
         };
         let name = raw_name.trim();
         if name.is_empty() || name.ends_with(".monitor") {
             continue;
         }
-        let _driver = cols.next();
-        let spec = cols.next().unwrap_or("");
-        let (rate, channels) = parse_sample_spec(spec);
+        let _ = cols.next();
+        let (rate, channels) = parse_sample_spec(cols.next().unwrap_or(""));
         devices.push(name.to_owned());
         if fallback.is_none() {
             fallback = Some((name.to_owned(), rate, channels));
@@ -676,11 +604,10 @@ pub(crate) fn parse_pactl_input_state(default_source: &str, sources_short: &str)
     }
 
     let (default_uid, sample_rate, channels) = matched.or(fallback).unwrap_or_default();
-    let built_in = default_uid.starts_with("alsa_input.");
     InputState {
+        built_in: default_uid.starts_with("alsa_input."),
         default_name: default_uid.clone(),
         default_uid,
-        built_in,
         sample_rate,
         channels,
         volume_percent: None,
@@ -719,10 +646,6 @@ mod platform {
         uid: [c_char; 256],
         name: [c_char; 256],
         devices: [c_char; 1024],
-        sample_rate: u32,
-        channels: u16,
-        volume_percent: i16,
-        muted: i8,
         clamshell_closed: i8,
         built_in: bool,
     }
@@ -830,10 +753,6 @@ mod platform {
                     uid: [0; 256],
                     name: [0; 256],
                     devices: [0; 1024],
-                    sample_rate: 0,
-                    channels: 0,
-                    volume_percent: -1,
-                    muted: -1,
                     clamshell_closed: -1,
                     built_in: false,
                 };
@@ -848,20 +767,12 @@ mod platform {
                 let default_name = unsafe { CStr::from_ptr(raw.name.as_ptr()) }
                     .to_string_lossy()
                     .into_owned();
-                let devices_raw = unsafe { CStr::from_ptr(raw.devices.as_ptr()) }
+                let devices = unsafe { CStr::from_ptr(raw.devices.as_ptr()) }
                     .to_string_lossy()
-                    .into_owned();
-                let devices = devices_raw
                     .lines()
                     .filter(|line| !line.is_empty())
                     .map(str::to_owned)
                     .collect();
-                let volume_percent = u8::try_from(raw.volume_percent).ok();
-                let muted = match raw.muted {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                };
                 let clamshell_closed = match raw.clamshell_closed {
                     0 => Some(false),
                     1 => Some(true),
@@ -871,10 +782,10 @@ mod platform {
                     default_uid,
                     default_name,
                     built_in: raw.built_in,
-                    sample_rate: raw.sample_rate,
-                    channels: raw.channels,
-                    volume_percent,
-                    muted,
+                    sample_rate: 0,
+                    channels: 0,
+                    volume_percent: None,
+                    muted: None,
                     clamshell_closed,
                     devices,
                 })
@@ -1393,37 +1304,17 @@ mod platform {
                 unsafe {
                     let enumerator: IMMDeviceEnumerator =
                         CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-                    let Ok(capture) = enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia)
-                    else {
-                        return Some(InputState {
-                            default_uid: String::new(),
-                            default_name: String::new(),
-                            built_in: false,
-                            sample_rate: 0,
-                            channels: 0,
-                            volume_percent: None,
-                            muted: None,
-                            clamshell_closed: None,
-                            devices: Vec::new(),
-                        });
-                    };
-                    let default_uid = device_id_string(&capture)?;
-                    let mut sample_rate = 0u32;
-                    let mut channels = 0u16;
-                    if let Ok(client) = capture.Activate::<IAudioClient>(CLSCTX_ALL, None)
-                        && let Ok(fmt) = client.GetMixFormat()
-                        && !fmt.is_null()
-                    {
-                        sample_rate = (*fmt).nSamplesPerSec;
-                        channels = (*fmt).nChannels;
-                        CoTaskMemFree(Some(fmt as *const _));
-                    }
+                    let default_uid = enumerator
+                        .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+                        .ok()
+                        .and_then(|capture| device_id_string(&capture))
+                        .unwrap_or_default();
                     Some(InputState {
                         default_name: default_uid.clone(),
                         default_uid,
                         built_in: false,
-                        sample_rate,
-                        channels,
+                        sample_rate: 0,
+                        channels: 0,
                         volume_percent: None,
                         muted: None,
                         clamshell_closed: None,

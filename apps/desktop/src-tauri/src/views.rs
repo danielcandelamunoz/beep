@@ -179,14 +179,6 @@ pub(crate) async fn follow_rows(app: AppHandle, mut rows: watch::Receiver<Arc<Ro
     }
 }
 
-/// Draws Home again at each poke of the signal others send for what Home shows besides the
-/// mirror's rows.
-pub(crate) async fn follow_signal(app: AppHandle, mut pokes: watch::Receiver<u64>) {
-    while pokes.changed().await.is_ok() {
-        changed(app.clone(), Topic::new("home"));
-    }
-}
-
 /// Applies each change the features ring, in the order rung.
 pub(crate) async fn follow_changes(app: AppHandle, mut changes: mpsc::UnboundedReceiver<Change>) {
     while let Some(change) = changes.recv().await {
@@ -262,11 +254,6 @@ fn changed(app: AppHandle, topic: Topic) {
     let views = app.state::<Views>();
     let wants = views.wants();
     let affected = affected(topic.name());
-
-    if affected.contains(&"home") {
-        app.state::<crate::home::HomeReads>().forget();
-    }
-
     let mut pending = lock(&views.pending);
 
     for &name in affected {
@@ -574,9 +561,11 @@ async fn snapshot(app: &AppHandle, name: &'static str) -> Vec<View> {
 
     match name {
         "home" => {
-            let reads = app.state::<crate::home::HomeReads>();
-            let (home, sessions, moves) =
-                tokio::join!(reads.read(app), reads.sessions(app), reads.moves(app));
+            let (home, sessions, moves) = tokio::join!(
+                crate::home::center_home(app.clone()),
+                crate::home::sessions(app),
+                crate::home::moves(app)
+            );
             append(&mut views, "center_home", home);
             append(&mut views, "agent_sessions", sessions);
             append(&mut views, "session_moves", moves);

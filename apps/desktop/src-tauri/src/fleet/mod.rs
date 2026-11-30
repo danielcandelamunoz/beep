@@ -12,7 +12,6 @@ mod carry;
 mod copies;
 pub(crate) mod events;
 pub(crate) mod files;
-pub(crate) mod home_signal;
 pub(crate) mod jobs;
 #[cfg(desktop)]
 mod mesh;
@@ -25,7 +24,8 @@ pub(crate) mod session_lists;
 pub(crate) mod session_mirror;
 mod status;
 pub(crate) mod terminal_rows;
-pub(crate) mod terminals;
+#[cfg(test)]
+use crate::machines::terminals;
 pub(crate) mod tool_updates;
 pub(crate) mod view_signal;
 pub(crate) mod work_copy;

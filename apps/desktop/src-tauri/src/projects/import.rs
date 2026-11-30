@@ -4,13 +4,14 @@
 use crate::{
     error::{DesktopError, Result},
     fleet::{
-        Machines, files as direct,
+        Fleet, Machines, files as direct,
         projects::{FleetState, desk},
     },
     machines::list::MachineLists,
 };
 use beep_fleet::ImportJob;
 use beep_proto::{BranchPlace, FoundProject, HostRepos, ImportedProject, MachineFolder};
+use iroh::EndpointId;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::State;
@@ -53,6 +54,20 @@ pub struct FoundAfter {
     problem: Option<String>,
 }
 
+pub(super) async fn rescan_machine(
+    fleet: &Fleet,
+    held: &MachineLists,
+    machine: EndpointId,
+) -> Option<String> {
+    match direct::found_on(fleet, machine).await {
+        Ok(found) => {
+            held.keep_found(found);
+            None
+        }
+        Err(why) => Some(why),
+    }
+}
+
 /// Has `machine_id` walk its search folder again, quickly, and name its
 /// checkouts; gives the found list with what it named.
 #[tauri::command]
@@ -63,13 +78,7 @@ pub async fn rescan_found(
     machine_id: String,
 ) -> Result<FoundAfter> {
     let machine = fleet.machine(&machine_id)?;
-    let problem = match direct::found_on(&fleet, machine).await {
-        Ok(found) => {
-            held.keep_found(found);
-            None
-        }
-        Err(why) => Some(why),
-    };
+    let problem = rescan_machine(&fleet, &held, machine).await;
     Ok(FoundAfter {
         rows: grouped(&session, &held).await,
         problem,

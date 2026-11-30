@@ -35,7 +35,7 @@ use metrics_exporter_prometheus::PrometheusHandle;
 use std::{sync::Arc, time::Duration};
 #[cfg(target_os = "macos")]
 use tauri::ActivationPolicy;
-use tauri::{App, AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{App, Manager, RunEvent, WindowEvent};
 #[cfg(desktop)]
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 #[cfg(desktop)]
@@ -46,10 +46,6 @@ const WINDOW_GEOMETRY: StateFlags = StateFlags::POSITION
     .union(StateFlags::SIZE)
     .union(StateFlags::MAXIMIZED);
 
-/// How long quitting waits for what saves state: the node's sync and
-/// transfer services, and gh being killed. The mesh writes each change to
-/// disk as it happens; goodbyes to peers still going at this point are cut.
-const QUIT_LIMIT: Duration = Duration::from_millis(300);
 /// Passed to Beep when it starts as a login item, so it stays in the tray.
 #[cfg(desktop)]
 const LOGIN_ARG: &str = "--login";
@@ -134,29 +130,7 @@ pub fn run() {
         .manage(machines::forwards::Forwards::default())
         .manage(Arc::new(chat::clipboard::ImageClipboard::default()))
         .register_asynchronous_uri_scheme_protocol(navigation::SCHEME, |ctx, request, responder| {
-            let app = ctx.app_handle();
-
-            match artifacts::route(&app.state::<artifacts::Pages>(), &request) {
-                artifacts::Route::Done(response) => responder.respond(response),
-                // A file beside a page is read from its machine first.
-                artifacts::Route::Read(file) => {
-                    let fleet = app
-                        .try_state::<Arc<Fleet>>()
-                        .map(|fleet| fleet.inner().clone());
-                    tauri::async_runtime::spawn(async move {
-                        let response = match fleet {
-                            Some(fleet) => {
-                                file.serve(
-                                    |at| async move { artifacts::read_sibling(&fleet, at).await },
-                                )
-                                .await
-                            }
-                            None => artifacts::unavailable(),
-                        };
-                        responder.respond(response);
-                    });
-                }
-            }
+            artifacts::serve_uri(ctx.app_handle(), request, responder);
         })
         .setup(move |app| {
             #[cfg(desktop)]
@@ -189,7 +163,8 @@ pub fn run() {
             WindowEvent::Destroyed => {
                 let app = window.app_handle();
                 let label = window.label();
-                app.state::<agents::shown::AgentsShown>().clear(label);
+                app.state::<agents::kept_transcripts::AgentsShown>()
+                    .clear(label);
                 app.state::<agents::follow::Follows>().clear(label);
                 app.state::<fleet::outbox::WindowOutbox>().clear(label);
                 app.state::<projects::live::Followed>().clear(label);
@@ -538,10 +513,10 @@ pub fn run() {
             projects::threads::center_pull_request_head,
             projects::threads::center_thread_detail,
             projects::threads::center_comment_thread,
-            report::commands::report_collect,
-            report::commands::report_issue,
-            report::commands::report_issue_text,
-            report::commands::report_send,
+            report::report_collect,
+            report::report_issue,
+            report::report_issue_text,
+            report::report_send,
             settings::cli_login::cli_logins,
             settings::cli_login::use_cli_login,
             settings::cli_login::use_gh_account,
@@ -592,7 +567,7 @@ pub fn run() {
                         api.prevent_exit();
                     } else {
                         #[cfg(desktop)]
-                        if begin_exit(app, None) {
+                        if quit::begin_exit(app, None) {
                             api.prevent_exit();
                         }
                     }
@@ -604,16 +579,16 @@ pub fn run() {
                     ..
                 } => {
                     #[cfg(desktop)]
-                    if begin_exit(app, Some(code)) {
+                    if quit::begin_exit(app, Some(code)) {
                         api.prevent_exit();
                     }
                     #[cfg(mobile)]
                     {
                         let _ = (code, api);
-                        hide_windows(app);
+                        quit::hide_windows(app);
                     }
                 }
-                RunEvent::Exit => quit(app),
+                RunEvent::Exit => quit::quit(app),
                 // Opening Beep again while it runs shows the window.
                 #[cfg(target_os = "macos")]
                 RunEvent::Reopen { .. } => {
@@ -640,88 +615,6 @@ fn counted(
 
         handled
     }
-}
-
-fn hide_windows(app: &AppHandle) {
-    for (label, window) in app.webview_windows() {
-        if let Err(e) = window.hide() {
-            log::debug!("hiding {label} to quit: {e}");
-        }
-    }
-}
-
-#[cfg(desktop)]
-fn begin_exit(app: &AppHandle, code: Option<i32>) -> bool {
-    let handle = app.clone();
-    app.state::<Arc<quit::Quitting>>().defer_or_exit_now(
-        QUIT_LIMIT,
-        |stopped| prepare_and_spawn_stop(app, stopped),
-        move || match code {
-            Some(tauri::RESTART_EXIT_CODE) => handle.request_restart(),
-            Some(code) => handle.exit(code),
-            None => handle.exit(0),
-        },
-    )
-}
-
-#[cfg(target_os = "macos")]
-fn should_terminate_now(app: &AppHandle) -> bool {
-    !app.state::<Arc<quit::Quitting>>().defer_or_exit_now(
-        QUIT_LIMIT,
-        |stopped| prepare_and_spawn_stop(app, stopped),
-        quit::finish_macos_terminate,
-    )
-}
-
-fn prepare_and_spawn_stop(app: &AppHandle, stopped: Arc<quit::Stopped>) {
-    #[cfg(desktop)]
-    store::window_session::checkpoint(app);
-
-    hide_windows(app);
-    // The size of a project window still open.
-    app.state::<Prefs>().save();
-    // The sessions as they stand now, for the next start.
-    fleet::session_mirror::save(
-        app.state::<Arc<store::view_cache::ViewCache>>().inner(),
-        &app.state::<Arc<fleet::session_mirror::SessionMirror>>()
-            .current()
-            .sessions(),
-    );
-    let claude = app
-        .state::<agents::accounts::ClaudeSignIn>()
-        .stop_and_wait();
-    let gh = app.state::<settings::gh_sign_in::GhSignIn>().stop_on_quit();
-    // The router stops, and the sync and transfer services save their state,
-    // while an update installs.
-    let fleet = app.state::<Arc<Fleet>>().inner().clone();
-    // What this Mac has open is noted for the next start.
-    let noting = app.state::<machines::this_mac::Machine>().quit();
-    tauri::async_runtime::spawn(async move {
-        let mut guard = quit::StopGuard::new(stopped);
-        tokio::join!(noting, fleet.stop(), claude, gh);
-        guard.succeed();
-    });
-    // However Beep quits, a downloaded update is installed for next time.
-    // With none this returns at once.
-    platform::update::install(app);
-}
-
-/// Everything quitting does, within `QUIT_LIMIT` unless an update installs.
-fn quit(app: &AppHandle) {
-    if !app
-        .state::<Arc<quit::Quitting>>()
-        .finish(QUIT_LIMIT, |stopped| prepare_and_spawn_stop(app, stopped))
-    {
-        return;
-    }
-
-    // The views a window drew last are kept for the next start.
-    app.state::<Arc<store::view_cache::ViewCache>>().flush();
-    app.state::<Arc<agents::outbox::Outbox>>().sync();
-    app.state::<Arc<agents::starts::Starts>>().sync();
-    // Background tasks the agent started here end with the app.
-    #[cfg(desktop)]
-    beep_node::kill_tasks();
 }
 
 fn setup(
@@ -943,9 +836,6 @@ fn setup(
     tauri::async_runtime::spawn(fleet::session_mirror::keep(mirror.watch(), move |rows| {
         fleet::session_mirror::save(&kept, rows)
     }));
-    let home_signal = Arc::new(fleet::home_signal::HomeSignal::new());
-    tauri::async_runtime::spawn(views::follow_signal(handle.clone(), home_signal.follow()));
-    app.manage(home_signal);
     let (views_signal, changes) = fleet::view_signal::ViewSignal::new();
     app.manage(views_signal);
     tauri::async_runtime::spawn(views::follow_rows(handle.clone(), mirror.watch()));
@@ -959,17 +849,13 @@ fn setup(
     app.manage(agents::accounts::ClaudeSignIn::default());
     #[cfg(not(mobile))]
     app.manage(platform::update::Updates::default());
-    app.manage(agents::shown::AgentsShown::default());
+    app.manage(agents::kept_transcripts::AgentsShown::default());
     app.manage(center::window::OnScreen::default());
     app.manage(agents::follow::Follows::default());
     app.manage(fleet::events::Events::default());
     app.manage(fleet::outbox::WindowOutbox::new(fleet.me));
     app.manage(views::Views::new(
         app.state::<fleet::outbox::WindowOutbox>().wants(),
-    ));
-    app.manage(home::HomeReads::new(
-        app.state::<Arc<fleet::session_mirror::SessionMirror>>()
-            .watch(),
     ));
     // What it applies is managed above: a change handled before that would panic it.
     tauri::async_runtime::spawn(views::follow_changes(handle.clone(), changes));
@@ -1042,7 +928,7 @@ fn setup(
         tokio::time::sleep(BAR_AFTER).await;
 
         // Off the main thread, as Windows needs of a window made while the app runs.
-        match tauri::async_runtime::spawn_blocking(move || build_bar(&handle)).await {
+        match tauri::async_runtime::spawn_blocking(move || bar::window::build(&handle)).await {
             Ok(Ok(())) => platform::startup::stage("bar built"),
             Ok(Err(e)) => log::warn!("making the bar: {e:#}"),
             Err(e) => log::warn!("making the bar stopped: {e}"),
@@ -1052,42 +938,16 @@ fn setup(
     #[cfg(desktop)]
     center::window::restore_detached(app.handle());
     #[cfg(desktop)]
-    refresh_login_item(app.handle());
+    if let Ok(true) = app.handle().autolaunch().is_enabled()
+        && let Err(e) = app.handle().autolaunch().enable()
+    {
+        log::warn!("refreshing the login item: {e}");
+    }
     #[cfg(target_os = "macos")]
     {
         let handle = app.handle().clone();
-        quit::install_macos_hook(move || should_terminate_now(&handle));
+        quit::install_macos_hook(move || quit::should_terminate_now(&handle));
     }
     platform::startup::stage("setup done");
     Ok(())
-}
-
-#[cfg(desktop)]
-fn build_bar(app: &AppHandle) -> anyhow::Result<()> {
-    let bar = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == bar::LABEL)
-        .ok_or_else(|| anyhow::anyhow!("bar window config missing"))?;
-    navigation::guard(tauri::WebviewWindowBuilder::from_config(app, bar)?).build()?;
-    Ok(())
-}
-
-/// Login items made before they carried `LOGIN_ARG` open the window at
-/// login; enabling again rewrites them with it.
-#[cfg(desktop)]
-fn refresh_login_item(app: &AppHandle) {
-    let manager = app.autolaunch();
-
-    match manager.is_enabled() {
-        Ok(true) => {
-            if let Err(e) = manager.enable() {
-                log::warn!("refreshing the login item: {e}");
-            }
-        }
-        Ok(false) => {}
-        Err(e) => log::warn!("reading the login item: {e}"),
-    }
 }

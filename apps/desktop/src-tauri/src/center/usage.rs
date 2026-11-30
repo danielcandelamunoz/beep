@@ -4,8 +4,8 @@
 
 use crate::{beep::epoch_ms, error::Result, fleet::projects::FleetState};
 use beep_proto::{
-    AccountName, AgentSlug, CreditUnit, HarnessBill, ModelSpend, PlanLimits, PlanWindow,
-    ProjectBill, ProviderCredits, SpendCell, SpendPeriod, SpendReport, UsageTableRow,
+    AccountName, AgentSlug, CreditUnit, HarnessBill, PlanLimits, PlanWindow, ProviderCredits,
+    SpendCell, SpendPeriod, SpendReport, UsageTableRow,
 };
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Serialize;
@@ -171,24 +171,6 @@ impl Amount {
     }
 }
 
-impl From<ProjectBill> for SpendRow {
-    fn from(b: ProjectBill) -> Self {
-        Self {
-            cost_usd: b.cost_usd,
-        }
-    }
-}
-
-fn model_rows(models: Vec<ModelSpend>) -> Vec<TokensRow> {
-    models
-        .into_iter()
-        .map(|m| TokensRow {
-            name: m.model.to_string(),
-            tokens: m.tokens,
-        })
-        .collect()
-}
-
 impl From<HarnessBill> for HarnessRow {
     fn from(h: HarnessBill) -> Self {
         Self {
@@ -196,7 +178,14 @@ impl From<HarnessBill> for HarnessRow {
             subscription: h.subscription,
             cost_usd: h.cost_usd,
             tokens: h.tokens,
-            models: model_rows(h.models),
+            models: h
+                .models
+                .into_iter()
+                .map(|m| TokensRow {
+                    name: m.model.to_string(),
+                    tokens: m.tokens,
+                })
+                .collect(),
         }
     }
 }
@@ -210,20 +199,14 @@ impl From<SpendPeriod> for PeriodRow {
             daily: p.daily,
             cells: p.cells,
             tokens: p.metered_tokens.saturating_add(p.subscription_tokens),
-            projects: p.projects.into_iter().map(Into::into).collect(),
+            projects: p
+                .projects
+                .into_iter()
+                .map(|b| SpendRow {
+                    cost_usd: b.cost_usd,
+                })
+                .collect(),
             harnesses: p.harnesses.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-impl From<SpendReport> for UsageRow {
-    fn from(r: SpendReport) -> Self {
-        Self {
-            limits: r.limits.into_iter().map(Into::into).collect(),
-            today: r.today.into(),
-            week: r.week.into(),
-            month: r.month.into(),
-            historical: r.historical,
         }
     }
 }
@@ -233,7 +216,14 @@ impl From<SpendReport> for UsageRow {
 /// once, with a new one collected behind it; `refresh` waits for a new one.
 #[tauri::command]
 pub async fn usage_get(fleet: FleetState<'_>, refresh: bool) -> Result<Option<UsageRow>> {
-    Ok(Some(fleet.spend(refresh).await?.into()))
+    let r: SpendReport = fleet.spend(refresh).await?;
+    Ok(Some(UsageRow {
+        limits: r.limits.into_iter().map(Into::into).collect(),
+        today: r.today.into(),
+        week: r.week.into(),
+        month: r.month.into(),
+        historical: r.historical,
+    }))
 }
 
 #[cfg(test)]

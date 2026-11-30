@@ -5,12 +5,12 @@
 //! Codex signs in on each machine with its device sign-in, which the
 //! machine runs, or uses an API key the mesh hands out.
 
-use crate::store::lock;
+pub use crate::settings::cli_login::CliSignIn as ClaudeSignIn;
 use crate::{
     beep::epoch_ms,
-    error::Result,
+    error::{DesktopError, Result},
     fleet::{
-        Fleet, Machines, agents as direct,
+        Fleet, Machines,
         projects::{FleetState, desk},
         view_signal::{Change, ring},
     },
@@ -18,19 +18,14 @@ use crate::{
 };
 use anyhow::Context;
 use beep_fleet::Session;
+use beep_mesh::machine::codex_login;
 use beep_proto::node::events::Topic;
 use beep_proto::{
     AccountName, AgentAccount, AgentAccounts, AgentMachine, AgentToken, CodexLogin,
     CodexLoginState, NamedAgentToken, SecretText, watched,
 };
 use serde::Serialize;
-use std::{
-    path::Path,
-    process::Stdio,
-    str::FromStr,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{path::Path, process::Stdio, str::FromStr, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager, State};
 use tokio::{
     io::AsyncReadExt,
@@ -241,12 +236,16 @@ pub async fn revoke_agent_token(
 
 #[tauri::command]
 pub async fn codex_login_start(fleet: Machines<'_>, machine_id: String) -> Result<CodexLoginView> {
+    let machine = fleet.machine(&machine_id)?;
+    let client = fleet.client(machine).await?;
     let CodexLogin {
         task,
         url,
         code,
         expires_at,
-    } = direct::codex_login_start(&fleet, fleet.machine(&machine_id)?).await?;
+    } = codex_login::start(&client)
+        .await
+        .map_err(|e| DesktopError::BadRequest(format!("{}: {e}", fleet.name_of(machine))))?;
     Ok(CodexLoginView {
         task,
         url,
@@ -261,55 +260,14 @@ pub async fn codex_login_state(
     machine_id: String,
     task: u32,
 ) -> Result<CodexStateView> {
-    let state = direct::codex_login_state(&fleet, fleet.machine(&machine_id)?, task).await?;
-    Ok(state.into())
+    let client = fleet.client(fleet.machine(&machine_id)?).await?;
+    Ok(codex_login::state(&client, task).await?.into())
 }
 
 #[tauri::command]
 pub async fn codex_login_cancel(fleet: Machines<'_>, machine_id: String, task: u32) -> Result<()> {
-    direct::codex_login_cancel(&fleet, fleet.machine(&machine_id)?, task).await
-}
-
-/// The Claude Code sign-in under way, if any: one at a time. The sender stays
-/// until the next sign-in; the sign-in is under way while its task holds the
-/// receiver.
-#[derive(Default)]
-pub struct ClaudeSignIn(Mutex<Option<watch::Sender<bool>>>);
-
-impl ClaudeSignIn {
-    /// Takes the slot; the receiver goes to the process task, which frees the
-    /// slot by dropping it.
-    fn start(&self) -> Result<watch::Receiver<bool>> {
-        let mut slot = lock(&self.0);
-
-        if slot
-            .as_ref()
-            .is_some_and(|cancel| cancel.receiver_count() > 0)
-        {
-            return Err(refused("A Claude Code sign-in is already under way"));
-        }
-
-        let (cancel, cancelled) = watch::channel(false);
-        *slot = Some(cancel);
-        Ok(cancelled)
-    }
-
-    /// Asks the sign-in to stop and gives callers a way to await teardown.
-    fn stop(&self) -> Option<watch::Sender<bool>> {
-        let cancel = lock(&self.0).as_ref()?.clone();
-        let _ = cancel.send(true);
-        Some(cancel)
-    }
-
-    pub(crate) fn stop_and_wait(&self) -> impl Future<Output = ()> + Send + 'static {
-        let stopping = self.stop();
-        async move {
-            if let Some(stopping) = stopping {
-                // The process task owns the only receiver until the child is gone.
-                stopping.closed().await;
-            }
-        }
-    }
+    let client = fleet.client(fleet.machine(&machine_id)?).await?;
+    Ok(codex_login::cancel(&client, task).await?)
 }
 
 /// Runs `claude setup-token` on this Mac, which opens the browser, and

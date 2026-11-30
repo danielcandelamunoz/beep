@@ -15,7 +15,7 @@ use crate::{
         kept_folder::{KeptFolder, KeptImage, PastedImage, Write, forget_images, image_writes},
         kept_transcripts::SessionKey,
         sessions::resume_session,
-        steering::{Steer, SteerError, sent},
+        steering::{Steer, SteerError, dispatch, sent},
         uploads::{MAX_FILE_BYTES, Target, Uploads},
     },
     error::{DesktopError, Result},
@@ -32,7 +32,7 @@ use beep_mesh::RETRY;
 use beep_proto::SessionId;
 use beep_proto::{
     AgentEntry, AgentEntryKind, AgentNoticeKey, AgentSteer, ApiError, GetAgentSession, ModelId,
-    ResumeAgentSession, SteerAgentSession,
+    ResumeAgentSession,
     node::agent::{Effort, Request as AgentRequest, SessionDevice},
     node::events::{CallReply, Operation},
 };
@@ -450,23 +450,13 @@ pub(crate) struct Held {
 
 impl Held {
     fn from_messages(mut messages: Vec<Message>) -> Self {
-        // The file is written after each change, so a send cut short by
-        // quitting or a crash may have gone even if it still reads as waiting.
-        // A resume cut short by quitting or a crash may have reached the machine, and
-        // sending it again would branch a second session: the message and those
-        // waiting behind it for that session fail, for the user to look.
         let mut doubtful: Vec<SessionKey> = Vec::new();
-
         for message in &mut messages {
             if message.state == Stage::Reading {
                 message.state = Stage::Failed {
                     reason: READING_LOST.into(),
                 };
-            }
-        }
-
-        for message in &mut messages {
-            if message.state == Stage::Sending
+            } else if message.state == Stage::Sending
                 && message.resume.as_ref().is_some_and(|r| !r.resumed)
             {
                 message.state = Stage::Failed {
@@ -475,19 +465,13 @@ impl Held {
                 doubtful.push(message.key());
             }
         }
-
         for message in &mut messages {
             if message.state == Stage::Waiting && doubtful.contains(&message.key()) {
                 message.state = Stage::Failed {
                     reason: RESUME_DOUBT.into(),
                 };
-            }
-        }
-
-        for message in &mut messages {
-            if matches!(message.state, Stage::Waiting | Stage::Sending) {
+            } else if matches!(message.state, Stage::Waiting | Stage::Sending) {
                 message.state = Stage::Waiting;
-                // Nothing of it went while its session or files were still to do.
                 message.unsure = message.untouched();
             }
         }
@@ -678,18 +662,21 @@ impl Held {
             .map(|m| m.id)
             .max();
 
-        match &kind {
+        let coalesced = match &kind {
             OrderKind::Configure {
                 model,
                 effort,
                 fast,
-            } => {
-                if let Some(existing) = self.orders.iter_mut().find(|o| {
+            } => self
+                .orders
+                .iter_mut()
+                .find(|o| {
                     o.key == *key
                         && !o.sending
                         && after_message.is_none_or(|mid| o.id > mid)
                         && matches!(o.kind, OrderKind::Configure { .. })
-                }) {
+                })
+                .map(|existing| {
                     if let OrderKind::Configure {
                         model: prev_model,
                         effort: prev_effort,
@@ -706,86 +693,55 @@ impl Held {
                             *prev_fast = *fast;
                         }
                     }
-                    let id = existing.id;
-                    self.replace_order_reply(id, reply, false);
-                    return (id, None, self.flushing.insert(key.clone()));
-                }
-            }
-            OrderKind::Mode { mode } => {
-                if let Some(existing) = self.orders.iter_mut().find(|o| {
+                    existing.id
+                }),
+            OrderKind::Mode { .. } | OrderKind::Device { .. } => self
+                .orders
+                .iter_mut()
+                .find(|o| {
                     o.key == *key
                         && !o.sending
                         && after_message.is_none_or(|mid| o.id > mid)
-                        && matches!(o.kind, OrderKind::Mode { .. })
-                }) {
-                    existing.kind = OrderKind::Mode { mode: mode.clone() };
-                    let id = existing.id;
-                    self.replace_order_reply(id, reply, false);
-                    return (id, None, self.flushing.insert(key.clone()));
-                }
-            }
-            OrderKind::Device { device } => {
-                if let Some(existing) = self.orders.iter_mut().find(|o| {
-                    o.key == *key
-                        && !o.sending
-                        && after_message.is_none_or(|mid| o.id > mid)
-                        && matches!(o.kind, OrderKind::Device { .. })
-                }) {
-                    existing.kind = OrderKind::Device {
-                        device: device.clone(),
-                    };
-                    let id = existing.id;
-                    self.replace_order_reply(id, reply, false);
-                    return (id, None, self.flushing.insert(key.clone()));
-                }
-            }
-            OrderKind::Answer {
-                question,
-                reply: text,
-            } => {
-                if let Some(existing) = self.orders.iter_mut().find(|o| {
+                        && std::mem::discriminant(&o.kind) == std::mem::discriminant(&kind)
+                })
+                .map(|existing| {
+                    existing.kind = kind.clone();
+                    existing.id
+                }),
+            OrderKind::Answer { question, .. } => self
+                .orders
+                .iter_mut()
+                .find(|o| {
                     o.key == *key
                         && !o.sending
                         && matches!(o.kind, OrderKind::Answer { question: q, .. } if q == *question)
-                }) {
-                    existing.kind = OrderKind::Answer {
-                        question: *question,
-                        reply: text.clone(),
-                    };
-                    let id = existing.id;
-                    self.replace_order_reply(id, reply, false);
-                    return (id, None, self.flushing.insert(key.clone()));
-                }
-            }
-            OrderKind::StopAll => {
+                })
+                .map(|existing| {
+                    existing.kind = kind.clone();
+                    existing.id
+                }),
+            OrderKind::StopAll | OrderKind::Close => {
+                let close = matches!(kind, OrderKind::Close);
                 let drop_ids: Vec<u64> = self
                     .orders
                     .iter()
                     .filter(|o| {
                         o.key == *key
                             && !o.sending
-                            && matches!(o.kind, OrderKind::Cancel | OrderKind::StopAll)
+                            && (close || matches!(o.kind, OrderKind::Cancel | OrderKind::StopAll))
                     })
                     .map(|o| o.id)
                     .collect();
-
                 for drop_id in drop_ids {
                     self.remove_order(drop_id, OrderAnswer::Queued);
                 }
+                None
             }
-            OrderKind::Close => {
-                let drop_ids: Vec<u64> = self
-                    .orders
-                    .iter()
-                    .filter(|o| o.key == *key && !o.sending)
-                    .map(|o| o.id)
-                    .collect();
-
-                for drop_id in drop_ids {
-                    self.remove_order(drop_id, OrderAnswer::Queued);
-                }
-            }
-            OrderKind::Cancel | OrderKind::StopTask { .. } => {}
+            OrderKind::Cancel | OrderKind::StopTask { .. } => None,
+        };
+        if let Some(id) = coalesced {
+            self.replace_order_reply(id, reply, false);
+            return (id, None, self.flushing.insert(key.clone()));
         }
 
         let stuck = self.is_stuck(key);
@@ -1191,14 +1147,12 @@ impl Held {
         let before = self.delivered.len();
         self.delivered
             .retain(|message| message.key() != *key || message.how != Kind::Prompt);
-
         self.delivered.len() != before
     }
 
     fn forget_delivered(&mut self, key: &SessionKey) -> bool {
         let before = self.delivered.len();
         self.delivered.retain(|message| message.key() != *key);
-
         self.delivered.len() != before
     }
 
@@ -1251,45 +1205,33 @@ impl Held {
         self.heard.remove(&from);
         self.heard.remove(&to);
 
-        if from != to {
-            for message in self.messages.iter_mut().filter(|m| m.key() == from) {
+        for message in self.messages.iter_mut().filter(|m| m.key() == from) {
+            message.seen = None;
+            if from != to {
                 message.resumed_from = Some(from.session.clone());
                 message.session = to.session.clone();
-                message.seen = None;
-                message.resume = if message.id == id {
-                    message.resume.take().map(|r| Resume { resumed: true, ..r })
-                } else {
-                    None
-                };
+                message.resume = (message.id == id)
+                    .then(|| message.resume.take().map(|r| Resume { resumed: true, ..r }))
+                    .flatten();
+            } else if message.id == id
+                && let Some(resume) = message.resume.as_mut()
+            {
+                resume.resumed = true;
             }
+        }
 
+        if from != to {
+            let now = Instant::now();
             for order in self.orders.iter_mut().filter(|o| o.key == from) {
                 order.key = to.clone();
+                order.deadline = order.kind.ttl().map(|ttl| now + ttl);
             }
-
             self.flushing.remove(&from);
             self.flushing.insert(to.clone());
-
             if self.urgent.remove(&from) {
                 self.urgent.insert(to.clone());
             }
-
             self.redirects.insert(from.clone(), to.clone());
-
-            // An order of the old session could not go until now: its time starts here.
-            let now = Instant::now();
-            for order in self.orders.iter_mut().filter(|o| o.key == to) {
-                order.deadline = order.kind.ttl().map(|ttl| now + ttl);
-            }
-        } else {
-            for message in self.messages.iter_mut().filter(|m| m.key() == from) {
-                message.seen = None;
-                if message.id == id
-                    && let Some(resume) = message.resume.as_mut()
-                {
-                    resume.resumed = true;
-                }
-            }
         }
 
         self.dirty = true;
@@ -1964,7 +1906,7 @@ impl Link for MeshLink {
             let _ = self
                 .app
                 .emit("sessions-changed", order.key.session.as_ref());
-            crate::fleet::home_signal::poke(&self.app);
+            crate::fleet::view_signal::poke_home(&self.app);
             return;
         }
 
@@ -2141,47 +2083,23 @@ async fn send_node_order(app: &AppHandle, machine: EndpointId, order: &Order) ->
         OrderKind::Answer { .. } => unreachable!(),
     };
     let close = matches!(steer, AgentSteer::Close {});
-    let operation = Operation::Agent {
-        agent: order.key.agent.clone(),
-        session: order.key.session.clone(),
-        request: beep_mesh::machine::node_request(steer.clone())?,
-    };
-
-    if let Some(ack) = app
-        .state::<Events>()
-        .call_machine(machine, operation, ORDER_LIMIT)
-        .await?
-    {
-        let CallReply::Agent { .. } = ack else {
-            return Err(DesktopError::BadRequest(
-                "unexpected session acknowledgement".into(),
-            ));
-        };
-        return Ok(());
-    }
-
-    let direct_order = SteerAgentSession {
-        machine_id: order.key.machine_id.clone(),
-        agent: order.key.agent.clone(),
-        session: order.key.session.clone(),
+    if let Some(opened) = dispatch(
+        app,
+        "",
+        &fleet,
+        machine,
+        order.key.machine_id.clone(),
+        order.key.agent.clone(),
+        order.key.session.clone(),
         steer,
-    };
-    let sent = direct::steer(&fleet, machine, direct_order);
-    let opened = fleet
-        .asked(
-            machine,
-            &order.key.session,
-            "sending to the session",
-            ORDER_LIMIT,
-            sent,
-        )
-        .await?;
-
-    if close {
+        ORDER_LIMIT,
+    )
+    .await?
+        && close
+    {
         let fleet = fleet.inner().clone();
         let app = app.clone();
-        let machine_id = order.key.machine_id.clone();
-        let session = order.key.session.clone();
+        let (machine_id, session) = (order.key.machine_id.clone(), order.key.session.clone());
         tauri::async_runtime::spawn(async move {
             direct::until_ended(&fleet, machine, opened).await;
             closed(&app, &machine_id, &session);
@@ -2327,48 +2245,42 @@ pub(crate) fn dropped(app: &AppHandle, key: &SessionKey) {
     }
 }
 
-/// Runs `key`'s flusher, which the caller marked as flushing.
 fn start(app: &AppHandle, key: SessionKey, window: String) {
-    let Some(machine) = app.state::<Arc<Fleet>>().member(&key.machine_id) else {
-        // No longer in the mesh: what waits stays, shown, until removed.
-        app.state::<Arc<Outbox>>()
-            .with(|held| held.flushing.remove(&key));
-        return;
-    };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let outbox = app.state::<Arc<Outbox>>().inner().clone();
-        let mut link = MeshLink {
-            app: app.clone(),
-            window,
-            machine,
-        };
-        flush(&outbox, &key, &mut link).await;
-    });
+    spawn_lane(app, key, window, false);
 }
 
-/// `key`, or the session it went on in if it was resumed, so an order or a read
-/// meant for the ended one reaches the one that runs.
 pub(crate) fn resolved(app: &AppHandle, key: &SessionKey) -> SessionKey {
     app.state::<Arc<Outbox>>().read(|held| held.resolve(key))
 }
 
-/// Runs `key`'s urgent lane, which the caller marked as running.
 fn spawn_urgent(app: &AppHandle, key: SessionKey, window: String) {
+    spawn_lane(app, key, window, true);
+}
+
+fn spawn_lane(app: &AppHandle, key: SessionKey, window: String, urgent: bool) {
     let Some(machine) = app.state::<Arc<Fleet>>().member(&key.machine_id) else {
-        app.state::<Arc<Outbox>>()
-            .with(|held| held.urgent.remove(&key));
+        app.state::<Arc<Outbox>>().with(|held| {
+            if urgent {
+                held.urgent.remove(&key)
+            } else {
+                held.flushing.remove(&key)
+            }
+        });
         return;
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let outbox = app.state::<Arc<Outbox>>().inner().clone();
         let mut link = MeshLink {
-            app: app.clone(),
+            app,
             window,
             machine,
         };
-        flush_urgent(&outbox, &key, &mut link).await;
+        if urgent {
+            flush_urgent(&outbox, &key, &mut link).await;
+        } else {
+            flush(&outbox, &key, &mut link).await;
+        }
     });
 }
 

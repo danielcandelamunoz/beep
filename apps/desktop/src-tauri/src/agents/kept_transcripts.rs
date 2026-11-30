@@ -5,20 +5,21 @@
 //! folder, beside the kept views; the newest `MAX_SESSIONS` stay, within
 //! `MAX_BYTES`. One thread does all the disk work, in the order asked.
 
-use crate::error::{DesktopError, Result};
-use beep_proto::SessionId;
-use beep_proto::node::agent::SessionCursor;
+use crate::{
+    error::{DesktopError, Result},
+    store::{spawn_worker, write_part},
+};
+use beep_proto::{AgentNoticeKey, SessionId, node::agent::SessionCursor};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
-    thread,
-    time::SystemTime,
+    sync::{Arc, Mutex, mpsc},
+    time::{Duration, Instant, SystemTime},
 };
 use tauri::State;
 use tokio::sync::oneshot;
@@ -61,20 +62,12 @@ pub struct KeptTranscripts {
 
 impl KeptTranscripts {
     pub fn new(dir: PathBuf) -> Self {
-        let (jobs, queue) = mpsc::channel::<Job>();
         let mut store = Store::new(dir);
-        let spawned = thread::Builder::new()
-            .name("kept-transcripts".into())
-            .spawn(move || {
-                for job in queue {
-                    job(&mut store);
-                }
-            });
-
-        if let Err(e) = spawned {
-            log::warn!("starting the kept transcripts: {e}");
-        }
-
+        let jobs = spawn_worker("kept-transcripts", move |queue: mpsc::Receiver<Job>| {
+            for job in queue {
+                job(&mut store);
+            }
+        });
         Self { jobs }
     }
 
@@ -172,12 +165,7 @@ impl Store {
             )));
         }
 
-        let mut partial = file.as_os_str().to_owned();
-        partial.push(".part");
-        fs::create_dir_all(&self.dir)
-            .and_then(|()| fs::write(&partial, &bytes))
-            .and_then(|()| fs::rename(&partial, &file))
-            .map_err(|e| anyhow::anyhow!("writing {}: {e}", file.display()))?;
+        write_part(&file, &bytes)?;
         trim(&self.dir, MAX_SESSIONS, MAX_BYTES);
         Ok(())
     }
@@ -260,6 +248,49 @@ pub async fn transcript_forget(
     kept.ask(move |store| store.forget(&key)).await
 }
 
+/// How long after a webview last read an agent session it still counts as shown there.
+const AGENT_SHOWN_FOR: Duration = Duration::from_secs(12);
+
+/// The coding-agent session each webview's session view last read, and when, by webview label.
+#[derive(Debug, Default)]
+pub(crate) struct AgentsShown(Mutex<HashMap<String, (String, String, SessionId, Instant)>>);
+
+impl AgentsShown {
+    pub(crate) fn read(
+        &self,
+        label: &str,
+        machine_id: &str,
+        agent: &str,
+        session: &SessionId,
+        at: Instant,
+    ) {
+        crate::store::lock(&self.0).insert(
+            label.to_owned(),
+            (machine_id.to_owned(), agent.to_owned(), session.clone(), at),
+        );
+    }
+
+    pub(crate) fn clear(&self, label: &str) {
+        crate::store::lock(&self.0).remove(label);
+    }
+
+    pub(crate) fn shows(&self, labels: &[&str], key: &AgentNoticeKey, now: Instant) -> bool {
+        let views = crate::store::lock(&self.0);
+        labels.iter().any(|label| {
+            views
+                .get(*label)
+                .is_some_and(|(machine_id, agent, session, at)| {
+                    key.is_session(machine_id, agent, session)
+                        && now.saturating_duration_since(*at) < AGENT_SHOWN_FOR
+                })
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/agents_kept_transcripts.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/agents_shown.rs"]
+mod shown_tests;

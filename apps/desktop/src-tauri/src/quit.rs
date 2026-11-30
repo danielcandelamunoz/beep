@@ -284,6 +284,92 @@ pub(crate) fn finish_macos_terminate() {
     unsafe { beep_finish_terminate() };
 }
 
+/// How long quitting waits for what saves state: the node's sync and
+/// transfer services, and gh being killed.
+const QUIT_LIMIT: Duration = Duration::from_millis(300);
+
+pub(crate) fn hide_windows(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    for (label, window) in app.webview_windows() {
+        if let Err(e) = window.hide() {
+            log::debug!("hiding {label} to quit: {e}");
+        }
+    }
+}
+
+#[cfg(desktop)]
+pub(crate) fn begin_exit(app: &tauri::AppHandle, code: Option<i32>) -> bool {
+    use tauri::Manager;
+    let handle = app.clone();
+    app.state::<Arc<Quitting>>().defer_or_exit_now(
+        QUIT_LIMIT,
+        |stopped| prepare_and_spawn_stop(app, stopped),
+        move || match code {
+            Some(tauri::RESTART_EXIT_CODE) => handle.request_restart(),
+            Some(code) => handle.exit(code),
+            None => handle.exit(0),
+        },
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn should_terminate_now(app: &tauri::AppHandle) -> bool {
+    use tauri::Manager;
+    !app.state::<Arc<Quitting>>().defer_or_exit_now(
+        QUIT_LIMIT,
+        |stopped| prepare_and_spawn_stop(app, stopped),
+        finish_macos_terminate,
+    )
+}
+
+fn prepare_and_spawn_stop(app: &tauri::AppHandle, stopped: Arc<Stopped>) {
+    use crate::{agents, beep::state::Prefs, fleet, machines, platform, settings, store};
+    use tauri::Manager;
+
+    #[cfg(desktop)]
+    store::window_session::checkpoint(app);
+
+    hide_windows(app);
+    app.state::<Prefs>().save();
+    fleet::session_mirror::save(
+        app.state::<Arc<store::view_cache::ViewCache>>().inner(),
+        &app.state::<Arc<fleet::session_mirror::SessionMirror>>()
+            .current()
+            .sessions(),
+    );
+    let claude = app
+        .state::<agents::accounts::ClaudeSignIn>()
+        .stop_and_wait();
+    let gh = app.state::<settings::gh_sign_in::GhSignIn>().stop_on_quit();
+    let fleet = app.state::<Arc<fleet::Fleet>>().inner().clone();
+    let noting = app.state::<machines::this_mac::Machine>().quit();
+    tauri::async_runtime::spawn(async move {
+        let mut guard = StopGuard::new(stopped);
+        tokio::join!(noting, fleet.stop(), claude, gh);
+        guard.succeed();
+    });
+    platform::update::install(app);
+}
+
+/// Everything quitting does, within `QUIT_LIMIT` unless an update installs.
+pub(crate) fn quit(app: &tauri::AppHandle) {
+    use crate::{agents, store};
+    use tauri::Manager;
+
+    if !app
+        .state::<Arc<Quitting>>()
+        .finish(QUIT_LIMIT, |stopped| prepare_and_spawn_stop(app, stopped))
+    {
+        return;
+    }
+
+    app.state::<Arc<store::view_cache::ViewCache>>().flush();
+    app.state::<Arc<agents::outbox::Outbox>>().sync();
+    app.state::<Arc<agents::starts::Starts>>().sync();
+    #[cfg(desktop)]
+    beep_node::kill_tasks();
+}
+
 #[cfg(test)]
 #[path = "tests/quit.rs"]
 mod tests;

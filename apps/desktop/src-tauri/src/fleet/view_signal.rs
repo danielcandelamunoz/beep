@@ -170,21 +170,43 @@ pub(crate) enum Change {
     FilesHeard { machine: EndpointId, update: Update },
 }
 
-/// Takes the changes to `views::follow_changes`.
-pub(crate) struct ViewSignal(mpsc::UnboundedSender<Change>);
+/// Takes the changes to `views::follow_changes` and notifies Home followers.
+pub(crate) struct ViewSignal {
+    changes: mpsc::UnboundedSender<Change>,
+    home: tokio::sync::watch::Sender<u64>,
+}
 
 impl ViewSignal {
     pub(crate) fn new() -> (Self, mpsc::UnboundedReceiver<Change>) {
         let (sender, changes) = mpsc::unbounded_channel();
-        (Self(sender), changes)
+        (
+            Self {
+                changes: sender,
+                home: tokio::sync::watch::channel(0).0,
+            },
+            changes,
+        )
+    }
+
+    pub(crate) fn follow_home(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.home.subscribe()
     }
 }
 
 /// Rings `change`.
 pub(crate) fn ring(app: &AppHandle, change: Change) {
-    if app.state::<ViewSignal>().0.send(change).is_err() {
+    if app.state::<ViewSignal>().changes.send(change).is_err() {
         log::warn!("a change was rung after the views stopped following");
     }
+}
+
+/// Home must draw again.
+pub(crate) fn poke_home(app: &AppHandle) {
+    let signal = app.state::<ViewSignal>();
+    let _ = signal.changes.send(Change::Topic(Topic::new("home")));
+    signal
+        .home
+        .send_modify(|pokes| *pokes = pokes.wrapping_add(1));
 }
 
 /// What the page hears of one project.

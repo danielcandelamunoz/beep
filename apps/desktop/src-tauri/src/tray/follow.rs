@@ -9,7 +9,7 @@ use super::{
 use crate::platform::update;
 use crate::{
     agents::overlay::overlaid,
-    fleet::{Fleet, home_signal::HomeSignal, session_mirror::SessionMirror},
+    fleet::{Fleet, session_mirror::SessionMirror, view_signal::ViewSignal},
 };
 use std::{sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
@@ -26,7 +26,7 @@ pub(crate) async fn follow_waiting(app: AppHandle) {
     let fleet = app.state::<Arc<Fleet>>().inner().clone();
     let mirror = app.state::<Arc<SessionMirror>>();
     let mut rows = mirror.watch();
-    let mut pokes = app.state::<Arc<HomeSignal>>().follow();
+    let mut pokes = app.state::<ViewSignal>().follow_home();
 
     loop {
         let sessions = overlaid(&app, &fleet, &mirror.current());

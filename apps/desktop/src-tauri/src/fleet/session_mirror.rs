@@ -1016,25 +1016,9 @@ impl<O: Outside> Actor<O> {
     }
 
     fn took_presence(&mut self, machine: EndpointId, reported: Reported) {
-        let mut drawn = false;
-
-        self.revise(|all| {
-            let held = all.machines.entry(machine).or_default();
-            let mut scans = held.scans.clone();
-            apply_presence(&reported.host, &reported.sessions, &mut scans);
-            drop_owned(&held.beep, &held.children, &mut scans);
-            drawn = differ(&held.scans, &scans);
-            let changed = held.scans != scans;
-            held.scans = scans;
-            held.presence = Some(reported);
-
-            changed
-        });
-
-        if drawn {
+        if self.update_scans(machine, None, Some(reported)) {
             self.outside.drawn(Drawn::Listed);
         }
-
         self.expire_scans(machine);
     }
 
@@ -1088,7 +1072,7 @@ impl<O: Outside> Actor<O> {
         self.reads.entry(machine).or_default().scanned = rows.is_some();
 
         if let Some(rows) = rows {
-            if self.replace_scans(machine, rows) {
+            if self.update_scans(machine, Some(rows), None) {
                 self.outside.drawn(Drawn::Listed);
             }
 
@@ -1178,20 +1162,26 @@ impl<O: Outside> Actor<O> {
         drawn
     }
 
-    /// Takes `rows` as all of `machine`'s found by a scan. True when what the
-    /// windows draw differs.
-    fn replace_scans(&self, machine: EndpointId, rows: Vec<MachineSession>) -> bool {
+    /// Updates `machine`'s scanned rows and/or presence report. True when what the windows draw
+    /// differs.
+    fn update_scans(
+        &self,
+        machine: EndpointId,
+        new_rows: Option<Vec<MachineSession>>,
+        new_presence: Option<Reported>,
+    ) -> bool {
         let mut drawn = false;
 
         self.revise(|all| {
             let held = all.machines.entry(machine).or_default();
-            let mut rows = rows;
-
+            if let Some(reported) = new_presence {
+                held.presence = Some(reported);
+            }
+            let mut rows = new_rows.unwrap_or_else(|| held.scans.clone());
             if let Some(reported) = &held.presence {
                 apply_presence(&reported.host, &reported.sessions, &mut rows);
             }
             drop_owned(&held.beep, &held.children, &mut rows);
-
             drawn = differ(&held.scans, &rows);
             let changed = held.scans != rows;
             held.scans = rows;

@@ -686,6 +686,33 @@ pub fn unavailable() -> Response<Vec<u8>> {
     status(StatusCode::SERVICE_UNAVAILABLE)
 }
 
+/// Handles a `beepview:` URI scheme protocol request for `app`.
+pub(crate) fn serve_uri<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    request: Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    use tauri::Manager;
+    match route(&app.state::<Pages>(), &request) {
+        Route::Done(response) => responder.respond(response),
+        Route::Read(file) => {
+            let fleet = app
+                .try_state::<Arc<Fleet>>()
+                .map(|fleet| fleet.inner().clone());
+            tauri::async_runtime::spawn(async move {
+                let response = match fleet {
+                    Some(fleet) => {
+                        file.serve(|at| async move { read_sibling(&fleet, at).await })
+                            .await
+                    }
+                    None => unavailable(),
+                };
+                responder.respond(response);
+            });
+        }
+    }
+}
+
 fn status(code: StatusCode) -> Response<Vec<u8>> {
     respond(Response::builder().status(code).body(Vec::new()))
 }

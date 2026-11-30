@@ -16,8 +16,40 @@ pub(crate) mod terminals;
 #[cfg(desktop)]
 pub(crate) mod this_mac;
 #[cfg(mobile)]
-#[path = "phone.rs"]
-pub(crate) mod this_mac;
+pub(crate) mod this_mac {
+    use crate::{
+        beep::state::Prefs,
+        machines::{ThisMacStatus, ThisMacView},
+    };
+    use beep_proto::node::desktop::{Permission, Permissions};
+    use iroh::EndpointId;
+
+    #[derive(Default)]
+    pub struct Machine;
+
+    impl Machine {
+        pub fn start(&self) {}
+        #[allow(clippy::manual_async_fn)]
+        pub fn quit(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+            async {}
+        }
+        pub fn name(&self) -> &str {
+            "Phone"
+        }
+        pub fn view(&self, _: &Prefs, id: EndpointId) -> ThisMacView {
+            ThisMacView {
+                id: id.to_string(),
+                name: self.name().to_owned(),
+                enabled: false,
+                status: ThisMacStatus::Off,
+                permissions: Permissions::default(),
+            }
+        }
+        pub fn sync(&self, _: &Prefs) {}
+    }
+
+    pub fn allow(_: Permission) {}
+}
 pub(crate) mod tools;
 
 use crate::error::{DesktopError, Result};

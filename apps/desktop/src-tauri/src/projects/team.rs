@@ -24,12 +24,12 @@ use tauri::State;
 use uuid::Uuid;
 
 /// A project's team as the Team page shows it.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TeamView {
-    repo: String,
+    pub(super) repo: String,
     /// This mesh's login on the team; `None` while it is not on it.
-    me: Option<String>,
-    members: Vec<MemberView>,
+    pub(super) me: Option<String>,
+    pub(super) members: Vec<MemberView>,
     pickup: bool,
     pickup_limit: Option<u32>,
     asks: bool,
@@ -37,16 +37,16 @@ pub struct TeamView {
     removed: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
-struct MemberView {
-    login: String,
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct MemberView {
+    pub(super) login: String,
     mesh: String,
     /// In milliseconds since the Unix epoch.
     joined_at: u64,
 }
 
 impl TeamView {
-    fn of(record: TeamRecord, own: EndpointId) -> Self {
+    pub(super) fn of(record: TeamRecord, own: EndpointId) -> Self {
         let me = record.members.iter().find(|member| member.mesh == own);
 
         Self {
@@ -74,7 +74,7 @@ impl TeamView {
 }
 
 /// A card on a team's board.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 struct CardView {
     id: String,
     title: String,
@@ -104,7 +104,7 @@ impl From<Card> for CardView {
 }
 
 /// The cards a project's board adds for its team.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TeamCardsView {
     /// Asks for the user, and automatic sessions that ended without a pull request.
     needs_you: Vec<CardView>,
@@ -156,7 +156,7 @@ impl From<ContactRecord> for ContactView {
 }
 
 /// A contact's invite to their team, waiting for Accept.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct InviteView {
     /// The contact's mesh.
     from: String,
@@ -258,34 +258,22 @@ pub(super) async fn ensure_team_project(
         .map(|machine| machine.to_string())
         .collect();
     let found = desk.group_found(held.found_last());
-
-    if let Some((remote, place)) = find_matching_place(&found, repo, &online, machine_id) {
-        let imported = desk
-            .import(ImportJob {
-                repo: &remote,
-                machine_id: Some(&place.machine_id),
-                folder: Some(&place.folder),
-                parent: None,
-                worktrees: &[],
-            })
-            .await?;
-
-        return Ok(PreparedProject {
-            project: imported.project,
-            machine_name: Some(imported.machine_name),
-            folder: Some(imported.folder),
-            added: true,
-            cloned: imported.cloned,
-        });
-    }
-
-    let url = format!("https://{repo}");
+    let (repo_url, machine_id, folder, parent) =
+        match find_matching_place(&found, repo, &online, machine_id) {
+            Some((remote, place)) => (remote, Some(place.machine_id), Some(place.folder), None),
+            None => (
+                format!("https://{repo}"),
+                machine_id.map(str::to_owned),
+                None,
+                folder,
+            ),
+        };
     let imported = desk
         .import(ImportJob {
-            repo: &url,
-            machine_id,
-            folder: None,
-            parent: folder,
+            repo: &repo_url,
+            machine_id: machine_id.as_deref(),
+            folder: folder.as_deref(),
+            parent,
             worktrees: &[],
         })
         .await?;

@@ -461,6 +461,42 @@ impl Transcript {
     }
 }
 
+macro_rules! drive_realtime {
+    ($name:literal, $session:expr, $audio:expr, $stats:expr, $emit:expr, $apply:ident) => {{
+        let (sink, mut events) = $session.split();
+        $emit(DictationEvent::Ready);
+
+        let mut transcript = Transcript::default();
+        loop {
+            tokio::select! {
+                command = $audio.recv() => match next_audio(command, $stats) {
+                    Some(pcm) => sink
+                        .send(pcm)
+                        .await
+                        .map_err(|e| format!(concat!("Lost connection to ", $name, ": {:#}"), e))?,
+                    None => break,
+                },
+                event = events.next() => match event {
+                    Some(Ok(event)) => $apply(event, &mut transcript, $emit),
+                    Some(Err(e)) => return Err(format!("{e:#}")),
+                    None => return Err(concat!($name, " closed the transcription stream.").into()),
+                },
+            }
+        }
+
+        $emit(DictationEvent::Thinking);
+        let _ = sink.finish().await;
+        let _ = timeout(DRAIN_TIMEOUT, async {
+            while let Some(Ok(event)) = events.next().await {
+                $apply(event, &mut transcript, $emit);
+            }
+        })
+        .await;
+
+        Ok(transcript.settle($emit))
+    }};
+}
+
 async fn run_elevenlabs(
     base: &Url,
     model: String,
@@ -478,37 +514,7 @@ async fn run_elevenlabs(
         .await
         .map_err(|_| "Timed out waiting for ElevenLabs.".to_owned())?
         .map_err(|e| format!("Could not start ElevenLabs dictation: {e:#}"))?;
-    let (sink, mut events) = session.split();
-    emit(DictationEvent::Ready);
-
-    let mut transcript = Transcript::default();
-    loop {
-        tokio::select! {
-            command = audio.recv() => match next_audio(command, stats) {
-                Some(pcm) => sink
-                    .send(pcm)
-                    .await
-                    .map_err(|e| format!("Lost connection to ElevenLabs: {e:#}"))?,
-                None => break,
-            },
-            event = events.next() => match event {
-                Some(Ok(event)) => apply_elevenlabs(event, &mut transcript, emit),
-                Some(Err(e)) => return Err(format!("{e:#}")),
-                None => return Err("ElevenLabs closed the transcription stream.".into()),
-            },
-        }
-    }
-
-    emit(DictationEvent::Thinking);
-    let _ = sink.finish().await;
-    let _ = timeout(DRAIN_TIMEOUT, async {
-        while let Some(Ok(event)) = events.next().await {
-            apply_elevenlabs(event, &mut transcript, emit);
-        }
-    })
-    .await;
-
-    Ok(transcript.settle(emit))
+    drive_realtime!("ElevenLabs", session, audio, stats, emit, apply_elevenlabs)
 }
 
 fn apply_elevenlabs(
@@ -548,37 +554,7 @@ async fn run_mistral(
         .await
         .map_err(|_| "Timed out waiting for Mistral.".to_owned())?
         .map_err(|e| format!("Could not start Mistral dictation: {e:#}"))?;
-    let (sink, mut events) = session.split();
-    emit(DictationEvent::Ready);
-
-    let mut transcript = Transcript::default();
-    loop {
-        tokio::select! {
-            command = audio.recv() => match next_audio(command, stats) {
-                Some(pcm) => sink
-                    .send(pcm)
-                    .await
-                    .map_err(|e| format!("Lost connection to Mistral: {e:#}"))?,
-                None => break,
-            },
-            event = events.next() => match event {
-                Some(Ok(event)) => apply_mistral(event, &mut transcript, emit),
-                Some(Err(e)) => return Err(format!("{e:#}")),
-                None => return Err("Mistral closed the transcription stream.".into()),
-            },
-        }
-    }
-
-    emit(DictationEvent::Thinking);
-    let _ = sink.finish().await;
-    let _ = timeout(DRAIN_TIMEOUT, async {
-        while let Some(Ok(event)) = events.next().await {
-            apply_mistral(event, &mut transcript, emit);
-        }
-    })
-    .await;
-
-    Ok(transcript.settle(emit))
+    drive_realtime!("Mistral", session, audio, stats, emit, apply_mistral)
 }
 
 fn apply_mistral(

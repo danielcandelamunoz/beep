@@ -6,7 +6,10 @@ use super::{
     terminal_rows,
     view_signal::{Interest, Update, Wants, aliased, join_changed},
 };
-use crate::error::{DesktopError, Result};
+use crate::{
+    error::{DesktopError, Result},
+    store::lock,
+};
 use beep_proto::{
     node::events::{self, Topic},
     watched,
@@ -15,7 +18,7 @@ use iroh::EndpointId;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -492,33 +495,24 @@ impl WindowOutbox {
     }
 
     pub(crate) fn grace(&self) -> Duration {
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .grace
+        lock(&self.registry).grace
     }
 
     /// Whether a reader of `window` is attached, hidden or not.
     pub(crate) fn has_window(&self, window: &str) -> bool {
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .windows
-            .contains_key(window)
+        lock(&self.registry).windows.contains_key(window)
     }
 
     /// Forgets what other machines pushed, as the mesh swaps.
     pub(crate) fn keep_only(&self, me: EndpointId) {
         let me = me.to_string();
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.registry)
             .latest
             .retain(|(machine, _, _), _| machine == &me);
     }
 
     pub(crate) fn clear(&self, window: &str) {
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
 
         for pending in registry
             .pending
@@ -540,7 +534,7 @@ impl WindowOutbox {
     /// Changes a window's topics and primes it with what is held for the new ones, as a window
     /// that opens is, since an unchanged view is not sent again.
     pub(crate) fn retopic(&self, window: &str, id: Uuid, topics: Vec<Interest>) -> Result<()> {
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
         // A paused window is primed for the topics it took when it shows again.
         let before = registry
             .windows
@@ -564,7 +558,7 @@ impl WindowOutbox {
                 .collect();
             let delivery = held.send.clone();
             // Hold the delivery gate so a live update cannot overtake the primed ones.
-            let send = delivery.lock().unwrap_or_else(PoisonError::into_inner);
+            let send = lock(&delivery);
             drop(registry);
             let failed = primed.into_iter().any(|update| !send(update));
             drop(send);
@@ -582,16 +576,13 @@ impl WindowOutbox {
     }
 
     pub(crate) fn remove(&self, window: &str, id: Uuid) {
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(window, id);
+        lock(&self.registry).remove(window, id);
         self.changed();
     }
 
     pub(crate) fn changed(&self) {
         let controller = &self.controller;
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
         let interests = registry.interests();
         let removed = registry.latest.drop_unwanted(&interests, controller);
         registry.note_lost(&removed, controller);
@@ -606,7 +597,7 @@ impl WindowOutbox {
         id: Uuid,
         topics: Option<Vec<Interest>>,
     ) -> Result<bool> {
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
         let seq = registry.latest.seq;
 
         let Some(sent) = registry
@@ -650,7 +641,7 @@ impl WindowOutbox {
         topics: Option<Vec<Interest>>,
     ) -> Result<Option<Primed>> {
         let controller = &self.controller;
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
         let grace = registry.grace;
         let paused = registry
             .windows
@@ -708,7 +699,7 @@ impl WindowOutbox {
             );
         let delivery = held.send.clone();
         // Hold the delivery gate so a live update cannot overtake the primed ones.
-        let send = delivery.lock().unwrap_or_else(PoisonError::into_inner);
+        let send = lock(&delivery);
         drop(registry);
         let failed = updates.into_iter().any(|update| !send(update));
         drop(send);
@@ -776,7 +767,7 @@ impl WindowOutbox {
             return Ok(None);
         }
 
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
         let Some(stopped) = registry.register(window, id, topics, send)? else {
             return Ok(None);
         };
@@ -791,7 +782,7 @@ impl WindowOutbox {
         let delivery = held.send.clone();
         // Prime a new window even if another window already owns exactly these interests.
         // Hold its delivery gate until priming is sent so live events cannot overtake it.
-        let send = delivery.lock().unwrap_or_else(PoisonError::into_inner);
+        let send = lock(&delivery);
         let initial: Vec<_> = registry
             .latest
             .values()
@@ -841,7 +832,7 @@ impl WindowOutbox {
     #[cfg(desktop)]
     pub(crate) fn hold_set(&self, who: &str, topics: Vec<Interest>) -> Result<()> {
         let label = standing_label(who);
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = lock(&self.registry);
 
         if topics.is_empty() {
             registry.windows.remove(&label);
@@ -860,7 +851,7 @@ impl WindowOutbox {
         let controller = &self.controller;
         let bytes = serde_json::to_vec(&update).map_or(usize::MAX, |bytes| bytes.len());
         let destinations: Vec<_> = {
-            let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut registry = lock(&self.registry);
 
             if !registry
                 .receiving()
@@ -891,7 +882,7 @@ impl WindowOutbox {
 
         for (label, id, delivery) in destinations {
             let sent = {
-                let send = delivery.lock().unwrap_or_else(PoisonError::into_inner);
+                let send = lock(&delivery);
                 send(update.clone())
             };
 
@@ -902,10 +893,7 @@ impl WindowOutbox {
     }
 
     pub(crate) fn dispatch_node(&self, update: Update) {
-        let aliases: BTreeSet<_> = self
-            .registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        let aliases: BTreeSet<_> = lock(&self.registry)
             .receiving()
             .flat_map(|window| &window.topics)
             .filter(|interest| {
@@ -929,9 +917,7 @@ impl WindowOutbox {
 
     /// The terminals whose screen a window follows.
     pub(crate) fn terminals_followed(&self) -> BTreeSet<Uuid> {
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.registry)
             .receiving()
             .flat_map(|window| &window.topics)
             .filter_map(|interest| terminal_rows::followed(&interest.topic))
@@ -952,28 +938,20 @@ impl WindowOutbox {
     pub(crate) fn forget_queries(&self, machine: EndpointId, queries: &[events::Query]) {
         let machine = machine.to_string();
         let ids: BTreeSet<_> = queries.iter().map(|query| query.id).collect();
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .latest
-            .retain(|(source, _, query), _| {
-                source != &machine || query.is_none_or(|query| ids.contains(&query))
-            });
+        lock(&self.registry).latest.retain(|(source, _, query), _| {
+            source != &machine || query.is_none_or(|query| ids.contains(&query))
+        });
     }
 
     pub(crate) fn clear_node(&self, machine: EndpointId) {
         let controller = self.controller == machine;
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.registry)
             .latest
             .clear_node(&machine.to_string(), controller);
     }
 
     pub(crate) fn resources(&self, machine: EndpointId, scope: &Topic, resources: &[Topic]) {
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.registry)
             .latest
             .resources(&machine.to_string(), scope, resources);
     }
@@ -986,13 +964,7 @@ impl WindowOutbox {
         }
 
         let key = (machine.to_string(), topic, None);
-        if self
-            .registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .latest
-            .holds(&key, &data)
-        {
+        if lock(&self.registry).latest.holds(&key, &data) {
             return;
         }
 

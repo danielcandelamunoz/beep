@@ -5,10 +5,10 @@
 use crate::{
     agents::{
         kept_folder::PastedImage,
-        overlay::{overlaid, overlaid_children},
-        shown::AgentsShown,
-        starts::{Start, Started, Starts},
-        steering::{DevicePick, uploads},
+        kept_transcripts::AgentsShown,
+        overlay::{overlaid, overlaid_rows},
+        starts::{Start, Started, Starts, start_request},
+        steering::DevicePick,
     },
     error::{DesktopError, Result},
     fleet::{
@@ -27,10 +27,9 @@ use beep_node::tags::own_words;
 use beep_proto::SessionId;
 use beep_proto::node::mesh_state::SessionMove;
 use beep_proto::{
-    AccountName, AgentEntry, AgentEntryKind, AgentMode, AgentModels, AgentPlanStep,
-    AgentSessionModes, AgentSessionUsage, AgentSessionView, AgentTask, AgentToolCall, ApiError,
-    GetAgentSession, GetAgentSessionModes, GetAgentSessionTasks, ListAgentModels, ModelId,
-    ResumeAgentSession, StartAgentSession,
+    AgentEntry, AgentEntryKind, AgentMode, AgentModels, AgentPlanStep, AgentSessionModes,
+    AgentSessionUsage, AgentSessionView, AgentTask, AgentToolCall, ApiError, GetAgentSession,
+    GetAgentSessionModes, GetAgentSessionTasks, ListAgentModels, ModelId, ResumeAgentSession,
     node::agent::{CheckoutPlan, Effort, StopReason},
 };
 use iroh::EndpointId;
@@ -145,19 +144,7 @@ pub async fn agent_sessions(app: AppHandle, fleet: Machines<'_>) -> Result<Vec<S
         .state::<Arc<SessionMirror>>()
         .rows_of_launch(&fleet)
         .await;
-    let sessions = overlaid(&app, &fleet, &rows);
-    let children = overlaid_children(&fleet, &rows);
-
-    Ok(sessions
-        .into_iter()
-        .map(SessionRow::from)
-        .chain(children.into_iter().map(|(session, link)| SessionRow {
-            parent: link.parent(&session.machine_id),
-            reviewer: link.reviewer,
-            background: link.background(),
-            ..SessionRow::from(session)
-        }))
-        .collect())
+    Ok(overlaid_rows(&app, &fleet, &rows))
 }
 
 /// Normalizes a machine name to the lowercase hyphenated form agents use in
@@ -208,53 +195,23 @@ pub async fn agent_session_find(
 
     // 1. Check the in-memory session mirror (live, recent external, and child sessions).
     let rows = app.state::<Arc<SessionMirror>>().current();
-    let mirror_sessions = overlaid(&app, &fleet, &rows)
+    let best_mirror = overlaid_rows(&app, &fleet, &rows)
         .into_iter()
-        .map(|s| (s, None))
-        .chain(
-            overlaid_children(&fleet, &rows)
-                .into_iter()
-                .map(|(s, link)| (s, Some(link))),
-        );
-    let mut best_mirror: Option<(
-        beep_proto::MachineSession,
-        Option<crate::fleet::session_mirror::Link>,
-    )> = None;
+        .filter(|cand| {
+            cand.id == session
+                && wanted_machine.is_none_or(|wanted| {
+                    machine_matches(wanted, &cand.machine_id, &cand.machine_name)
+                })
+        })
+        .max_by_key(|cand| {
+            (
+                prefer_id == Some(cand.machine_id.as_str()),
+                cand.last_activity,
+            )
+        });
 
-    for (cand, link) in mirror_sessions {
-        if cand.id != session {
-            continue;
-        }
-        if let Some(wanted) = wanted_machine
-            && !machine_matches(wanted, &cand.machine_id, &cand.machine_name)
-        {
-            continue;
-        }
-        let better = match &best_mirror {
-            None => true,
-            Some((prev, _)) => {
-                let is_pref = prefer_id == Some(cand.machine_id.as_str());
-                let prev_pref = prefer_id == Some(prev.machine_id.as_str());
-                (is_pref && !prev_pref)
-                    || (is_pref == prev_pref && cand.last_activity > prev.last_activity)
-            }
-        };
-        if better {
-            best_mirror = Some((cand, link));
-        }
-    }
-
-    if let Some((found, link)) = best_mirror {
-        let row = match link {
-            Some(link) => SessionRow {
-                parent: link.parent(&found.machine_id),
-                reviewer: link.reviewer,
-                background: link.background(),
-                ..SessionRow::from(found)
-            },
-            None => SessionRow::from(found),
-        };
-        return Ok(Some(row));
+    if let Some(found) = best_mirror {
+        return Ok(Some(found));
     }
 
     // Resolve optional machine filter to an EndpointId when a mesh is loaded.
@@ -278,42 +235,26 @@ pub async fn agent_session_find(
         }
     };
 
+    let titled = |mut found: beep_proto::MachineSession| {
+        if let Some(mesh) = fleet.mesh() {
+            beep_fleet::session_titles::apply(&mesh, &mut found);
+        }
+        SessionRow::from(found)
+    };
+
     // 2. Check desktop search index copies (instant, includes archived & offline machines).
     #[cfg(desktop)]
     if let Some((peer, found_id, activity_ms, meta)) =
         crate::palette_store::copies::find_session(&app, &session, target_ep, prefer_ep).await
+        && let Some(found) = crate::palette_store::indexed_session(
+            peer.to_string(),
+            fleet.host_of(peer).name,
+            &found_id,
+            activity_ms,
+            &meta,
+        )
     {
-        let mut found = beep_proto::MachineSession {
-            machine_id: peer.to_string(),
-            machine_name: fleet.host_of(peer).name,
-            id: meta.managed.clone().unwrap_or(found_id),
-            agent: meta.agent,
-            title: meta.title,
-            cwd: meta.cwd,
-            status: beep_proto::AgentStatus::Ended {},
-            doing: None,
-            started_at: std::time::UNIX_EPOCH
-                .checked_add(std::time::Duration::from_secs(meta.started_at))
-                .unwrap_or(std::time::UNIX_EPOCH),
-            last_activity: std::time::UNIX_EPOCH
-                .checked_add(std::time::Duration::from_millis(activity_ms))
-                .unwrap_or(std::time::UNIX_EPOCH),
-            external: meta.managed.is_none(),
-            question: None,
-            subagents: 0,
-            model: None,
-            assistant: false,
-            reply: None,
-            changes: None,
-            account: None,
-            persona: None,
-            place: None,
-            continues: None,
-        };
-        if let Some(mesh) = fleet.mesh() {
-            beep_fleet::session_titles::apply(&mesh, &mut found);
-        }
-        return Ok(Some(SessionRow::from(found)));
+        return Ok(Some(titled(found)));
     }
 
     // 3. Query online nodes directly (covers mobile and newly created unindexed sessions).
@@ -328,14 +269,10 @@ pub async fn agent_session_find(
     }
 
     // Check the preferred machine first to avoid unnecessary fan-out when local.
-    if let Some(pref) = prefer_ep
-        && candidates.contains(&pref)
-        && let Some(mut found) = direct::find_session(&fleet, pref, &session).await
+    if let Some(pref) = prefer_ep.filter(|p| candidates.contains(p))
+        && let Some(found) = direct::find_session(&fleet, pref, &session).await
     {
-        if let Some(mesh) = fleet.mesh() {
-            beep_fleet::session_titles::apply(&mesh, &mut found);
-        }
-        return Ok(Some(SessionRow::from(found)));
+        return Ok(Some(titled(found)));
     }
 
     use futures::{StreamExt, stream};
@@ -345,8 +282,7 @@ pub async fn agent_session_find(
         .collect();
     let mut found_all: Vec<beep_proto::MachineSession> = stream::iter(rest)
         .map(|machine| {
-            let fleet = fleet.inner().clone();
-            let session = session.clone();
+            let (fleet, session) = (fleet.inner().clone(), session.clone());
             async move { direct::find_session(&fleet, machine, &session).await }
         })
         .buffer_unordered(4)
@@ -355,14 +291,7 @@ pub async fn agent_session_find(
         .await;
     found_all.sort_by_key(|s| std::cmp::Reverse(s.last_activity));
 
-    if let Some(mut found) = found_all.into_iter().next() {
-        if let Some(mesh) = fleet.mesh() {
-            beep_fleet::session_titles::apply(&mesh, &mut found);
-        }
-        return Ok(Some(SessionRow::from(found)));
-    }
-
-    Ok(None)
+    Ok(found_all.into_iter().next().map(titled))
 }
 
 /// Saves the user's title independently of the agent's generated title.
@@ -443,27 +372,21 @@ pub async fn agent_start(
     assistant: Option<bool>,
     account: Option<String>,
 ) -> Result<Started> {
-    let images = uploads(images.unwrap_or_default())?;
-    let account = account.as_deref().map(AccountName::from_str).transpose()?;
-
-    if let Some(machine) = &machine_id {
-        fleet.machine(machine)?;
-    }
-
-    let request = StartAgentSession {
+    let (request, images) = start_request(
+        &fleet,
         machine_id,
         agent,
         cwd,
         prompt,
-        needs: Vec::new(),
         model,
         effort,
         fast,
         checkout,
-        assistant: assistant.unwrap_or(false),
+        &images.unwrap_or_default(),
+        assistant,
         account,
-        continues: None,
-    };
+        None,
+    )?;
     let started = direct::start(&fleet, request, images).await?;
     Ok(Started {
         session: started.session.into(),
@@ -815,16 +738,18 @@ pub async fn agent_modes(
         agent,
         session,
     };
-    let modes = {
-        let machine = fleet.machine(&request.machine_id)?;
-        let read = direct::modes(&fleet, machine, &request);
-        let step = "reading the session's modes";
-        known(
-            fleet
-                .asked(machine, &request.session, step, SMALL_LIMIT, read)
-                .await,
-        )
-    }?;
+    let machine = fleet.machine(&request.machine_id)?;
+    let modes = known(
+        fleet
+            .asked(
+                machine,
+                &request.session,
+                "reading the session's modes",
+                SMALL_LIMIT,
+                direct::modes(&fleet, machine, &request),
+            )
+            .await,
+    )?;
     Ok(modes.map(Into::into))
 }
 
@@ -842,16 +767,18 @@ pub async fn agent_tasks(
         agent,
         session,
     };
-    let tasks = {
-        let machine = fleet.machine(&request.machine_id)?;
-        let read = direct::tasks(&fleet, machine, &request);
-        let step = "reading the session's background commands";
-        known(
-            fleet
-                .asked(machine, &request.session, step, SMALL_LIMIT, read)
-                .await,
-        )
-    }?;
+    let machine = fleet.machine(&request.machine_id)?;
+    let tasks = known(
+        fleet
+            .asked(
+                machine,
+                &request.session,
+                "reading the session's background commands",
+                SMALL_LIMIT,
+                direct::tasks(&fleet, machine, &request),
+            )
+            .await,
+    )?;
     Ok(tasks.map(|tasks| tasks.tasks).unwrap_or_default())
 }
 
@@ -884,7 +811,7 @@ pub async fn agent_relocate(
         )
         .await?;
     // The settled job lists the machine again and has the lists ask it.
-    crate::fleet::home_signal::poke(&app);
+    crate::fleet::view_signal::poke_home(&app);
     Ok(())
 }
 

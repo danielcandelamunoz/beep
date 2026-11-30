@@ -2,12 +2,14 @@
 //! updates as the webview joins them: when its run ends or it idles, when its
 //! window hides, when the follow ends, and at most once a minute while it runs.
 
-use super::pace::{Pushed, UpdateKind, join_view, running};
+use super::pace::{Pushed, UpdateKind, running};
 use crate::agents::{
     kept_transcripts::{KeptTranscript, KeptTranscripts, SessionKey},
     sessions::SessionPage,
 };
-use beep_proto::{AgentSessionView, node::agent::SessionCursor};
+#[cfg(test)]
+use beep_proto::AgentSessionView;
+use beep_proto::node::agent::SessionCursor;
 use serde_json::Value;
 use std::{
     sync::Arc,
@@ -23,22 +25,12 @@ pub(super) struct Held {
     pub(super) cursor: SessionCursor,
 }
 
-/// The updates since the page was last written, joined as they came, still
-/// typed: they become a page only when written.
-struct Fresh {
-    view: AgentSessionView,
-    cursor: SessionCursor,
-    /// They go on after the held page rather than replace it.
-    append: bool,
-}
-
 pub(super) struct Keeper {
     kept: Arc<KeptTranscripts>,
     key: SessionKey,
-    /// The page last written, or kept before this follow.
+    /// The page last written, or kept before this follow, with new updates joined in.
     held: Option<Held>,
-    /// What changed since.
-    fresh: Option<Fresh>,
+    dirty: bool,
     written: Option<Instant>,
     /// The page kept before this follow was read as the base for its first update.
     loaded: bool,
@@ -50,7 +42,7 @@ impl Keeper {
             kept,
             key,
             held: None,
-            fresh: None,
+            dirty: false,
             written: None,
             loaded: false,
         }
@@ -61,7 +53,7 @@ impl Keeper {
         let append = matches!(pushed.kind, UpdateKind::Delta) || pushed.resumed;
 
         // A follow going on from the webview's cursor joins the page kept before.
-        if append && self.held.is_none() && self.fresh.is_none() && !self.loaded {
+        if append && self.held.is_none() && !self.loaded {
             self.loaded = true;
             self.held = match self.kept.read(self.key.clone()).await {
                 Ok(Some(KeptTranscript {
@@ -76,26 +68,17 @@ impl Keeper {
             };
         }
 
-        self.fresh = match self.fresh.take() {
-            Some(mut fresh) if append => {
-                match join_view(&mut fresh.view, pushed.view.clone(), pushed.cursor.start) {
-                    None => {
-                        fresh.cursor = pushed.cursor.clone();
-                        Some(fresh)
-                    }
-                    // A gap: nothing is kept until the next snapshot.
-                    Some(_) => {
-                        self.held = None;
-                        None
-                    }
-                }
+        let page = match serde_json::to_value(SessionPage::from(pushed.view.clone())) {
+            Ok(page) => page,
+            Err(e) => {
+                log::warn!("keeping the transcript: {e}");
+                self.held = None;
+                self.dirty = false;
+                return;
             }
-            _ => Some(Fresh {
-                view: pushed.view.clone(),
-                cursor: pushed.cursor.clone(),
-                append,
-            }),
         };
+        self.held = join(self.held.take(), append, page, &pushed.cursor);
+        self.dirty = self.held.is_some();
 
         if !running(&pushed.view)
             || self
@@ -108,25 +91,15 @@ impl Keeper {
 
     /// When the page is next due while the session runs.
     pub(super) fn due(&self) -> Option<Instant> {
-        self.fresh.as_ref()?;
+        self.dirty.then_some(())?;
         self.written.map(|written| written + RUNNING_EVERY)
     }
 
     /// Writes the page at `now` if it changed.
     pub(super) fn write(&mut self, now: Instant) {
-        let Some(fresh) = self.fresh.take() else {
+        if !std::mem::take(&mut self.dirty) {
             return;
-        };
-        let page = match serde_json::to_value(SessionPage::from(fresh.view)) {
-            Ok(page) => page,
-            Err(e) => {
-                log::warn!("keeping the transcript: {e}");
-                self.held = None;
-                return;
-            }
-        };
-        self.held = join(self.held.take(), fresh.append, page, &fresh.cursor);
-
+        }
         let Some(held) = &self.held else {
             return;
         };

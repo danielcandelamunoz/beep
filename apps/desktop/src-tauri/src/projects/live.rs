@@ -11,7 +11,6 @@ use crate::{
     },
 };
 use beep_fleet::{Changed, ProjectRead};
-use beep_proto::ProjectRunDetail;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     sync::{Arc, Mutex},
@@ -291,72 +290,37 @@ pub(crate) fn changed(app: &AppHandle, changed: Changed) {
 }
 
 /// Tells the page of a mesh project that it polls, then reads the host again every
-/// [`POLL_EVERY`]. Lists, runs and each selected run's detail signal only when they differ from
-/// the last read, apart from the time they were read.
+/// [`POLL_EVERY`].
 async fn poll(app: AppHandle, fleet: Arc<beep_fleet::Session>, project_id: Uuid, project: String) {
-    let mut before_lists = None;
-    let mut before_runs = None;
-    let mut before_details: BTreeMap<SelectedRun, Result<ProjectRunDetail, String>> =
-        BTreeMap::new();
     let mut ticks = interval(POLL_EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
         ticks.tick().await;
         let selected = app.state::<Followed>().selected(project_id);
-        let details = selected.iter().map(|run| async {
-            let read = fleet.run(&project, run.host.as_deref(), run.id, true).await;
-            (run.clone(), read.map_err(|error| error.to_string()))
-        });
+        let details = selected
+            .iter()
+            .map(|run| fleet.run(&project, run.host.as_deref(), run.id, true));
         let (lists, runs, details) = tokio::join!(
             fleet.lists(&project, true),
             fleet.runs(&project, true),
             futures::future::join_all(details),
         );
-        let lists_changed = match lists {
-            Ok(mut lists) => {
-                lists.lists.synced_at = None;
-                let changed = before_lists.as_ref() != Some(&lists);
-                before_lists = Some(lists);
-                changed
-            }
-            Err(error) => {
-                log::debug!("project lists source: {error}");
-                false
-            }
-        };
-        // The times read change on every read: they alone send the runs, for the page's label,
-        // and the page does not draw for them.
-        let runs_changed = match runs {
-            Ok(runs) => {
-                let changed = before_runs.as_ref() != Some(&runs);
-                before_runs = Some(runs.clone());
-                changed.then_some(runs)
-            }
-            Err(error) => {
-                log::debug!("project runs source: {error}");
-                None
-            }
-        };
-        let mut detail_changed = false;
-        before_details.retain(|run, _| selected.contains(run));
+        let lists_read = lists.ok();
+        let runs_read = runs.ok();
+        let detail_changed = details.iter().any(std::result::Result::is_ok);
 
-        for (run, read) in details {
-            detail_changed |= before_details.get(&run) != Some(&read);
-            before_details.insert(run, read);
-        }
-
-        if lists_changed || runs_changed.is_some() || detail_changed {
+        if lists_read.is_some() || runs_read.is_some() || detail_changed {
             emit(
                 &app,
                 &LiveRow {
                     project_id,
                     live: Some(false),
                     polling_why: Some(POLLING_WHY.into()),
-                    lists: lists_changed,
-                    runs: runs_changed.is_some() || detail_changed,
-                    lists_read: before_lists.clone().filter(|_| lists_changed),
-                    runs_read: runs_changed,
+                    lists: lists_read.is_some(),
+                    runs: runs_read.is_some() || detail_changed,
+                    lists_read,
+                    runs_read,
                     views: Vec::new(),
                 },
             );
@@ -369,6 +333,18 @@ async fn poll(app: AppHandle, fleet: Arc<beep_fleet::Session>, project_id: Uuid,
 fn emit(app: &AppHandle, row: &LiveRow) {
     if app.state::<Followed>().contains(row.project_id) {
         ring(app, Change::Project(row.clone()));
+    }
+}
+
+fn push_view<T: serde::Serialize>(
+    views: &mut Vec<View>,
+    command: &'static str,
+    args: serde_json::Value,
+    read: Result<T>,
+) {
+    match read {
+        Ok(value) => views.extend(View::new(command, args, value)),
+        Err(error) => views.push(View::failed(command, args, &error.to_string())),
     }
 }
 
@@ -387,17 +363,7 @@ pub(crate) async fn emit_snapshot(app: &AppHandle, mut row: LiveRow) {
                     .await
             }
         };
-
-        match lists {
-            Ok(value) => row
-                .views
-                .extend(View::new("center_project_lists", args.clone(), value)),
-            Err(error) => row.views.push(View::failed(
-                "center_project_lists",
-                args.clone(),
-                &error.to_string(),
-            )),
-        }
+        push_view(&mut row.views, "center_project_lists", args.clone(), lists);
     }
 
     if row.runs {
@@ -407,17 +373,8 @@ pub(crate) async fn emit_snapshot(app: &AppHandle, mut row: LiveRow) {
                 crate::projects::runs::center_project_runs(app.state(), row.project_id, false).await
             }
         };
+        push_view(&mut row.views, "center_project_runs", args, runs);
 
-        match runs {
-            Ok(value) => row
-                .views
-                .extend(View::new("center_project_runs", args, value)),
-            Err(error) => row.views.push(View::failed(
-                "center_project_runs",
-                args,
-                &error.to_string(),
-            )),
-        }
         // The poll read each selected detail just now, so a held one is used; a stale one reads.
         let reads = app.state::<Followed>().selected(row.project_id).into_iter().map(|run| {
             let args = serde_json::json!({ "projectId": row.project_id, "runId": run.id, "host": run.host });
@@ -436,15 +393,7 @@ pub(crate) async fn emit_snapshot(app: &AppHandle, mut row: LiveRow) {
         });
 
         for (args, read) in futures::future::join_all(reads).await {
-            match read {
-                Ok(value) => row
-                    .views
-                    .extend(View::new("center_project_run", args, value)),
-                Err(error) => {
-                    row.views
-                        .push(View::failed("center_project_run", args, &error.to_string()))
-                }
-            }
+            push_view(&mut row.views, "center_project_run", args, read);
         }
     }
 

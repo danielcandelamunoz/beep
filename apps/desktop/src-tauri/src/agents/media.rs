@@ -354,22 +354,14 @@ async fn trim_open_files(dir: &Path, keep: Option<&Path>) {
     }
 }
 
-struct OpenCopy {
-    path: PathBuf,
-    size: u64,
-    opened: SystemTime,
-}
-
 async fn prune_open_files(
     dir: &Path,
     keep: Option<&Path>,
     now: SystemTime,
     budget: u64,
 ) -> std::io::Result<()> {
-    let metadata = match tokio::fs::symlink_metadata(dir).await {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
+    let Ok(metadata) = tokio::fs::symlink_metadata(dir).await else {
+        return Ok(());
     };
     if !metadata.file_type().is_dir() {
         return Ok(());
@@ -379,53 +371,39 @@ async fn prune_open_files(
     let mut copies = Vec::new();
     while let Some(entry) = entries.next_entry().await? {
         let name = entry.file_name();
-        let Some((key, name)) = name.to_str().and_then(|name| name.split_once('-')) else {
+        let Some((key, rest)) = name.to_str().and_then(|s| s.split_once('-')) else {
             continue;
         };
-        if key.len() != 16
-            || !key
+        if key.len() == 16
+            && key
                 .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            || name.is_empty()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && !rest.is_empty()
         {
-            continue;
-        }
-        let metadata = tokio::fs::symlink_metadata(entry.path()).await?;
-        if metadata.file_type().is_file() {
-            copies.push(OpenCopy {
-                path: entry.path(),
-                size: metadata.len(),
-                opened: metadata.modified()?,
-            });
+            let meta = tokio::fs::symlink_metadata(entry.path()).await?;
+            if meta.file_type().is_file() {
+                copies.push((entry.path(), meta.len(), meta.modified()?));
+            }
         }
     }
-    copies.sort_by_key(|copy| std::cmp::Reverse(copy.opened));
+    copies.sort_by_key(|(_, _, opened)| std::cmp::Reverse(*opened));
 
-    let expired = |copy: &OpenCopy| now.duration_since(copy.opened).unwrap_or_default() > KEEP;
-    // External viewers may still read the newest copy. Keep it until it ages
-    // out, even when that one file exceeds the normal store budget.
+    let expired = |opened| now.duration_since(opened).unwrap_or_default() > KEEP;
     let keep = copies
         .iter()
-        .find(|copy| Some(copy.path.as_path()) == keep)
-        .or_else(|| copies.first().filter(|copy| !expired(copy)))
-        .map(|copy| copy.path.clone());
-    let mut held = copies
-        .iter()
-        .find(|copy| Some(&copy.path) == keep.as_ref())
-        .map_or(0, |copy| copy.size);
+        .find(|(path, _, _)| Some(path.as_path()) == keep)
+        .or_else(|| copies.first().filter(|(_, _, opened)| !expired(*opened)))
+        .map(|(path, size, _)| (path.clone(), *size));
+    let mut held = keep.as_ref().map_or(0, |(_, size)| *size);
 
-    for copy in copies {
-        if Some(&copy.path) == keep.as_ref() {
+    for (path, size, opened) in copies {
+        if keep.as_ref().is_some_and(|(k, _)| *k == path) {
             continue;
         }
-        if expired(&copy) || copy.size > budget.saturating_sub(held) {
-            match tokio::fs::remove_file(copy.path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
+        if expired(opened) || size > budget.saturating_sub(held) {
+            let _ = tokio::fs::remove_file(path).await;
         } else {
-            held = held.saturating_add(copy.size);
+            held = held.saturating_add(size);
         }
     }
     Ok(())
@@ -433,7 +411,10 @@ async fn prune_open_files(
 
 /// Downloads a file in bounded chunks. The guarded temporary file disappears
 /// on errors and cancellation; callers only publish complete downloads.
-async fn download_file<F>(dir: &Path, mut read: impl FnMut(u64) -> F + Send) -> Result<TempPath>
+pub(super) async fn download_file<F>(
+    dir: &Path,
+    mut read: impl FnMut(u64) -> F + Send,
+) -> Result<TempPath>
 where
     F: Future<Output = Result<AgentFileChunk>> + Send,
 {

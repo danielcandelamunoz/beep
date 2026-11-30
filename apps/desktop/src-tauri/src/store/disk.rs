@@ -4,11 +4,28 @@ use anyhow::Context;
 use std::{
     fs,
     path::Path,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError, mpsc},
+    thread,
 };
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Spawns a named background disk-writer thread reading items from a channel.
+pub(crate) fn spawn_worker<T: Send + 'static>(
+    name: impl Into<String>,
+    run: impl FnOnce(mpsc::Receiver<T>) + Send + 'static,
+) -> mpsc::Sender<T> {
+    let (tx, rx) = mpsc::channel();
+    let name = name.into();
+    if let Err(e) = thread::Builder::new()
+        .name(name.clone())
+        .spawn(move || run(rx))
+    {
+        log::warn!("starting the {name} worker: {e}");
+    }
+    tx
 }
 
 /// Writes `bytes` to `path` through a `.part` sibling so a reader never sees

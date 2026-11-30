@@ -10,7 +10,7 @@ use beep_proto::{
     AgentHost, Machine, MachineApp, MachineDetails, MachineDisk, MachineEnv, MachineGpu,
     MachineLogin, MachineStats, MachineTool, MachineTraffic, TrafficCounter, UpdatableMachine,
     node::{
-        AppInfo, AppName, DiskUsage, EnvReport, GpuInfo, StatsReport,
+        AppName, EnvReport, GpuInfo, StatsReport,
         agent::agent_of,
         status::{PROTOCOL, Report},
         traffic::TrafficReport,
@@ -243,8 +243,7 @@ impl Shared {
             .iter()
             .filter_map(|(id, peer)| {
                 let at = if peer.online { now } else { peer.seen_at? };
-                let ms = at.duration_since(UNIX_EPOCH).ok()?.as_millis();
-                Some((id.to_string(), u64::try_from(ms).ok()?))
+                Some((id.to_string(), crate::beep::epoch_ms(at)))
             })
             .collect()
     }
@@ -430,7 +429,15 @@ impl Status {
                 Some(MachineStats {
                     id: peer.device.id.to_string(),
                     sampled_at: *at,
-                    disks: report.disks.iter().cloned().map(machine_disk).collect(),
+                    disks: report
+                        .disks
+                        .iter()
+                        .map(|d| MachineDisk {
+                            path: d.path.clone(),
+                            free_bytes: d.free_bytes,
+                            total_bytes: d.total_bytes,
+                        })
+                        .collect(),
                     memory_used_mb: report.memory_used_mb,
                     memory_total_mb: report.memory_total_mb,
                     load: report.load,
@@ -484,15 +491,16 @@ impl Status {
     /// The machines that are on and update over `update/1`. Their agent
     /// sessions are not counted: the update itself asks.
     pub fn updatable(&self) -> Vec<UpdatableMachine> {
-        let updates = |peer: &Peer| {
-            self.shared
-                .machines
-                .offers_protocol(peer.device.id, update::PROTOCOL)
-        };
         self.shared
             .peers()
             .values()
-            .filter(|peer| peer.online && updates(peer))
+            .filter(|peer| {
+                peer.online
+                    && self
+                        .shared
+                        .machines
+                        .offers_protocol(peer.device.id, update::PROTOCOL)
+            })
             .map(|peer| UpdatableMachine {
                 id: peer.device.id.to_string(),
                 agent_sessions: 0,
@@ -505,20 +513,21 @@ impl Status {
     #[cfg(desktop)]
     pub fn behind(&self, latest: &semver::Version) -> Vec<Device> {
         let me = self.shared.machines.me();
-        let updates = |peer: &Peer| {
-            self.shared
-                .machines
-                .offers_protocol(peer.device.id, update::PROTOCOL)
-        };
         self.shared
             .peers()
             .values()
-            .filter(|peer| peer.online && updates(peer) && peer.device.id != me)
             .filter(|peer| {
-                peer.version
-                    .as_deref()
-                    .and_then(|version| semver::Version::parse(version).ok())
-                    .is_some_and(|version| version < *latest)
+                peer.online
+                    && peer.device.id != me
+                    && self
+                        .shared
+                        .machines
+                        .offers_protocol(peer.device.id, update::PROTOCOL)
+                    && peer
+                        .version
+                        .as_deref()
+                        .and_then(|v| semver::Version::parse(v).ok())
+                        .is_some_and(|v| v < *latest)
             })
             .map(|peer| peer.device.clone())
             .collect()
@@ -732,22 +741,14 @@ fn retry_due(ended: Instant) -> bool {
     ended.elapsed() >= RETRY
 }
 
-/// This Mac's Unix time in milliseconds.
-fn unix_ms() -> Option<u64> {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-    u64::try_from(since.as_millis()).ok()
-}
-
 /// The beep-node the machine runs, when it says, and how far its clock is
 /// ahead of ours, measured over the same round trip.
 async fn node_version(client: &PeerClient) -> Option<(String, Option<i64>)> {
-    let before = unix_ms();
+    let before = crate::beep::epoch_ms(SystemTime::now());
     let (_tx, mut rx) = client.open(version::PROTOCOL).await.ok()?;
     let Version { version, now_ms } = rx.recv().await.ok()??;
-    let offset = match (before, unix_ms(), now_ms) {
-        (Some(before), Some(after), Some(remote)) => clock_offset_ms(before, after, remote),
-        _ => None,
-    };
+    let after = crate::beep::epoch_ms(SystemTime::now());
+    let offset = now_ms.and_then(|remote| clock_offset_ms(before, after, remote));
     Some((version, offset))
 }
 
@@ -842,23 +843,15 @@ fn machine_details(id: String, env: Option<EnvReport>) -> MachineDetails {
             .apps
             .into_iter()
             .filter(|app| app.name != AppName::Unknown)
-            .map(machine_app)
+            .map(|app| MachineApp {
+                name: match (app.name, &app.version) {
+                    (AppName::UnrealEngine, Some(v)) => format!("{} {v}", app.name),
+                    _ => app.name.to_string(),
+                },
+                version: app.version,
+            })
             .collect(),
         gpus: env.gpus.into_iter().map(machine_gpu).collect(),
-    }
-}
-
-/// "Unreal Engine 5.4" for the engine, whose versions are part of its name.
-fn machine_app(app: AppInfo) -> MachineApp {
-    match (app.name, &app.version) {
-        (AppName::UnrealEngine, Some(version)) => MachineApp {
-            name: format!("{} {version}", app.name),
-            version: app.version,
-        },
-        _ => MachineApp {
-            name: app.name.to_string(),
-            version: app.version,
-        },
     }
 }
 
@@ -868,14 +861,6 @@ fn machine_gpu(gpu: GpuInfo) -> MachineGpu {
         model: gpu.model,
         vram_mb: gpu.vram_mb,
         driver: gpu.driver,
-    }
-}
-
-fn machine_disk(disk: DiskUsage) -> MachineDisk {
-    MachineDisk {
-        path: disk.path,
-        free_bytes: disk.free_bytes,
-        total_bytes: disk.total_bytes,
     }
 }
 

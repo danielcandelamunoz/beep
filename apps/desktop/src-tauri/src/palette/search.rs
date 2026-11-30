@@ -6,13 +6,16 @@ use super::{
     lists::PaletteCache,
     projects::{Entry, Found, session_entry},
 };
-use crate::{error::Result, fleet::Fleet, palette_store::PaletteStore};
-use beep_proto::{AgentStatus, ImportedProject, MachineSession, node::agent::folded_at};
+use crate::{
+    error::Result,
+    fleet::Fleet,
+    palette_store::{PaletteStore, indexed_session},
+};
+use beep_proto::{ImportedProject, MachineSession, node::agent::folded_at};
 use regex::Regex;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, LazyLock},
-    time::{Duration, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
 
@@ -124,7 +127,13 @@ fn entries(
                 .unwrap_or(&hit.session);
             let session = match listed.get(&(found.machine.as_str(), id.as_ref())) {
                 Some(session) => (*session).clone(),
-                None => indexed_session(found, machine_name)?,
+                None => indexed_session(
+                    found.machine.clone(),
+                    machine_name.to_owned(),
+                    &hit.session,
+                    hit.activity,
+                    hit.metadata.as_ref()?,
+                )?,
             };
             Some((session, found))
         })
@@ -150,37 +159,6 @@ fn entries(
         })
         .take(MOST_HITS)
         .collect()
-}
-
-fn indexed_session(found: &Found, machine_name: &str) -> Option<MachineSession> {
-    let hit = &found.hit;
-    let metadata = hit.metadata.as_ref()?;
-    Some(MachineSession {
-        machine_id: found.machine.clone(),
-        machine_name: machine_name.to_owned(),
-        id: metadata
-            .managed
-            .clone()
-            .unwrap_or_else(|| hit.session.clone()),
-        agent: metadata.agent.clone(),
-        title: metadata.title.clone(),
-        cwd: metadata.cwd.clone(),
-        status: AgentStatus::Ended {},
-        doing: None,
-        started_at: UNIX_EPOCH.checked_add(Duration::from_secs(metadata.started_at))?,
-        last_activity: UNIX_EPOCH.checked_add(Duration::from_millis(hit.activity))?,
-        external: metadata.managed.is_none(),
-        question: None,
-        subagents: 0,
-        model: None,
-        assistant: false,
-        reply: None,
-        changes: None,
-        account: None,
-        persona: None,
-        place: None,
-        continues: None,
-    })
 }
 
 /// One line from the first text that holds a query word, without the files

@@ -8,7 +8,7 @@
 use super::index::build_index;
 use crate::{
     agents::overlay::overlaid,
-    center::{section, sections::mesh_imports},
+    center::{mesh_imports, section},
     fleet::{Fleet, session_mirror::SessionMirror},
     palette_store::{
         PaletteStore,
@@ -225,10 +225,13 @@ async fn read_local_lists(app: &AppHandle) {
     let read = store.ticket();
     let projects = mesh_imports(&fleet, &session).await;
     store.project_list(app, read, projects);
-    let machines = fleet.status().machines();
-    store.update(app, |lists| {
-        lists.machines = Some(machines);
-    });
+    let mut machines = fleet.status().machines();
+    for machine in &mut machines {
+        machine.seen_at = std::time::UNIX_EPOCH;
+    }
+    if store.read(|lists| lists.machines.as_ref() != Some(&machines)) {
+        store.update(app, |lists| lists.machines = Some(machines));
+    }
 }
 
 /// Each project's are read on a machine.

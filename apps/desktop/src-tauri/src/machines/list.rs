@@ -9,7 +9,9 @@ use crate::{
     store::lock,
 };
 use beep_projects::imports::found::MachineFound;
-use beep_proto::{Machine, MachineEnv, Terminal, node::AdapterInstall, node::device::PROTOCOL};
+use beep_proto::{
+    Machine, MachineEnv, Terminal, TerminalState, node::AdapterInstall, node::device::PROTOCOL,
+};
 use futures::future::BoxFuture;
 use iroh::EndpointId;
 use serde::Serialize;
@@ -21,6 +23,47 @@ use std::{
 };
 use tauri::{AppHandle, State};
 use tokio::sync::mpsc::{self, error::TrySendError};
+use uuid::Uuid;
+
+/// One terminal as the window shows it.
+#[derive(Clone, Debug, Serialize)]
+pub struct TerminalRow {
+    pub(crate) id: Uuid,
+    /// `org/repo`, or empty for a terminal of no project.
+    pub(crate) project: String,
+    pub(crate) machine_id: String,
+    pub(crate) machine_name: String,
+    pub(crate) name: String,
+    pub(crate) command: String,
+    pub(crate) cwd: String,
+    /// `running`, `exited`, `stopped`, `offline` or `gone`.
+    pub(crate) state: &'static str,
+    /// How it exited, when it did on its own.
+    pub(crate) code: Option<i32>,
+    /// In milliseconds since the Unix epoch.
+    pub(crate) started_at: u64,
+}
+
+impl From<Terminal> for TerminalRow {
+    fn from(t: Terminal) -> Self {
+        let code = match t.state {
+            TerminalState::Exited { code } => code,
+            _ => None,
+        };
+        Self {
+            id: t.id,
+            project: t.project,
+            machine_id: t.machine_id,
+            machine_name: t.machine_name,
+            name: t.name,
+            command: t.command,
+            cwd: t.cwd,
+            state: t.state.into(),
+            code,
+            started_at: epoch_ms(t.started_at),
+        }
+    }
+}
 
 /// A machine that serves `device/1`.
 #[derive(Debug, Serialize)]
@@ -168,7 +211,7 @@ impl<T: Clone + Send + 'static> Held<T> {
                 return;
             }
 
-            crate::fleet::home_signal::poke(&app);
+            crate::fleet::view_signal::poke_home(&app);
         }));
     }
 
@@ -180,7 +223,7 @@ impl<T: Clone + Send + 'static> Held<T> {
         same: fn(&T, &T) -> bool,
     ) -> Vec<T> {
         if self.finish(ask.await, same) {
-            crate::fleet::home_signal::poke(app);
+            crate::fleet::view_signal::poke_home(app);
         }
 
         self.last()
@@ -212,7 +255,7 @@ impl<T: Clone + Send + 'static> Held<T> {
 #[derive(Default)]
 pub struct MachineLists {
     /// The terminals on the other machines of the mesh, as they stand.
-    pub(crate) terminals: Arc<Held<Terminal>>,
+    pub(crate) terminals: Arc<Held<TerminalRow>>,
     /// The checkouts each machine of the mesh named last.
     found: Mutex<Vec<MachineFound>>,
 }

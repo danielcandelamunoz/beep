@@ -22,7 +22,6 @@ use iroh::EndpointId;
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
-    hash::{DefaultHasher, Hasher},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -518,8 +517,8 @@ struct Answer {
 
 struct Listed {
     keys: Vec<MachineFolders>,
-    /// A fingerprint of the rows last sent, so a list is not kept twice.
-    sent: Option<u64>,
+    /// The rows last sent, so a list is not sent twice.
+    sent: Option<Vec<MachineSession>>,
     /// The windows showing it, by label.
     holders: HashSet<String>,
 }
@@ -580,7 +579,7 @@ impl Lists {
         self.lists.insert(
             list,
             Listed {
-                sent: rows.as_deref().map(fingerprint),
+                sent: rows.clone(),
                 keys,
                 holders,
             },
@@ -833,9 +832,8 @@ impl Lists {
             let Some(listed) = self.lists.get_mut(&id) else {
                 continue;
             };
-            let print = fingerprint(&rows);
-            if listed.sent != Some(print) {
-                listed.sent = Some(print);
+            if listed.sent.as_ref() != Some(&rows) {
+                listed.sent = Some(rows.clone());
                 sent.push((id, rows));
             }
         }
@@ -853,29 +851,6 @@ impl Lists {
 
         Some(rows)
     }
-}
-
-/// A hash of the rows as they serialize, which is all a window sees of them.
-fn fingerprint(rows: &[MachineSession]) -> u64 {
-    struct Hashing(DefaultHasher);
-
-    impl std::io::Write for Hashing {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.write(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let mut hashing = Hashing(DefaultHasher::new());
-    // A row that fails to serialize leaves the print as it was: the rows would still differ
-    // elsewhere, and a missed redraw heals at the next one.
-    let _ = serde_json::to_writer(&mut hashing, rows);
-
-    hashing.0.finish()
 }
 
 /// `key` to ask, unless it is being asked.

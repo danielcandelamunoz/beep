@@ -1,6 +1,9 @@
 //! What the desktop remembers of each node's answers.
 
-use crate::error::{DesktopError, Result};
+use crate::{
+    error::{DesktopError, Result},
+    store::lock,
+};
 use beep_proto::{
     AgentModels, CustomAgent, SessionId, SyncthingPlace, ToolUpdate,
     node::{
@@ -23,7 +26,7 @@ use std::{
     collections::{HashMap, HashSet},
     future::Future,
     hash::Hash,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{sync::oneshot, time::timeout};
@@ -116,21 +119,21 @@ where
     }
 
     pub(crate) fn put(&self, key: K, value: V) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         let ticket = Self::ticket(&mut held, &key);
         Self::store(&mut held, key, value, ticket);
     }
 
     /// A ticket for a read about to start; give it to [`Self::put_begun`] with its value.
     pub(crate) fn begin(&self, key: &K) -> u64 {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         Self::ticket(&mut held, key)
     }
 
     /// Stores `value` unless a read or write that began after `ticket` was stored first. False
     /// when dropped.
     pub(crate) fn put_begun(&self, key: K, value: V, ticket: u64) -> bool {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         if held.stored.get(&key).copied().unwrap_or(0) >= ticket {
             return false;
         }
@@ -159,16 +162,14 @@ where
     }
 
     pub(crate) fn peek(&self, key: &K) -> Option<V> {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.held)
             .known
             .get(key)
             .map(|kept| kept.value.clone())
     }
 
     pub(crate) fn edit(&self, key: &K, change: impl FnOnce(&mut V)) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         held.in_flight.remove(key);
         held.refresh_ids.remove(key);
         if let Some(kept) = held.known.get_mut(key) {
@@ -177,7 +178,7 @@ where
     }
 
     pub(crate) fn forget(&self, key: &K) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         held.in_flight.remove(key);
         held.refresh_ids.remove(key);
         held.known.remove(key);
@@ -185,7 +186,7 @@ where
     }
 
     pub(crate) fn forget_where(&self, pred: impl Fn(&K) -> bool) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         held.in_flight.retain(|key, _| !pred(key));
         held.refresh_ids.retain(|key, _| !pred(key));
         held.known.retain(|key, _| !pred(key));
@@ -193,7 +194,7 @@ where
     }
 
     fn peek_fresh(&self, key: &K, fresh_for: impl FnOnce(&V) -> Duration) -> Option<(V, bool)> {
-        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = lock(&self.held);
         let kept = held.known.get(key)?;
         let limit = fresh_for(&kept.value);
         Some((kept.value.clone(), kept.at.elapsed() >= limit))
@@ -210,7 +211,7 @@ where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = Result<V>> + Send + 'static,
     {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         if let Some(running) = held.in_flight.get(&key) {
             return running.clone();
         }
@@ -236,7 +237,7 @@ where
             };
 
             let should_notify = {
-                let mut held = this.held.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut held = lock(&this.held);
                 let valid = held.refresh_ids.get(&refresh_key) == Some(&refresh_id);
                 if valid {
                     held.in_flight.remove(&refresh_key);
@@ -350,7 +351,7 @@ where
         }
 
         {
-            let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+            let held = lock(&self.held);
             if held.in_flight.contains_key(&key) && held.waited.contains(&key) {
                 return None;
             }
@@ -361,11 +362,7 @@ where
             Ok(Ok(value)) => Some(Ok(value)),
             Ok(Err(err)) => Some(Err(DesktopError::from(err))),
             Err(_) => {
-                self.held
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .waited
-                    .insert(key);
+                lock(&self.held).waited.insert(key);
                 None
             }
         }
@@ -463,30 +460,19 @@ impl ToolPushes {
             _ => ToolPush::Refused,
         };
 
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.held)
             .insert(machine, push.clone())
             .is_none_or(|before| before != push)
     }
 
     pub(crate) fn get(&self, machine: EndpointId) -> Option<ToolPush> {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&machine)
-            .cloned()
+        lock(&self.held).get(&machine).cloned()
     }
 
     /// Drops `tool` from the list `machine` pushed, once it was installed there; the node's
     /// next list replaces it.
     pub(crate) fn installed(&self, machine: EndpointId, tool: Tool) {
-        if let Some(ToolPush::Pushed(list)) = self
-            .held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_mut(&machine)
-        {
+        if let Some(ToolPush::Pushed(list)) = lock(&self.held).get_mut(&machine) {
             list.retain(|update| update.tool != tool);
         }
     }
@@ -503,7 +489,7 @@ impl TerminalPushes {
     /// Takes the list a node pushed; anything else it said on the topic (an error from a node
     /// that predates it) leaves the machine without one.
     pub(crate) fn heard(&self, machine: EndpointId, value: Option<&Value>) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
 
         match value {
             Some(Value::Terminals(PtyReply::Terminals { terminals })) => {
@@ -516,70 +502,43 @@ impl TerminalPushes {
     }
 
     pub(crate) fn get(&self, machine: EndpointId) -> Option<Vec<Task>> {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&machine)
-            .cloned()
+        lock(&self.held).get(&machine).cloned()
     }
 
     /// The machine's subscription ended: what it pushed may be out of date.
     pub(crate) fn forget(&self, machine: EndpointId) {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&machine);
+        lock(&self.held).remove(&machine);
     }
+}
+
+fn projected<K, V>(ttl: u64, stale_ms: u64, limit: u64) -> Arc<Projected<K, V>>
+where
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+{
+    Projected::new(
+        Duration::from_secs(ttl),
+        Duration::from_millis(stale_ms),
+        Duration::from_secs(limit),
+    )
 }
 
 impl Default for Projections {
     fn default() -> Self {
         Self {
-            models: Projected::new(
-                Duration::from_secs(300),
-                Duration::from_millis(450),
-                Duration::from_secs(6),
-            ),
-            custom_agents: Projected::new(
-                Duration::from_secs(30),
-                Duration::from_millis(450),
-                Duration::from_secs(5),
-            ),
-            harnesses: Projected::new(
-                Duration::from_secs(300),
-                Duration::from_millis(500),
-                Duration::from_secs(8),
-            ),
-            git_state: Projected::new(
-                Duration::from_secs(10),
-                Duration::from_millis(450),
-                Duration::from_secs(5),
-            ),
+            models: projected(300, 450, 6),
+            custom_agents: projected(30, 450, 5),
+            harnesses: projected(300, 500, 8),
+            git_state: projected(10, 450, 5),
             devices: Projected::new(
                 Duration::from_secs(10),
                 Duration::from_millis(600),
                 DEVICE_LIST_LIMIT + Duration::from_secs(5),
             ),
-            reviews: Projected::new(
-                Duration::from_secs(8),
-                Duration::from_millis(450),
-                Duration::from_secs(5),
-            ),
-            search: Projected::new(
-                Duration::from_secs(60),
-                Duration::from_millis(450),
-                Duration::from_secs(4),
-            ),
-            syncthing: Projected::new(
-                Duration::from_secs(300),
-                Duration::from_millis(500),
-                Duration::from_secs(8),
-            ),
-            tool_updates: Projected::new(
-                Duration::from_secs(300),
-                Duration::from_millis(500),
-                Duration::from_secs(8),
-            ),
+            reviews: projected(8, 450, 5),
+            search: projected(60, 450, 4),
+            syncthing: projected(300, 500, 8),
+            tool_updates: projected(300, 500, 8),
             tool_pushes: ToolPushes::default(),
             terminal_pushes: TerminalPushes::default(),
         }

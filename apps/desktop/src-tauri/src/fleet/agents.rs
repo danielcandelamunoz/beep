@@ -13,7 +13,7 @@ use beep_mesh::{
     machine::{
         self, Host, Makes, OpenFailed, Opened as Attached,
         auto::AutoHost,
-        codex_login, ended,
+        ended,
         listing::{self, Linked},
         open_agent, open_agent_staged, order,
         sessions::{self, NodeFile, NodeWork, Picture},
@@ -23,10 +23,10 @@ use beep_proto::SessionId;
 use beep_proto::{
     AGENT_FILE_CHUNK, AccountName, AgentFileChunk, AgentHarness, AgentHarnesses, AgentHost,
     AgentImageData, AgentModels, AgentSessionModes, AgentSessionTasks, AgentSessionView, ApiError,
-    CodexLogin, CodexLoginState, CustomAgent, GetAgentFile, GetAgentImage, GetAgentSession,
-    GetAgentSessionModes, GetAgentSessionTasks, HarnessEnv, HarnessSettings, HarnessSignIn,
-    ListAgentModels, MachineSession, ResumeAgentSession, StartAgentSession, StartedAgent,
-    SteerAgentSession, Upload, agent_name, image_key, media_mime,
+    CustomAgent, GetAgentFile, GetAgentImage, GetAgentSession, GetAgentSessionModes,
+    GetAgentSessionTasks, HarnessEnv, HarnessSettings, HarnessSignIn, ListAgentModels,
+    MachineSession, ResumeAgentSession, StartAgentSession, StartedAgent, SteerAgentSession, Upload,
+    agent_name, image_key, media_mime,
     node::{
         agent::{
             self, AgentCommand, Request, SessionsRequest, StopReason, TimelineTurn, TurnFrom,
@@ -429,7 +429,7 @@ pub(crate) async fn find_session(
             .collect();
         let (listed, external) = tokio::join!(
             limited(sessions::list_all(&client)),
-            limited(sessions::external_named(&client, asks)),
+            external_by_asks(&client, &asks),
         );
 
         if let Ok(list) = listed
@@ -438,41 +438,11 @@ pub(crate) async fn find_session(
             return Some(machine::beep_view(&host, info).session);
         }
 
-        match external {
-            Ok(Some(found)) => {
-                if let Some(ext) = found.into_iter().find(|s| s.id == *session) {
-                    return Some(machine::external_session(&host, ext));
-                }
-            }
-            Ok(None) => {
-                // Older node without `ExternalNamed`: query each harness.
-                let asks: Vec<_> = EXTERNAL_AGENTS
-                    .into_iter()
-                    .map(|harness| {
-                        let client = client.clone();
-                        let session = session.clone();
-                        async move {
-                            limited(sessions::external(&client, harness, 1, Some(session)))
-                                .await
-                                .ok()
-                                .and_then(|rows| rows.into_iter().next())
-                        }
-                    })
-                    .collect();
-                let mut checks = stream::iter(asks).buffer_unordered(IN_FLIGHT);
-
-                while let Some(found) = checks.next().await {
-                    if let Some(ext) = found
-                        && ext.id == *session
-                    {
-                        return Some(machine::external_session(&host, ext));
-                    }
-                }
-            }
-            Err(_) => {}
-        }
-
-        None
+        external
+            .ok()?
+            .into_iter()
+            .find(|s| s.id == *session)
+            .map(|ext| machine::external_session(&host, ext))
     };
 
     timeout(SCAN_LIMIT, lookup).await.ok().flatten()
@@ -1329,6 +1299,37 @@ pub(crate) async fn places(
         .collect())
 }
 
+/// Queries named external sessions in chunks, falling back to per-harness `External` reads on
+/// older nodes without `ExternalNamed`.
+async fn external_by_asks(
+    client: &PeerClient,
+    asks: &[agent::ExternalAsk],
+) -> Result<Vec<agent::ExternalSession>> {
+    if asks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    for part in asks.chunks(agent::MAX_EXTERNAL_NAMED) {
+        if let Some(more) = limited(sessions::external_named(client, part.to_vec())).await? {
+            found.extend(more);
+        } else {
+            let fallbacks = asks.iter().cloned().map(|ask| async move {
+                limited(sessions::external(client, &ask.agent, 1, Some(ask.session))).await
+            });
+            let lists: Vec<Result<Vec<_>>> = stream::iter(fallbacks)
+                .buffer_unordered(IN_FLIGHT)
+                .collect()
+                .await;
+            let mut all = Vec::new();
+            for list in lists {
+                all.extend(list?);
+            }
+            return Ok(all);
+        }
+    }
+    Ok(found)
+}
+
 /// Where the sessions of `asks` started outside Beep work, by agent and id:
 /// one request for them all, or one each, a few at a time, of a node from
 /// before that.
@@ -1337,26 +1338,14 @@ async fn outside_places<'a>(
     asks: &'a [PlaceAsk],
 ) -> Result<HashMap<(&'a str, &'a SessionId), Option<WorkPlace>>> {
     let outside: Vec<&PlaceAsk> = asks.iter().filter(|ask| ask.external).collect();
-
-    if outside.is_empty() {
-        return Ok(HashMap::new());
-    }
-
-    let mut found = Vec::new();
-
-    for part in outside.chunks(agent::MAX_EXTERNAL_NAMED) {
-        let named = part
-            .iter()
-            .map(|ask| agent::ExternalAsk {
-                agent: ask.agent.clone(),
-                session: ask.session.clone(),
-            })
-            .collect();
-        let Some(more) = limited(sessions::external_named(client, named)).await? else {
-            return outside_one_by_one(client, outside).await;
-        };
-        found.extend(more);
-    }
+    let named: Vec<agent::ExternalAsk> = outside
+        .iter()
+        .map(|ask| agent::ExternalAsk {
+            agent: ask.agent.clone(),
+            session: ask.session.clone(),
+        })
+        .collect();
+    let found = external_by_asks(client, &named).await?;
 
     Ok(outside
         .iter()
@@ -1368,33 +1357,6 @@ async fn outside_places<'a>(
             ((ask.agent.as_str(), &ask.session), place)
         })
         .collect())
-}
-
-/// `outside_places` of a node from before `ExternalNamed`.
-async fn outside_one_by_one<'a>(
-    client: &PeerClient,
-    outside: Vec<&'a PlaceAsk>,
-) -> Result<HashMap<(&'a str, &'a SessionId), Option<WorkPlace>>> {
-    let asks: Vec<_> = outside
-        .into_iter()
-        .map(|ask| async move {
-            let found = limited(sessions::external(
-                client,
-                &ask.agent,
-                1,
-                Some(ask.session.clone()),
-            ))
-            .await?;
-            let place = found.into_iter().next().and_then(|found| found.place);
-            Ok(((ask.agent.as_str(), &ask.session), place))
-        })
-        .collect();
-    stream::iter(asks)
-        .buffer_unordered(IN_FLIGHT)
-        .collect::<Vec<Result<_>>>()
-        .await
-        .into_iter()
-        .collect()
 }
 
 /// What a node did in a folder, or its refusal as the user reads it.
@@ -1635,32 +1597,6 @@ fn harness_view(fleet: &Fleet, info: HarnessInfo) -> AgentHarness {
         install: info.install,
         settings,
     }
-}
-
-/// Starts Codex's device sign-in on a machine and waits for its code.
-pub(crate) async fn codex_login_start(fleet: &Fleet, machine: EndpointId) -> Result<CodexLogin> {
-    let client = fleet.client(machine).await?;
-    codex_login::start(&client)
-        .await
-        .map_err(|e| DesktopError::BadRequest(format!("{}: {e}", fleet.name_of(machine))))
-}
-
-pub(crate) async fn codex_login_state(
-    fleet: &Fleet,
-    machine: EndpointId,
-    task: u32,
-) -> Result<CodexLoginState> {
-    let client = fleet.client(machine).await?;
-    Ok(codex_login::state(&client, task).await?)
-}
-
-pub(crate) async fn codex_login_cancel(
-    fleet: &Fleet,
-    machine: EndpointId,
-    task: u32,
-) -> Result<()> {
-    let client = fleet.client(machine).await?;
-    Ok(codex_login::cancel(&client, task).await?)
 }
 
 #[cfg(test)]

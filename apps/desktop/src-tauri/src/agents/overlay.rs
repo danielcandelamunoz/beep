@@ -4,7 +4,7 @@
 use super::starts::Starts;
 use crate::fleet::{
     Fleet,
-    session_lists::overlay,
+    session_lists::{SessionRow, overlay},
     session_mirror::{Link, Rows, showing},
 };
 use beep_proto::MachineSession;
@@ -21,6 +21,24 @@ pub(crate) fn overlaid(app: &AppHandle, fleet: &Fleet, rows: &Rows) -> Vec<Machi
     sessions.extend(app.state::<Arc<Starts>>().rows());
     sessions.sort_by_key(|session| std::cmp::Reverse(session.last_activity));
     sessions
+}
+
+/// Every top-level and child session in `rows` as `SessionRow`s.
+pub(crate) fn overlaid_rows(app: &AppHandle, fleet: &Fleet, rows: &Rows) -> Vec<SessionRow> {
+    overlaid(app, fleet, rows)
+        .into_iter()
+        .map(SessionRow::from)
+        .chain(
+            overlaid_children(fleet, rows)
+                .into_iter()
+                .map(|(session, link)| SessionRow {
+                    parent: link.parent(&session.machine_id),
+                    reviewer: link.reviewer,
+                    background: link.background(),
+                    ..SessionRow::from(session)
+                }),
+        )
+        .collect()
 }
 
 /// The child and reviewer sessions in `rows`, under the same overlays as

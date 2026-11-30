@@ -5,9 +5,7 @@ use crate::{
     agents::kept_folder::PastedImage,
     error::{DesktopError, Result},
     fleet::{
-        Machines, agents as direct,
-        asked::{BEFORE_SET_DEVICE, BEFORE_STOP_ALL, ORDER_LIMIT, newer_than},
-        session_mirror::closed,
+        Fleet, Machines, agents as direct, asked::ORDER_LIMIT, events::Events, outbox::WindowOutbox,
     },
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -17,6 +15,7 @@ use beep_proto::{
     node::{
         agent::{Effort, SessionDevice},
         device::DeviceId,
+        events::{CallReply, Operation},
     },
 };
 use iroh::EndpointId;
@@ -199,44 +198,49 @@ pub(crate) async fn sent(
     steer: Steer,
 ) -> Result<Vec<String>> {
     let steer = AgentSteer::try_from(steer)?;
-    // The keys of the images sent, which the session's log names them by.
     let keys: Vec<String> = match &steer {
         AgentSteer::PromptImages { images, .. } | AgentSteer::Steer { images, .. } => {
             images.iter().map(|image| image_key(&image.data)).collect()
         }
         _ => Vec::new(),
     };
-
     let machine = fleet.machine(&machine_id)?;
-    let version = fleet.status().version(machine);
-    // A node that cannot read a request would end its whole event stream.
-    let steer = match steer {
-        AgentSteer::StopAll {} if !newer_than(version.as_deref(), &BEFORE_STOP_ALL) => {
-            AgentSteer::Cancel {}
-        }
-        AgentSteer::SetDevice { .. } if !newer_than(version.as_deref(), &BEFORE_SET_DEVICE) => {
-            return Err(DesktopError::BadRequest(
-                "beep-node there is too old to keep a session's device".into(),
-            ));
-        }
-        steer => steer,
-    };
-    let close = matches!(steer, AgentSteer::Close {});
     let limit = if matches!(steer, AgentSteer::DropSteers {}) {
         DROP_STEERS_LIMIT
     } else {
         ORDER_LIMIT
     };
-    let operation = beep_proto::node::events::Operation::Agent {
+    dispatch(
+        &app, window, &fleet, machine, machine_id, agent, session, steer, limit,
+    )
+    .await?;
+    Ok(keys)
+}
+
+/// Sends `steer` over the machine's command stream when open, falling back to a direct session
+/// stream (`Some(opened)`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn dispatch(
+    app: &AppHandle,
+    window: &str,
+    fleet: &Fleet,
+    machine: EndpointId,
+    machine_id: String,
+    agent: String,
+    session: SessionId,
+    steer: AgentSteer,
+    limit: Duration,
+) -> Result<Option<beep_mesh::machine::Opened>> {
+    let operation = Operation::Agent {
         agent: agent.clone(),
         session: session.clone(),
         request: beep_mesh::machine::node_request(steer.clone())?,
     };
-    let events = app.state::<crate::fleet::events::Events>();
-    let outbox = app.state::<crate::fleet::outbox::WindowOutbox>();
+    let events = app.state::<Events>();
     let called = if window.is_empty() {
         events.call_machine(machine, operation, limit).await?
     } else {
+        let outbox = app.state::<WindowOutbox>();
         match events
             .call(&outbox, window, machine, operation.clone())
             .await?
@@ -247,41 +251,25 @@ pub(crate) async fn sent(
     };
 
     if let Some(reply) = called {
-        let beep_proto::node::events::CallReply::Agent { .. } = reply else {
+        let CallReply::Agent { .. } = reply else {
             return Err(DesktopError::BadRequest(
                 "unexpected session acknowledgement".into(),
             ));
         };
-
-        if close {
-            closed(&app, &machine_id, &session);
-        }
-
-        return Ok(keys);
+        return Ok(None);
     }
 
     let order = SteerAgentSession {
-        machine_id: machine_id.clone(),
+        machine_id,
         agent,
         session: session.clone(),
         steer,
     };
-    let sent = direct::steer(&fleet, machine, order);
-    let opened = fleet
+    let sent = direct::steer(fleet, machine, order);
+    fleet
         .asked(machine, &session, "sending to the session", limit, sent)
-        .await?;
-
-    if close {
-        // The lists show it ended once the machine says so, about two
-        // seconds on; bounded by `until_ended`, nothing else owns it.
-        let fleet = fleet.inner().clone();
-        tauri::async_runtime::spawn(async move {
-            direct::until_ended(&fleet, machine, opened).await;
-            closed(&app, &machine_id, &session);
-        });
-    }
-
-    Ok(keys)
+        .await
+        .map(Some)
 }
 
 #[cfg(test)]

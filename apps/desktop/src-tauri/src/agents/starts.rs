@@ -622,7 +622,7 @@ fn sessions_changed(app: &AppHandle, id: StartId) {
         log::warn!("could not tell the windows a start changed: {e}");
     }
 
-    crate::fleet::home_signal::poke(app);
+    crate::fleet::view_signal::poke_home(app);
 }
 
 /// Runs the runner of start `id`, which the caller marked as running.
@@ -688,6 +688,46 @@ pub(crate) fn not_followed(session: &SessionId) -> Result<()> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn start_request(
+    fleet: &Machines<'_>,
+    machine_id: Option<String>,
+    agent: Option<String>,
+    cwd: Option<String>,
+    prompt: String,
+    model: Option<String>,
+    effort: Option<Effort>,
+    fast: Option<bool>,
+    checkout: Option<CheckoutPlan>,
+    images: &[PastedImage],
+    assistant: Option<bool>,
+    account: Option<String>,
+    continues: Option<SessionId>,
+) -> Result<(StartAgentSession, Vec<beep_proto::Upload>)> {
+    let account = account.as_deref().map(AccountName::from_str).transpose()?;
+    let checked = uploads(images.to_vec())?;
+    if let Some(machine) = &machine_id {
+        fleet.machine(machine)?;
+    }
+    Ok((
+        StartAgentSession {
+            machine_id,
+            agent,
+            cwd,
+            prompt,
+            needs: Vec::new(),
+            model,
+            effort,
+            fast,
+            checkout,
+            assistant: assistant.unwrap_or(false),
+            account,
+            continues,
+        },
+        checked,
+    ))
+}
+
 /// Starts a session the way `agent_start` does, without waiting for its
 /// machine: the start is checked and kept on this device, its runner sends
 /// it once the machine is online, and the session `start:<uuid>` it answers
@@ -712,28 +752,11 @@ pub async fn agent_begin(
     account: Option<String>,
     continues: Option<SessionId>,
 ) -> Result<Started> {
-    let account = account.as_deref().map(AccountName::from_str).transpose()?;
     let pasted = images.unwrap_or_default();
-    let checked = uploads(pasted.clone())?;
-
-    if let Some(machine) = &machine_id {
-        fleet.machine(machine)?;
-    }
-
-    let request = StartAgentSession {
-        machine_id,
-        agent,
-        cwd,
-        prompt,
-        needs: Vec::new(),
-        model,
-        effort,
-        fast,
-        checkout,
-        assistant: assistant.unwrap_or(false),
-        account,
-        continues,
-    };
+    let (request, checked) = start_request(
+        &fleet, machine_id, agent, cwd, prompt, model, effort, fast, checkout, &pasted, assistant,
+        account, continues,
+    )?;
     let planned = direct::plan_fast(&fleet, request, checked).await?;
     let Request::Start {
         cwd,

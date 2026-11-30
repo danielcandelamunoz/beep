@@ -53,10 +53,6 @@ typedef struct {
     char uid[256];
     char name[256];
     char devices[1024];
-    uint32_t sample_rate;
-    uint16_t channels;
-    int16_t volume_percent;
-    int8_t muted;
     int8_t clamshell_closed;
     bool built_in;
 } BeepMacInputState;
@@ -190,44 +186,6 @@ static int8_t read_clamshell_closed(void) {
     return closed;
 }
 
-static int16_t input_volume_percent(AudioObjectID dev) {
-    UInt32 elems[2] = { kAudioObjectPropertyElementMain, 1 };
-    for (size_t i = 0; i < 2; i++) {
-        AudioObjectPropertyAddress addr = {
-            kAudioDevicePropertyVolumeScalar,
-            kAudioObjectPropertyScopeInput,
-            elems[i]
-        };
-        if (!AudioObjectHasProperty(dev, &addr)) continue;
-        Float32 vol = 0.0f;
-        UInt32 size = sizeof(vol);
-        if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &vol) == noErr) {
-            if (vol < 0.0f) vol = 0.0f;
-            if (vol > 1.0f) vol = 1.0f;
-            return (int16_t)(vol * 100.0f + 0.5f);
-        }
-    }
-    return -1;
-}
-
-static int8_t input_muted(AudioObjectID dev) {
-    UInt32 elems[2] = { kAudioObjectPropertyElementMain, 1 };
-    for (size_t i = 0; i < 2; i++) {
-        AudioObjectPropertyAddress addr = {
-            kAudioDevicePropertyMute,
-            kAudioObjectPropertyScopeInput,
-            elems[i]
-        };
-        if (!AudioObjectHasProperty(dev, &addr)) continue;
-        UInt32 muted = 0;
-        UInt32 size = sizeof(muted);
-        if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &muted) == noErr) {
-            return muted != 0 ? 1 : 0;
-        }
-    }
-    return -1;
-}
-
 static AudioObjectID *copy_process_list(size_t *out_count) {
     *out_count = 0;
     AudioObjectPropertyAddress addr = {
@@ -317,8 +275,6 @@ bool beep_macos_output_state(BeepMacOutputState *out) {
 bool beep_macos_input_state(BeepMacInputState *out) {
     if (!out) return false;
     memset(out, 0, sizeof(*out));
-    out->volume_percent = -1;
-    out->muted = -1;
     out->clamshell_closed = read_clamshell_closed();
 
     AudioObjectPropertyAddress devs_addr = {
@@ -378,20 +334,6 @@ bool beep_macos_input_state(BeepMacInputState *out) {
     if (AudioObjectGetPropertyData(dev, &tr_addr, 0, NULL, &size, &transport) == noErr) {
         out->built_in = (transport == kAudioDeviceTransportTypeBuiltIn);
     }
-
-    Float64 rate = 0.0;
-    size = sizeof(rate);
-    AudioObjectPropertyAddress rate_addr = {
-        kAudioDevicePropertyNominalSampleRate,
-        kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain
-    };
-    if (AudioObjectGetPropertyData(dev, &rate_addr, 0, NULL, &size, &rate) == noErr && rate > 0.0) {
-        out->sample_rate = (uint32_t)(rate + 0.5);
-    }
-    out->channels = stream_channels(dev, kAudioObjectPropertyScopeInput);
-    out->volume_percent = input_volume_percent(dev);
-    out->muted = input_muted(dev);
     return true;
 }
 

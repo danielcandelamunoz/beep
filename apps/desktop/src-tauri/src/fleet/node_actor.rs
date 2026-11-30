@@ -128,7 +128,7 @@ fn on_settled(
                 if let Some(mirror) = app.try_state::<Arc<SessionMirror>>() {
                     mirror.delete_failed(machine);
                     // The windows draw at once; the relist follows.
-                    super::home_signal::poke(app);
+                    super::view_signal::poke_home(app);
                 }
             }
         }
@@ -160,7 +160,7 @@ fn on_settled(
         }
         JobKind::TerminalStop { .. } if !ok => {
             if let Some(app) = app {
-                super::home_signal::poke(app);
+                super::view_signal::poke_home(app);
             }
         }
         JobKind::DeleteSession { .. }
@@ -171,17 +171,35 @@ fn on_settled(
     }
 }
 
-async fn client_within(
+impl From<beep_mesh::MeshError> for JobFailure {
+    fn from(err: beep_mesh::MeshError) -> Self {
+        if err.is_transport() {
+            Self::Transport
+        } else {
+            Self::Refused(err.to_string())
+        }
+    }
+}
+
+async fn run_node_rpc<T, F, Fut>(
     fleet: &Fleet,
     machine: EndpointId,
     limit: Duration,
-) -> std::result::Result<PeerClient, JobFailure> {
-    match timeout(limit, fleet.client(machine)).await {
-        Ok(Ok(client)) => Ok(client),
-        Ok(Err(err)) if err.is_transport() => Err(JobFailure::Transport),
-        Ok(Err(err)) => Err(JobFailure::Refused(err.to_string())),
-        Err(_) => Err(JobFailure::Transport),
-    }
+    call: F,
+) -> std::result::Result<T, JobFailure>
+where
+    F: FnOnce(PeerClient) -> Fut,
+    Fut: std::future::Future<Output = std::result::Result<T, JobFailure>>,
+{
+    let client = match timeout(Duration::from_secs(4), fleet.client(machine)).await {
+        Ok(Ok(client)) => client,
+        Ok(Err(err)) if err.is_transport() => return Err(JobFailure::Transport),
+        Ok(Err(err)) => return Err(JobFailure::Refused(err.to_string())),
+        Err(_) => return Err(JobFailure::Transport),
+    };
+    timeout(limit, call(client))
+        .await
+        .map_err(|_| JobFailure::Transport)?
 }
 
 async fn execute_job(
@@ -207,37 +225,54 @@ async fn execute_job(
             pty,
             command,
         } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            let kept = KeptTerminal {
-                task: *task,
-                pty: *pty,
-                command,
-            };
-            match timeout(Duration::from_secs(5), terminals::stop(&client, &kept)).await {
-                Ok(Ok(())) => {
+            run_node_rpc(
+                fleet,
+                machine,
+                Duration::from_secs(5),
+                |client| async move {
+                    let kept = KeptTerminal {
+                        task: *task,
+                        pty: *pty,
+                        command,
+                    };
+                    terminals::stop(&client, &kept).await.map_err(|err| {
+                        if err.is_transport() {
+                            JobFailure::Transport
+                        } else {
+                            JobFailure::Refused(format!("{}: {err:#}", fleet.name_of(machine)))
+                        }
+                    })?;
                     super::terminal_rows::forget(fleet, *id)
                         .await
-                        .map_err(|_| JobFailure::Transport)?;
-                    Ok(())
-                }
-                Ok(Err(err)) if err.is_transport() => Err(JobFailure::Transport),
-                Ok(Err(err)) => Err(JobFailure::Refused(format!(
-                    "{}: {err:#}",
-                    fleet.name_of(machine)
-                ))),
-                Err(_) => Err(JobFailure::Transport),
-            }
-        }
-        JobKind::DeleteSession { agent, session } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            match timeout(
-                Duration::from_secs(8),
-                sessions::delete_session(&client, agent, session),
+                        .map_err(|_| JobFailure::Transport)
+                },
             )
             .await
-            {
-                Ok(Ok(NodeWork::Done(()))) => Ok(()),
-                Ok(Ok(NodeWork::Refused(why))) => {
+        }
+        JobKind::DeleteSession { agent, session } => {
+            let work = run_node_rpc(
+                fleet,
+                machine,
+                Duration::from_secs(8),
+                |client| async move {
+                    sessions::delete_session(&client, agent, session)
+                        .await
+                        .map_err(|err| {
+                            if err.is_transport() {
+                                JobFailure::Transport
+                            } else {
+                                JobFailure::Refused(format!(
+                                    "Could not delete the session on {}: {err:#}",
+                                    fleet.name_of(machine)
+                                ))
+                            }
+                        })
+                },
+            )
+            .await?;
+            match work {
+                NodeWork::Done(()) => Ok(()),
+                NodeWork::Refused(why) => {
                     let lower = why.to_ascii_lowercase();
                     if attempts > 0 && (lower.contains("not found") || lower.contains("no such")) {
                         return Ok(());
@@ -247,12 +282,6 @@ async fn execute_job(
                         fleet.name_of(machine)
                     )))
                 }
-                Ok(Err(err)) if err.is_transport() => Err(JobFailure::Transport),
-                Ok(Err(err)) => Err(JobFailure::Refused(format!(
-                    "Could not delete the session on {}: {err:#}",
-                    fleet.name_of(machine)
-                ))),
-                Err(_) => Err(JobFailure::Transport),
             }
         }
         JobKind::RelocateSession {
@@ -260,35 +289,39 @@ async fn execute_job(
             session,
             folder,
         } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            match timeout(
+            match run_node_rpc(
+                fleet,
+                machine,
                 Duration::from_secs(8),
-                sessions::relocate_session(&client, agent, session, folder),
+                |client| async move {
+                    Ok(sessions::relocate_session(&client, agent, session, folder).await?)
+                },
             )
-            .await
+            .await?
             {
-                Ok(Ok(NodeWork::Done(()))) => Ok(()),
-                Ok(Ok(NodeWork::Refused(why))) => Err(JobFailure::Refused(why)),
-                Ok(Err(err)) if err.is_transport() => Err(JobFailure::Transport),
-                Ok(Err(err)) => Err(JobFailure::Refused(err.to_string())),
-                Err(_) => Err(JobFailure::Transport),
+                NodeWork::Done(()) => Ok(()),
+                NodeWork::Refused(why) => Err(JobFailure::Refused(why)),
             }
         }
         JobKind::StopProcess { session, pid } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            let reply = client
-                .call_within::<_, SessionsReply>(
-                    Duration::from_secs(8),
-                    SESSIONS_PROTOCOL,
-                    &SessionsRequest::StopProcess {
-                        session: session.clone(),
-                        pid: *pid,
-                    },
-                )
-                .await;
+            let req = SessionsRequest::StopProcess {
+                session: session.clone(),
+                pid: *pid,
+            };
+            let reply = run_node_rpc(
+                fleet,
+                machine,
+                Duration::from_secs(8),
+                |client| async move {
+                    Ok(client
+                        .call::<_, SessionsReply>(SESSIONS_PROTOCOL, &req)
+                        .await?)
+                },
+            )
+            .await?;
             match reply {
-                Ok(SessionsReply::ProcessStopped {}) => Ok(()),
-                Ok(SessionsReply::Error { message }) => {
+                SessionsReply::ProcessStopped {} => Ok(()),
+                SessionsReply::Error { message } => {
                     let lower = message.to_ascii_lowercase();
                     if attempts > 0 && (lower.contains("not running") || lower.contains("no such"))
                     {
@@ -296,97 +329,99 @@ async fn execute_job(
                     }
                     Err(JobFailure::Refused(message))
                 }
-                Ok(_) => Err(JobFailure::Refused(
+                _ => Err(JobFailure::Refused(
                     "The machine cannot stop running commands yet.".into(),
                 )),
-                Err(err) if err.is_transport() => Err(JobFailure::Transport),
-                Err(err) => Err(JobFailure::Refused(err.to_string())),
             }
         }
         JobKind::DevicePower { id, boot } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
             let request = if *boot {
                 DeviceRequest::Boot { id: id.clone() }
             } else {
                 DeviceRequest::Shutdown { id: id.clone() }
             };
-            let (_tx, mut rx) = client
-                .open_sending(DEVICE_PROTOCOL, &request)
-                .await
-                .map_err(|err| {
-                    if err.is_transport() {
-                        JobFailure::Transport
-                    } else {
-                        JobFailure::Refused(err.to_string())
+            run_node_rpc(
+                fleet,
+                machine,
+                Duration::from_secs(60),
+                |client| async move {
+                    let (_tx, mut rx) = client.open_sending(DEVICE_PROTOCOL, &request).await?;
+                    match rx
+                        .recv::<DeviceReply>()
+                        .await
+                        .map_err(|_| JobFailure::Transport)?
+                    {
+                        Some(DeviceReply::Done {}) => Ok(()),
+                        Some(DeviceReply::Failed { reason } | DeviceReply::Ended { reason }) => {
+                            Err(JobFailure::Refused(reason))
+                        }
+                        Some(other) => Err(JobFailure::Refused(format!(
+                            "unexpected device reply {other:?}"
+                        ))),
+                        None => Err(JobFailure::Transport),
                     }
-                })?;
-            match timeout(Duration::from_secs(60), rx.recv::<DeviceReply>()).await {
-                Ok(Ok(Some(DeviceReply::Done {}))) => Ok(()),
-                Ok(Ok(Some(DeviceReply::Failed { reason } | DeviceReply::Ended { reason }))) => {
-                    Err(JobFailure::Refused(reason))
-                }
-                Ok(Ok(Some(other))) => Err(JobFailure::Refused(format!(
-                    "unexpected device reply {other:?}"
-                ))),
-                Ok(Ok(None)) | Err(_) => Err(JobFailure::Transport),
-                Ok(Err(_)) => Err(JobFailure::Transport),
-            }
+                },
+            )
+            .await
         }
         JobKind::InstallAdapters => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            match timeout(Duration::from_secs(15), sessions::install_adapters(&client)).await {
-                Ok(Ok(true)) => Ok(()),
-                Ok(Ok(false)) => Err(JobFailure::Refused(format!(
+            if run_node_rpc(
+                fleet,
+                machine,
+                Duration::from_secs(15),
+                |client| async move { Ok(sessions::install_adapters(&client).await?) },
+            )
+            .await?
+            {
+                Ok(())
+            } else {
+                Err(JobFailure::Refused(format!(
                     "Update beep-node on {} to manage its coding agents here.",
                     fleet.name_of(machine)
-                ))),
-                Ok(Err(err)) if err.is_transport() => Err(JobFailure::Transport),
-                Ok(Err(err)) => Err(JobFailure::Refused(err.to_string())),
-                Err(_) => Err(JobFailure::Transport),
+                )))
             }
         }
         JobKind::SetSearch { search } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            match timeout(
+            let saved = run_node_rpc(
+                fleet,
+                machine,
                 Duration::from_secs(10),
-                machine::set_search(&client, search.trim()),
+                |client| async move { Ok(machine::set_search(&client, search.trim()).await?) },
             )
-            .await
-            {
-                Ok(Ok(saved)) => {
-                    fleet.projections().search.put(machine, saved);
-                    Ok(())
-                }
-                Ok(Err(err)) if err.is_transport() => Err(JobFailure::Transport),
-                Ok(Err(err)) => Err(JobFailure::Refused(err.to_string())),
-                Err(_) => Err(JobFailure::Transport),
-            }
+            .await?;
+            fleet.projections().search.put(machine, saved);
+            Ok(())
         }
         JobKind::ApplyMcpServer { harness, server } => {
-            let client = client_within(fleet, machine, Duration::from_secs(4)).await?;
-            let reply = client
-                .call_within::<_, McpReply>(
-                    Duration::from_secs(10),
-                    MCP_PROTOCOL,
-                    &McpRequest::Apply {
-                        harness: *harness,
-                        server: server.clone(),
-                    },
-                )
-                .await;
+            let req = McpRequest::Apply {
+                harness: *harness,
+                server: server.clone(),
+            };
+            let reply = run_node_rpc(
+                fleet,
+                machine,
+                Duration::from_secs(10),
+                |client| async move {
+                    client
+                        .call::<_, McpReply>(MCP_PROTOCOL, &req)
+                        .await
+                        .map_err(|err| match err {
+                            beep_mesh::MeshError::Declined { reason, .. }
+                                if reason == format!("this node does not offer {MCP_PROTOCOL}") =>
+                            {
+                                JobFailure::Refused(
+                                    "Update Beep on this machine to manage its MCP servers.".into(),
+                                )
+                            }
+                            other => other.into(),
+                        })
+                },
+            )
+            .await?;
             match reply {
-                Ok(McpReply::Applied) => Ok(()),
-                Ok(McpReply::Refused(err)) => Err(JobFailure::Refused(err)),
-                Ok(_) => Err(JobFailure::Refused("Unexpected MCP server reply.".into())),
-                Err(beep_mesh::MeshError::Declined { reason, .. })
-                    if reason == format!("this node does not offer {MCP_PROTOCOL}") =>
-                {
-                    Err(JobFailure::Refused(
-                        "Update Beep on this machine to manage its MCP servers.".into(),
-                    ))
-                }
-                Err(err) if err.is_transport() => Err(JobFailure::Transport),
-                Err(err) => Err(JobFailure::Refused(err.to_string())),
+                McpReply::Applied => Ok(()),
+                McpReply::Refused(err) => Err(JobFailure::Refused(err)),
+                _ => Err(JobFailure::Refused("Unexpected MCP server reply.".into())),
             }
         }
     }

@@ -148,3 +148,16 @@ pub fn resize_bar(app: AppHandle, prefs: State<'_, Prefs>, height: f64) -> Resul
 pub fn hide_bar(app: AppHandle) {
     dismiss(&app);
 }
+
+#[cfg(desktop)]
+pub(crate) fn build(app: &AppHandle) -> anyhow::Result<()> {
+    let bar = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == LABEL)
+        .ok_or_else(|| anyhow::anyhow!("bar window config missing"))?;
+    crate::navigation::guard(tauri::WebviewWindowBuilder::from_config(app, bar)?).build()?;
+    Ok(())
+}

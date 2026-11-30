@@ -391,11 +391,7 @@ fn stale(index: &Index, now: u64, keep: Option<&str>) -> Vec<String> {
 }
 
 fn save(dir: &Path, index: &Index) -> Result<()> {
-    let path = dir.join("index.json");
-    let partial = dir.join("index.json.partial");
-    fs::write(&partial, serde_json::to_vec(index)?)?;
-    fs::rename(&partial, &path)?;
-    Ok(())
+    crate::store::write_part(&dir.join("index.json"), &serde_json::to_vec(index)?)
 }
 
 /// Removes the opened copies of the files `gone` names.

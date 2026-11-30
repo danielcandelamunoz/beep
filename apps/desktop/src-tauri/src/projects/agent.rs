@@ -4,7 +4,7 @@
 //! Add a project and New project sheets do.
 
 use crate::{
-    fleet::{Fleet, files as direct, projects::desk},
+    fleet::{Fleet, projects::desk},
     machines::list::MachineLists,
 };
 use beep_fleet::{Desk, ImportJob, Session};
@@ -257,25 +257,17 @@ async fn run(app: &AppHandle, args: &str) -> Result<Value, String> {
                 }
             }
 
-            let me = record
-                .members
-                .iter()
-                .find(|member| member.mesh == desk.mesh_id())
-                .map(|member| member.login.to_string());
-            let members: Vec<String> = record
-                .members
-                .iter()
-                .map(|member| member.login.to_string())
-                .collect();
+            let view = super::team::TeamView::of(record, desk.mesh_id());
+            let members: Vec<String> = view.members.into_iter().map(|m| m.login).collect();
 
             Ok(json!({
-                "repo": record.repo.to_string(),
+                "repo": view.repo,
                 "project": prepared.project,
                 "machine": prepared.machine_name,
                 "folder": prepared.folder,
                 "added_project": prepared.added,
                 "cloned": prepared.cloned,
-                "me": me,
+                "me": view.me,
                 "members": members,
             }))
         }
@@ -382,19 +374,16 @@ async fn found(
 ) -> Value {
     let asks = machines
         .iter()
-        .map(|machine| direct::found_on(fleet, *machine));
-    let mut problems = Vec::new();
+        .map(|machine| super::import::rescan_machine(fleet, held, *machine));
+    let problems: Vec<Value> = machines
+        .iter()
+        .zip(join_all(asks).await)
+        .filter_map(|(machine, why)| {
+            Some(json!({ "machine": fleet.name_of(*machine), "why": why? }))
+        })
+        .collect();
 
-    for (machine, done) in machines.iter().zip(join_all(asks).await) {
-        match done {
-            Ok(found) => held.keep_found(found),
-            Err(why) => problems.push(json!({ "machine": fleet.name_of(*machine), "why": why })),
-        }
-    }
-
-    let found = desk.group_found(held.found_last());
-
-    json!({ "found": found, "problems": problems })
+    json!({ "found": desk.group_found(held.found_last()), "problems": problems })
 }
 
 /// Makes projects of the found checkouts `names` names, a few at a time,

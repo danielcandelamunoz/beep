@@ -3,14 +3,14 @@
 //! order, and a second that writes the large files and removes the forgotten
 //! ones, so a record never waits on a file of hundreds of megabytes.
 
+use crate::store::{spawn_worker, write_part};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fmt::Display,
-    fs::{self, File},
-    io::{self, ErrorKind, Write as _},
+    fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
-    thread,
 };
 
 /// An image as the page sends it: its bytes in base64.
@@ -96,24 +96,15 @@ impl KeptFolder {
     /// The folder `dir`, whose records are in its file `records`, with its
     /// writer thread `name` started.
     pub(crate) fn open(dir: PathBuf, cache: PathBuf, records: &'static str, name: &str) -> Self {
-        let (writes, queue) = mpsc::channel();
-        let writer = dir.clone();
         let images = cache.join(IMAGES);
-        let cached = images.clone();
-        let (later, files) = mpsc::channel();
         let (files_dir, files_images) = (dir.clone(), images.clone());
-        let spawned = thread::Builder::new()
-            .name(name.into())
-            .spawn(move || write_all(&writer, &cached, records, &queue, &later))
-            .and_then(|_| {
-                thread::Builder::new()
-                    .name(format!("{name}-files"))
-                    .spawn(move || write_files(&files_dir, &files_images, &files))
-            });
-
-        if let Err(e) = spawned {
-            log::warn!("starting the {name} writer: {e}");
-        }
+        let later = spawn_worker(format!("{name}-files"), move |files| {
+            write_files(&files_dir, &files_images, &files);
+        });
+        let (writer, cached) = (dir.clone(), images.clone());
+        let writes = spawn_worker(name, move |queue| {
+            write_all(&writer, &cached, records, &queue, &later);
+        });
 
         Self {
             dir,
@@ -302,21 +293,8 @@ fn forget(dir: &Path, images: &Path, files: &[String]) {
     }
 }
 
-/// Replaces `dir/name` with `bytes` whole: written beside it, flushed to
-/// the disk, then renamed over it.
-fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    let partial = dir.join(format!("{name}.part"));
-    let mut file = File::create(&partial)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&partial, dir.join(name))?;
-
-    // The rename itself reaches the disk with the folder; Windows cannot
-    // open a folder this way, and there the rename is kept as it is.
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
-    Ok(())
+fn replace(dir: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<()> {
+    write_part(&dir.join(name), bytes)
 }
 
 #[cfg(test)]

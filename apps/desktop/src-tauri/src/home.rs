@@ -2,21 +2,18 @@
 //! from the mesh in one go. Entry point: `center_home`; `section` and
 //! `is_unsupported` read any list.
 
-use crate::center::sections::{is_unsupported, mesh_imports, section};
+use crate::center::{is_unsupported, mesh_imports, section};
 use crate::markdown::inline_html;
 use crate::store::view_cache::{View, ViewCache, cache_view};
 use crate::{
     agents::{
         overlay::overlaid,
-        sessions::{MoveView, agent_sessions, moves},
+        sessions::{MoveView, agent_sessions, moves as list_moves},
     },
     beep::epoch_ms,
     error::{DesktopError, Result},
     fleet::{
-        Fleet,
-        projects::FleetState,
-        session_lists::SessionRow,
-        session_mirror::{Rows, SessionMirror},
+        Fleet, projects::FleetState, session_lists::SessionRow, session_mirror::SessionMirror,
     },
 };
 use beep_proto::node::agent::LineChanges;
@@ -25,20 +22,11 @@ use beep_proto::{
     MachineDetails, MachineDisk, MachineEnv, MachineGpu, MachineSession, MachineStats,
 };
 use beep_proto::{SessionId, watched};
-use futures::{
-    FutureExt,
-    future::{BoxFuture, Shared},
-};
 use iroh::EndpointId;
 use serde::Serialize;
-use std::{
-    cmp::Reverse,
-    collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
-};
+use std::{cmp::Reverse, collections::HashMap, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
-use tokio::{join, sync::watch, time::timeout};
+use tokio::{join, time::timeout};
 
 /// How long Home waits for the first machine's rows when it has none.
 const WAIT: Duration = Duration::from_millis(1500);
@@ -187,119 +175,28 @@ struct HomeParts {
     projects: Result<Vec<ImportedProject>>,
 }
 
-/// Home, from the mesh. The agent sessions wait only as long as `WAIT`, and not at all with rows kept. A call
-/// while a read runs shares it.
+/// Home, from the mesh. The agent sessions wait only as long as `WAIT`, and not at all with rows kept.
 #[tauri::command]
-pub async fn center_home(app: AppHandle, reads: State<'_, HomeReads>) -> Result<Arc<HomeView>> {
-    reads.read(&app).await
-}
-
-/// A Home read, shared by every caller that came while it ran.
-type Reading = Shared<BoxFuture<'static, std::result::Result<Arc<HomeView>, Arc<str>>>>;
-
-/// The Home read under way. At start the mesh view prime and the window both ask for Home;
-/// they share one read, which lists every machine once.
-pub(crate) struct HomeReads {
-    flight: Mutex<Flight>,
-    /// The mirror's rows, as it pushes them.
-    rows: watch::Receiver<Arc<Rows>>,
-}
-
-#[derive(Default)]
-struct Flight {
-    next: u64,
-    reading: Option<(u64, Reading)>,
-}
-
-impl HomeReads {
-    pub(crate) fn new(rows: watch::Receiver<Arc<Rows>>) -> Self {
-        Self {
-            flight: Mutex::default(),
-            rows,
-        }
-    }
-
-    fn flight(&self) -> MutexGuard<'_, Flight> {
-        crate::store::lock(&self.flight)
-    }
-
-    /// The all-sessions list pushed beside Home. It lives here so the view layer
-    /// reaches the session code only through Home, which already imports it.
-    pub(crate) async fn sessions(&self, app: &AppHandle) -> Result<Vec<SessionRow>> {
-        agent_sessions(app.clone(), app.state()).await
-    }
-
-    /// The moves in the mesh, pushed beside the sessions.
-    pub(crate) async fn moves(&self, app: &AppHandle) -> Result<Vec<MoveView>> {
-        moves(app.state()).await
-    }
-
-    /// Home, from the read under way or a new one.
-    pub(crate) async fn read(&self, app: &AppHandle) -> Result<Arc<HomeView>> {
-        let reading = {
-            let mut flight = self.flight();
-
-            match &flight.reading {
-                Some((_, reading)) => reading.clone(),
-                None => {
-                    let id = flight.next;
-                    flight.next += 1;
-                    let app = app.clone();
-                    let rows = self.rows.clone();
-                    let reading = tauri::async_runtime::spawn(async move {
-                        let home = read_home(&app, rows).await;
-                        app.state::<HomeReads>().finished(id);
-                        home.map(Arc::new)
-                            .map_err(|e| Arc::<str>::from(e.to_string()))
-                    })
-                    .map(|joined| joined.unwrap_or_else(|e| Err(Arc::from(e.to_string()))))
-                    .boxed()
-                    .shared();
-                    flight.reading = Some((id, reading.clone()));
-                    reading
-                }
-            }
-        };
-
-        reading
-            .await
-            .map_err(|e| DesktopError::Other(anyhow::anyhow!("{e}")))
-    }
-
-    fn finished(&self, id: u64) {
-        let mut flight = self.flight();
-
-        if flight.reading.as_ref().is_some_and(|(held, _)| *held == id) {
-            flight.reading = None;
-        }
-    }
-
-    /// Home changed: the next caller reads again rather than share a read from before.
-    pub(crate) fn forget(&self) {
-        self.flight().reading = None;
-    }
-}
-
-async fn read_home(app: &AppHandle, mut rows: watch::Receiver<Arc<Rows>>) -> Result<HomeView> {
+pub async fn center_home(app: AppHandle) -> Result<HomeView> {
     let fleet = app.state::<Arc<Fleet>>();
     let cache = app.state::<Arc<ViewCache>>();
     let session: FleetState<'_> = app.state();
 
-    // The mesh opens from disk in a moment. Reading before it would replace the Home the
-    // window drew from disk with an empty one.
     if fleet.mesh().is_none()
         && let Err(e) = fleet.ready().await
     {
         log::debug!("Home without the mesh: {e}");
     }
 
-    app.state::<Arc<SessionMirror>>().list_now();
+    let mirror = app.state::<Arc<SessionMirror>>();
+    let mut rows = mirror.watch();
+    mirror.list_now();
     let (_, projects) = join!(
         timeout(WAIT, watched::wait_for(&mut rows, |rows| !rows.is_empty())),
         mesh_imports(&fleet, &session),
     );
     let rows = watched::read(&rows, Arc::clone);
-    let sessions = Ok(overlaid(app, &fleet, &rows));
+    let sessions = Ok(overlaid(&app, &fleet, &rows));
     let status = fleet.status();
     let mut view = home_view(HomeParts {
         machines: Ok(status.machines()),
@@ -319,6 +216,14 @@ async fn read_home(app: &AppHandle, mut rows: watch::Receiver<Arc<Rows>>) -> Res
 
     cache_view(&cache, View::Home, &view);
     Ok(view)
+}
+
+pub(crate) async fn sessions(app: &AppHandle) -> Result<Vec<SessionRow>> {
+    agent_sessions(app.clone(), app.state()).await
+}
+
+pub(crate) async fn moves(app: &AppHandle) -> Result<Vec<MoveView>> {
+    list_moves(app.state()).await
 }
 
 /// Home from the mesh's answers. A failed machine list that is not a plain

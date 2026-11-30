@@ -70,14 +70,21 @@ pub(crate) async fn plugins_stage_git(
     reference: String,
     folder: String,
 ) -> Result<Staged, PluginsError> {
-    let request = GitRequest::parse(&repository, &reference, &folder)?;
-    let plugins = plugins_folder(&app)?;
-    let fetched = installer.fetch(&plugins, &request).await?;
-
-    blocking(&app, move |host, installer| {
-        installer.preview(host, fetched)
-    })
+    stage_git(
+        &app,
+        &installer,
+        &GitRequest::parse(&repository, &reference, &folder)?,
+    )
     .await
+}
+
+async fn stage_git(
+    app: &AppHandle,
+    installer: &Installer,
+    request: &GitRequest,
+) -> Result<Staged, PluginsError> {
+    let fetched = installer.fetch(&plugins_folder(app)?, request).await?;
+    blocking(app, move |host, installer| installer.preview(host, fetched)).await
 }
 
 /// Copies `folder`, one picked on this computer, into a staging folder and says what installing
@@ -88,18 +95,14 @@ pub(crate) async fn plugins_stage_folder(
     folder: PathBuf,
 ) -> Result<Staged, PluginsError> {
     let plugins = plugins_folder(&app)?;
-
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(PluginsError::Disk(format!(
             "{} is not a folder on this computer.",
             folder.display()
         )));
     }
-
     blocking(&app, move |host, installer| {
-        let fetched = installer.copy_local(&plugins, &folder)?;
-
-        installer.preview(host, fetched)
+        installer.preview(host, installer.copy_local(&plugins, &folder)?)
     })
     .await
 }
@@ -111,9 +114,7 @@ pub(crate) async fn plugins_check_update(
     installer: State<'_, Installer>,
     id: PluginId,
 ) -> Result<UpdateCheck, PluginsError> {
-    let origin = git_origin(&app, &id)?;
-
-    installer.check_update(&origin).await
+    installer.check_update(&git_origin(&app, &id)?).await
 }
 
 /// Fetches the newest commit of a Git plugin's source into a staging folder and
@@ -124,15 +125,7 @@ pub(crate) async fn plugins_stage_update(
     installer: State<'_, Installer>,
     id: PluginId,
 ) -> Result<Staged, PluginsError> {
-    let origin = git_origin(&app, &id)?;
-    let request = GitRequest::of(&origin)?;
-    let plugins = plugins_folder(&app)?;
-    let fetched = installer.fetch(&plugins, &request).await?;
-
-    blocking(&app, move |host, installer| {
-        installer.preview(host, fetched)
-    })
-    .await
+    stage_git(&app, &installer, &GitRequest::of(&git_origin(&app, &id)?)?).await
 }
 
 /// Installs a staged plugin, with the permissions its preview showed.

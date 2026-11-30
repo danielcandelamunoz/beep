@@ -1,6 +1,7 @@
 //! The jobs queued for each machine, and what the desktop shows while they
 //! wait.
 
+use crate::store::lock;
 use beep_proto::{
     SessionId,
     node::{
@@ -13,7 +14,7 @@ use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
     sync::{
-        Mutex, PoisonError,
+        Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -67,47 +68,21 @@ pub(crate) enum JobKind {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum JobKey {
-    TerminalStop { id: uuid::Uuid },
-    DeleteSession { session: SessionId },
-    RelocateSession { session: SessionId },
-    StopProcess { session: SessionId, pid: u32 },
-    DevicePower { id: DeviceId },
-    InstallAdapters,
-    SetSearch,
-    ApplyMcpServer { harness: String, name: String },
-}
-
 /// What runs in order on a machine.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Lane {
     Session(SessionId),
-    Key(JobKey),
+    TerminalStop(uuid::Uuid),
+    StopProcess(SessionId, u32),
+    DevicePower(DeviceId),
+    InstallAdapters,
+    SetSearch,
+    ApplyMcpServer(String, String),
 }
 
 impl JobKind {
-    fn key(&self) -> JobKey {
-        match self {
-            Self::TerminalStop { id, .. } => JobKey::TerminalStop { id: *id },
-            Self::DeleteSession { session, .. } => JobKey::DeleteSession {
-                session: session.clone(),
-            },
-            Self::RelocateSession { session, .. } => JobKey::RelocateSession {
-                session: session.clone(),
-            },
-            Self::StopProcess { session, pid } => JobKey::StopProcess {
-                session: session.clone(),
-                pid: *pid,
-            },
-            Self::DevicePower { id, .. } => JobKey::DevicePower { id: id.clone() },
-            Self::InstallAdapters => JobKey::InstallAdapters,
-            Self::SetSearch { .. } => JobKey::SetSearch,
-            Self::ApplyMcpServer { harness, server } => JobKey::ApplyMcpServer {
-                harness: harness.as_ref().to_owned(),
-                name: server.name.clone(),
-            },
-        }
+    fn same_target(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other) && self.lane() == other.lane()
     }
 
     /// The jobs of one lane run one after another; those of different lanes together. A
@@ -117,7 +92,14 @@ impl JobKind {
             Self::DeleteSession { session, .. } | Self::RelocateSession { session, .. } => {
                 Lane::Session(session.clone())
             }
-            _ => Lane::Key(self.key()),
+            Self::TerminalStop { id, .. } => Lane::TerminalStop(*id),
+            Self::StopProcess { session, pid } => Lane::StopProcess(session.clone(), *pid),
+            Self::DevicePower { id, .. } => Lane::DevicePower(id.clone()),
+            Self::InstallAdapters => Lane::InstallAdapters,
+            Self::SetSearch { .. } => Lane::SetSearch,
+            Self::ApplyMcpServer { harness, server } => {
+                Lane::ApplyMcpServer(harness.as_ref().to_owned(), server.name.clone())
+            }
         }
     }
 
@@ -179,29 +161,21 @@ impl NodeOps {
     }
 
     pub(crate) fn is_deleting_session_on(&self, machine: EndpointId, session: &SessionId) -> bool {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.held)
             .deleting
             .contains(&(machine, session.clone()))
     }
 
     pub(crate) fn relocated_folder(&self, machine_id: &str, session: &SessionId) -> Option<String> {
         let machine = machine_id.parse::<EndpointId>().ok()?;
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.held)
             .relocating
             .get(&(machine, session.clone()))
             .cloned()
     }
 
     pub(crate) fn is_closing_terminal(&self, id: uuid::Uuid) -> bool {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .closing_terminals
-            .contains(&id)
+        lock(&self.held).closing_terminals.contains(&id)
     }
 
     /// Queues `kind`; true when its lane has no worker, which the caller starts.
@@ -211,7 +185,7 @@ impl NodeOps {
         kind: JobKind,
         waiter: Option<JobWaiter>,
     ) -> bool {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
 
         match &kind {
             JobKind::TerminalStop { id, .. } => {
@@ -230,7 +204,6 @@ impl NodeOps {
             _ => {}
         }
 
-        let key = kind.key();
         let lane = kind.lane();
         let deadline = Instant::now() + kind.ttl();
         let queue = held.queues.entry(machine).or_default();
@@ -240,7 +213,7 @@ impl NodeOps {
         // the session was queued after it: that job runs on the deleted session, as it was asked to.
         let joins_sending = matches!(kind, JobKind::DeleteSession { .. });
         let joined = queue.iter().position(|job| {
-            job.kind.key() == key
+            job.kind.same_target(&kind)
                 && (!job.sending || (joins_sending && !queue_after_has_lane(queue, job.id, &lane)))
         });
 
@@ -273,7 +246,7 @@ impl NodeOps {
         machine: EndpointId,
         lane: &Lane,
     ) -> (Option<(u64, JobKind, u32)>, Vec<JobKind>) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         let now = Instant::now();
         let mut expired = Vec::new();
 
@@ -321,7 +294,7 @@ impl NodeOps {
         id: u64,
         result: std::result::Result<(), JobFailure>,
     ) -> Option<(JobKind, std::result::Result<(), String>)> {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = lock(&self.held);
         let queue = held.queues.get_mut(&machine)?;
         let pos = queue.iter().position(|job| job.id == id)?;
 

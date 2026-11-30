@@ -442,6 +442,48 @@ fn same_server(a: &str, b: &str) -> bool {
     }
 }
 
+/// A single-flight CLI browser sign-in slot (`claude setup-token` or `gh auth login`).
+#[derive(Default)]
+pub struct CliSignIn(std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>>);
+
+impl CliSignIn {
+    pub(crate) fn start_with(&self, message: &str) -> Result<tokio::sync::watch::Receiver<bool>> {
+        let mut slot = crate::store::lock(&self.0);
+        if slot
+            .as_ref()
+            .is_some_and(|cancel| cancel.receiver_count() > 0)
+        {
+            return Err(refused(message));
+        }
+        let (cancel, cancelled) = tokio::sync::watch::channel(false);
+        *slot = Some(cancel);
+        Ok(cancelled)
+    }
+
+    pub(crate) fn start(&self) -> Result<tokio::sync::watch::Receiver<bool>> {
+        self.start_with("A Claude Code sign-in is already under way")
+    }
+
+    pub(crate) fn stop(&self) -> Option<tokio::sync::watch::Sender<bool>> {
+        let cancel = crate::store::lock(&self.0).as_ref()?.clone();
+        let _ = cancel.send(true);
+        Some(cancel)
+    }
+
+    pub(crate) fn finish(&self) {
+        *crate::store::lock(&self.0) = None;
+    }
+
+    pub(crate) fn stop_and_wait(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let stopping = self.stop();
+        async move {
+            if let Some(stopping) = stopping {
+                stopping.closed().await;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/settings_cli_login.rs"]
 mod tests;

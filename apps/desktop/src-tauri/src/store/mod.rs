@@ -7,5 +7,5 @@ pub(crate) mod window_label;
 #[cfg(desktop)]
 pub(crate) mod window_session;
 
-pub(crate) use disk::{lock, write_part};
+pub(crate) use disk::{lock, spawn_worker, write_part};
 pub(crate) use view_cache::{cache_view, kept};

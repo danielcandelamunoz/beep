@@ -22,7 +22,7 @@ use beep_proto::node::{
     tools::{TeamCards, TeamInviteArgs},
 };
 use iroh::EndpointId;
-use serde_json::json;
+use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
@@ -65,7 +65,14 @@ struct Held {
     /// The windows that read the invites.
     invites: BTreeSet<String>,
     waiting: Option<Vec<TeamInviteArgs>>,
-    sent_invites: Option<serde_json::Value>,
+    sent_invites: Option<Vec<InviteView>>,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+struct TeamChanged {
+    project_id: Uuid,
+    record: Option<TeamView>,
+    cards: Option<TeamCardsView>,
 }
 
 /// A project a window's page shows.
@@ -81,7 +88,7 @@ struct Project {
     /// What one of them answered when asked.
     asked: Option<TeamCards>,
     /// What the windows were last sent.
-    sent: Option<serde_json::Value>,
+    sent: Option<TeamChanged>,
     /// Whether a task asks the nodes from before the topic.
     asking: bool,
 }
@@ -535,7 +542,11 @@ async fn emit(app: &AppHandle, id: Uuid) {
         let Some(project) = held.projects.get_mut(&id) else {
             return;
         };
-        let payload = payload(id, record, project.cards().cloned());
+        let payload = TeamChanged {
+            project_id: id,
+            record,
+            cards: project.cards().cloned().map(TeamCardsView::from),
+        };
 
         if project.sent.as_ref() == Some(&payload) {
             return;
@@ -550,16 +561,6 @@ async fn emit(app: &AppHandle, id: Uuid) {
     }
 }
 
-/// What `team-changed` carries: the record, and the cards when the team's acting machine gave
-/// them. A page keeps the cards it holds when they are null.
-fn payload(id: Uuid, record: Option<TeamView>, cards: Option<TeamCards>) -> serde_json::Value {
-    json!({
-        "project_id": id,
-        "record": record,
-        "cards": cards.map(TeamCardsView::from),
-    })
-}
-
 async fn emit_invites(app: &AppHandle) {
     let Some(waiting) = app.state::<TeamLive>().held().waiting.clone() else {
         return;
@@ -567,13 +568,7 @@ async fn emit_invites(app: &AppHandle) {
     let Ok(desk) = desk(&app.state::<Arc<Session>>()).await else {
         return;
     };
-    let payload = match serde_json::to_value(invite_views(&desk, waiting)) {
-        Ok(payload) => payload,
-        Err(error) => {
-            log::debug!("the invites could not be encoded: {error}");
-            return;
-        }
-    };
+    let payload = invite_views(&desk, waiting);
     {
         let live = app.state::<TeamLive>();
         let mut held = live.held();

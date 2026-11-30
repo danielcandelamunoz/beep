@@ -3,22 +3,22 @@
 //! the code is entered there gh exits, and its token is saved as "Use gh
 //! sign-in" saves it.
 
-use crate::store::lock;
 use crate::{
     error::Result,
     fleet::projects::FleetState,
-    settings::cli_login::{find_tool, refused, save_gh_login},
+    settings::cli_login::{CliSignIn, find_tool, refused, save_gh_login},
     settings::credentials::CredentialView,
 };
 use anyhow::Context;
+use beep_proto::watched;
 use serde::Serialize;
-use std::{path::Path, process::Stdio, sync::Mutex, time::Duration};
+use std::{path::Path, process::Stdio, time::Duration};
 use tauri::{State, ipc::Channel};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::{Child, ChildStderr, ChildStdout, Command},
     select,
-    sync::oneshot,
+    sync::watch,
     time::timeout,
 };
 use url::Url;
@@ -30,81 +30,29 @@ const REASON_CHARS: usize = 200;
 
 /// The sign-in under way, if any: one at a time.
 #[derive(Default)]
-pub struct GhSignIn(Mutex<Option<Running>>);
+pub struct GhSignIn(CliSignIn);
 
-/// Stops one sign-in, and tells when it has stopped.
-struct Running {
-    /// Taken once the sign-in is told to stop.
-    cancel: Option<oneshot::Sender<()>>,
-    /// Taken by quitting, to wait for gh to be gone.
-    ended: Option<oneshot::Receiver<()>>,
-}
-
-/// What a started sign-in holds: Cancel's signal, and a sender it drops
-/// once gh is gone.
 struct Started {
-    cancelled: oneshot::Receiver<()>,
-    ended: oneshot::Sender<()>,
+    ended: watch::Receiver<bool>,
 }
 
 impl GhSignIn {
     fn start(&self) -> Result<Started> {
-        let mut slot = lock(&self.0);
-
-        if let Some(running) = &*slot {
-            return Err(refused(if running.cancel.is_some() {
-                "A GitHub sign-in is already under way"
-            } else {
-                "A GitHub sign-in is still being stopped"
-            }));
-        }
-
-        let (cancel, cancelled) = oneshot::channel();
-        let (ended_tx, ended) = oneshot::channel();
-        *slot = Some(Running {
-            cancel: Some(cancel),
-            ended: Some(ended),
-        });
-        Ok(Started {
-            cancelled,
-            ended: ended_tx,
-        })
+        self.0
+            .start_with("A GitHub sign-in is already under way")
+            .map(|ended| Started { ended })
     }
 
-    /// Clears the slot once gh is gone.
     fn finish(&self) {
-        *lock(&self.0) = None;
+        self.0.finish();
     }
 
-    /// Tells the sign-in under way to stop, which kills gh. The slot stays
-    /// taken until gh is gone and `finish` clears it.
     fn cancel(&self) {
-        self.stop(false);
+        self.0.stop();
     }
 
-    /// Stops the sign-in under way as Beep quits. The future ends once gh
-    /// is killed, so it does not outlive the app; quitting bounds the wait.
     pub fn stop_on_quit(&self) -> impl Future<Output = ()> + Send + 'static {
-        let ended = self.stop(true);
-        async move {
-            // The sender is dropped, never sent on, once gh is gone.
-            if let Some(ended) = ended {
-                ended.await.ok();
-            }
-        }
-    }
-
-    fn stop(&self, take_ended: bool) -> Option<oneshot::Receiver<()>> {
-        let mut slot = lock(&self.0);
-        let running = slot.as_mut()?;
-        // An error means the sign-in had just ended on its own.
-        if let Some(cancel) = running.cancel.take()
-            && cancel.send(()).is_err()
-        {
-            log::debug!("the GitHub sign-in had already ended");
-        }
-
-        take_ended.then(|| running.ended.take()).flatten()
+        self.0.stop_and_wait()
     }
 }
 
@@ -133,11 +81,11 @@ pub async fn gh_sign_in(
     on_code: Channel<DeviceCode>,
 ) -> Result<CredentialView> {
     let gh = find_tool("gh").ok_or_else(|| refused("gh is not installed on this computer"))?;
-    let Started { cancelled, ended } = sign_in.start()?;
+    let mut started = sign_in.start()?;
     let _finish = Finish(&sign_in);
-    run_gh(&gh, &on_code, cancelled).await?;
+    run_gh(&gh, &on_code, &mut started.ended).await?;
     // Dropped only now, after gh is gone, so quitting waits for that.
-    drop(ended);
+    drop(started.ended);
     save_gh_login(&fleet).await
 }
 
@@ -152,7 +100,7 @@ pub fn cancel_gh_sign_in(sign_in: State<'_, GhSignIn>) {
 async fn run_gh(
     gh: &Path,
     on_code: &Channel<DeviceCode>,
-    cancelled: oneshot::Receiver<()>,
+    cancelled: &mut watch::Receiver<bool>,
 ) -> Result<()> {
     let mut child = Command::new(gh)
         .args([
@@ -177,7 +125,7 @@ async fn run_gh(
             Ok(done) => return done,
             Err(_) => "The code was not entered within 15 minutes",
         },
-        _ = cancelled => "Sign-in cancelled",
+        _ = watched::wait_for(cancelled, |c| *c) => "Sign-in cancelled",
     };
 
     if let Err(e) = child.kill().await {
