@@ -1,15 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
 import { createElement } from "react";
+import { startDom } from "./start-react-env.ts";
 
 test("desktop linking validates input, prevents duplicate joins and retries failures", async () => {
-  const dom = new JSDOM("<!doctype html><div id='root'></div>", { url: "https://app.test" });
-  const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
+  const { dom, close } = startDom();
   const { render, fireEvent, waitFor, cleanup, act } = await import("@testing-library/react");
   const { JoinTicketFields } = await import("../src/screens/machines/jointicket-view.tsx");
   let calls = 0, value = "", done = 0, reject: (reason: Error) => void = () => {};
@@ -48,10 +43,7 @@ test("desktop linking validates input, prevents duplicate joins and retries fail
     await act(async () => { release(); await Promise.resolve(); });
     assert.equal(done, 1, "leaving the form ignores a late successful join");
   } finally {
-    cleanup(); dom.window.close();
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
+    cleanup();
+    close();
   }
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openDesktop } from "./harness.ts";
+import { installMockOutbox, openDesktop } from "./harness.ts";
 
 const session = { kind: "agent" as const, machine_id: "build-box", machine_name: "build-box", id: "send-one", agent: "codex", title: "Sending", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false };
 const uploaded = "/srv/project/.beep/uploads/notes.txt";
@@ -24,48 +24,11 @@ const notes = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("
 /// Stands in for the app's outbox: a message with files is kept as a row that
 /// says "uploading", and `agent_steer` answers "waiting" at once, as the app does.
 async function keepFilesInOutbox(page: Page) {
-  await page.evaluate(where => {
-    type Row = { id: number; how: string; text: string; images: string[]; state: string; reason: string | null };
-    const invoke = window.__TAURI__.core.invoke;
-    let rows: Row[] = [], next = 0, revision = 0;
-    const asked: { args: unknown }[] = [], order: string[] = [], attached: unknown[] = [];
-    Object.assign(window, { __asked: asked, __order: order, __attached: attached });
-    const changed = () => window.__navigation.emit("outbox-changed", { ...where, revision: ++revision, rows, sent: [] });
-    Object.assign(window, { __rows: { set(update: (rows: Row[]) => Row[]) { rows = update(rows); changed(); } } });
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const steer = args?.steer as { steer?: { text: string } } | undefined;
-
-      if (command === "agent_steer" && steer?.steer) order.push(steer.steer.text);
-
-      if (command === "agent_steer" && (args?.attach || args?.resume) && steer?.steer) {
-        asked.push({ args });
-        rows = [...rows, { id: next++, how: "steer", text: steer.steer.text, images: [], state: args.resume ? "resuming" : (args.attach as { reading?: string }).reading ? "reading" : "uploading", reason: null }];
-        changed();
-        throw { kind: "waiting", message: "Waiting for the connection" };
-      }
-
-      if (command === "outbox_attach") {
-        attached.push(args);
-        rows = rows.map(row => row.state === "reading" ? { ...row, state: "uploading" } : row);
-        changed();
-        return true as T;
-      }
-
-      if (command === "outbox_list") return { revision, rows } as T;
-
-      if (command === "outbox_take") {
-        const taken = rows.find(row => row.id === args?.id);
-        rows = rows.filter(row => row !== taken);
-        changed();
-        return { text: taken?.text ?? "", images: [], files: [{ name: "notes.txt", mime: "text/plain", data: "bm90ZXM=" }], mentions: [] } as T;
-      }
-
-      return invoke<T>(command, args);
-    };
-  }, where);
+  await installMockOutbox(page, where, {
+    online: true,
+    files: [{ name: "notes.txt", mime: "text/plain", data: "bm90ZXM=" }],
+  });
 }
-
-declare global { interface Window { __rows: { set(update: (rows: { id: number; how: string; text: string; images: string[]; state: string; reason: string | null }[]) => { id: number; how: string; text: string; images: string[]; state: string; reason: string | null }[]): void } } }
 
 test("a dropped file uploads at once and the message goes with its path", async ({ page }) => {
   await open(page);
@@ -105,18 +68,18 @@ test("Enter pressed again while a dropped file is read sends no junk message, an
   await expect(page.locator(".ag-queue .it.out")).toHaveCount(1);
   await expect(page.locator(".ag-queue .it.out")).toContainText("reading files");
   await expect.poll(async () => (await calls(page, "agent_steer")).length).toBe(1);
-  expect(await page.evaluate(() => (window as unknown as { __attached: unknown[] }).__attached)).toEqual([]);
+  expect(await page.evaluate(() => window.__outbox.attached)).toEqual([]);
 
   await page.evaluate(() => (window as unknown as { __releaseRead(): void }).__releaseRead());
   await expect(page.locator(".ag-queue .it.out")).toContainText("uploading");
-  expect(await page.evaluate(() => (window as unknown as { __attached: unknown[] }).__attached)).toHaveLength(1);
-  const withFile = await page.evaluate(() => (window as unknown as { __asked: { args: { steer: { steer: { text: string } } } }[] }).__asked);
-  expect(withFile.map(call => call.args.steer.steer.text)).toEqual(["First"]);
+  expect(await page.evaluate(() => window.__outbox.attached)).toHaveLength(1);
+  const withFile = await page.evaluate(() => window.__outbox.asked.filter(call => call.command === "agent_steer" && Boolean(call.args.attach)));
+  expect(withFile.map(call => (call.args.steer as { steer: { text: string } }).steer.text)).toEqual(["First"]);
   // The first reached the app before the second, which has no file.
   const second = (await calls(page, "agent_steer"))[0];
   expect(JSON.stringify(second.args)).toContain("Second");
   expect(JSON.stringify([withFile, second])).not.toContain("attachment:");
-  const order = await page.evaluate(() => (window as unknown as { __order: string[] }).__order);
+  const order = await page.evaluate(() => window.__outbox.order);
   expect(order).toEqual(["First", "Second"]);
 });
 
@@ -140,7 +103,7 @@ test("an ended session hands the message and its resume to the outbox, shows a r
   await page.locator("#agmsg").press("Enter");
   await expect(out).toHaveCount(2);
 
-  const sent = await page.evaluate(() => (window as unknown as { __asked: { args: { resume?: unknown; steer: unknown } }[] }).__asked);
+  const sent = await page.evaluate(() => window.__outbox.asked.filter(call => call.command === "agent_steer"));
   expect(sent).toHaveLength(2);
   expect(JSON.stringify(sent[0].args.steer)).toContain(tiny);
   expect(sent[0].args.resume).toEqual({ model: null, pick: null });

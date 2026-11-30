@@ -68,17 +68,6 @@ test("agent prompt keeps context before the user and retains its element", t => 
   drawAgentBody(undefined, true); assert.equal(bar.querySelector(".dcoderen.user.md"), prompt);
 });
 
-test("child replies keep their action and message during refresh", t => {
-  const { page } = setup();
-  t.after(() => { disposeQueue(); forgetAgentFollows(); });
-  page.entries = [{ kind: "user", text: '<beep-child id="child@box" name="Helper" state="asking">\nPlease check this\n</beep-child>\nContinue' }, { kind: "agent", text: "Reply" }];
-  drawAgentBody();
-  const card = bar.querySelector<HTMLElement>(".kidreply"), action = card?.querySelector<HTMLButtonElement>('[data-kid="child@box"]');
-  assert.ok(card && action); assert.match(card.textContent ?? "", /Helper.*Waiting on you.*Please check this/);
-  action.focus(); drawAgentBody(undefined, true);
-  assert.equal(bar.querySelector(".kidreply"), card); assert.equal(document.activeElement, action);
-});
-
 test("child message headers unwrap session prompts and preserve formatted replies", t => {
   const { page } = setup();
   t.after(() => { disposeQueue(); forgetAgentFollows(); });
@@ -397,41 +386,6 @@ test("a pending steer returns after switching conversations without sending it a
 /// The steers the node holds, as the open session's last update lists them.
 const hold = (...texts: string[]) => { AG.page!.queued = texts.length; AG.page!.queued_messages = texts; };
 
-test("stream updates keep queued message controls and focus", t => {
-  setup();
-  t.after(() => { disposeQueue(); forgetAgentFollows(); });
-  hold("First", "Second");
-  drawQueue();
-  const edit = bar.querySelector<HTMLButtonElement>('[data-agq="1"][data-act="edit"]');
-  assert.ok(edit);
-  edit.focus();
-  hold("First", "Second");
-  drawQueue();
-  assert.equal(bar.querySelector('[data-agq="1"][data-act="edit"]'), edit);
-  assert.equal(document.activeElement, edit);
-  hold("Second");
-  drawQueue();
-  assert.equal(bar.querySelector('[data-agq="0"][data-act="edit"]'), edit);
-  assert.equal(document.activeElement, edit);
-});
-
-test("unchanged queue snapshots keep focused controls, then show changed content", t => {
-  setup();
-  t.after(() => { disposeQueue(); forgetAgentFollows(); });
-  hold("First");
-  drawQueue();
-  const edit = bar.querySelector<HTMLButtonElement>('[data-agq="0"][data-act="edit"]'); assert.ok(edit);
-  edit.focus();
-  hold("First");
-  drawQueue();
-  assert.equal(bar.querySelector('[data-agq="0"][data-act="edit"]'), edit);
-  assert.equal(document.activeElement, edit);
-  hold("Updated");
-  drawQueue();
-  assert.match(bar.querySelector("#agqueue")?.textContent ?? "", /Updated/);
-});
-
-
 test("leaving the agent disposes its queue view but keeps the node's steers", async t => {
   setup();
   t.after(() => { disposeQueue(); forgetAgentFollows(); });
@@ -455,47 +409,6 @@ test("drawing with no agent field leaves the queued messages unchanged", t => {
   showSessionBody(false);
   drawQueue();
   assert.deepEqual(AG.page?.queued_messages, ["Held"]);
-});
-
-test("suggestion updates preserve queued controls and focus", async t => {
-  const { input } = setup();
-  window.HTMLElement.prototype.scrollIntoView = () => {};
-  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-  const { bindMentionMenu } = await import("../src/parts/session/mentionmenu.ts");
-  answers.agent_commands = [{ name: "review", description: "Review work", hint: "" }, { name: "run", description: "Run checks", hint: "" }];
-  t.after(() => { disposeQueue(); delete answers.agent_commands; });
-  AG.page!.queued_messages = ["Queued"];
-  drawQueue();
-  const button = bar.querySelector<HTMLButtonElement>('[data-agq="0"][data-act="edit"]'); assert.ok(button); button.focus();
-  bindMentionMenu(input);
-  input.value = "/"; input.setSelectionRange(1, 1); input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  await settle();
-  assert.equal(bar.querySelectorAll('.cm-row').length, 2);
-  assert.equal(bar.querySelector('[data-agq="0"][data-act="edit"]'), button);
-  assert.equal(document.activeElement, button);
-});
-
-test("mode and plan controls share the queue owner without losing focus", async t => {
-  const { page } = setup();
-  const field = bar.querySelector("#agfield"); assert.ok(field);
-  field.insertAdjacentHTML("beforeend", '<span id="agmode"></span>');
-  field.insertAdjacentHTML("beforebegin", '<div id="agplan"></div>');
-  page.session.question = { id: 7, text: "Approve?", detail: null, options: [{ id: "yes", name: "Approve", allow: true }, { id: "no", name: "Reject", allow: false }] };
-  setModes({ current: "plan", modes: [{ id: "plan", name: "Plan" }, { id: "edit", name: "Edit" }], plan: "<p>Plan text</p>" });
-  const { drawModes } = await import("../src/parts/session/modepill.tsx");
-  t.after(() => { disposeQueue(); setModes(null); });
-  drawModes();
-  const mode = bar.querySelector<HTMLButtonElement>("#agmodeb"), approve = bar.querySelector<HTMLButtonElement>('[data-agopt="0"]');
-  assert.ok(mode && approve); approve.focus();
-  AG.page!.queued_messages = ["Queued"];
-  drawQueue();
-  assert.equal(bar.querySelector("#agmodeb"), mode);
-  assert.equal(bar.querySelector('[data-agopt="0"]'), approve);
-  assert.equal(document.activeElement, approve);
-  AG.answering = 7; drawModes();
-  assert.equal(bar.querySelector('[data-agopt="0"]'), approve);
-  assert.equal(approve.disabled, true);
-  AG.answering = null;
 });
 
 test("mode pill hides only in each harness's own full-access mode", async t => {

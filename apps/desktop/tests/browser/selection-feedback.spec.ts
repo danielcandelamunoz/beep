@@ -39,19 +39,15 @@ test("message text, dialog text and editable fields allow selection", async ({ p
 });
 
 test("triple-clicks stay within the prompt or reply paragraph", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [
+  await openDesktop(page, false, {
+    agent_view: {
+      entries: [
         { kind: "user", text: "Does it have threads?\n\nOr only sessions?", html: "<p>Does it have threads?</p><p>Or only sessions?</p>", sent_at: 1794579242 },
         { kind: "tool", text: "Run: cargo build [completed]", sent_at: 1794579244 },
         { kind: "agent", text: "Only sessions. Each has its own history.", html: "<p>Only sessions.</p><p>Each has its own history.</p>", sent_at: 1794579245 },
         { kind: "user", text: "One more question.", html: "<p>One more question.</p>", sent_at: 1794579248 },
-      ] } as T;
-    };
+      ],
+    },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
 
@@ -75,17 +71,14 @@ test("triple-clicks stay within the prompt or reply paragraph", async ({ page })
 });
 
 test("selecting text in an agent reply offers Quote and appends a blockquote to the composer", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object" || !("session" in value) || typeof value.session !== "object" || !value.session) return value;
-      return { ...value, session: { ...value.session, status: "idle", question: null }, entries: [
+  await openDesktop(page, false, {
+    agent_view: {
+      session: { status: "idle", question: null },
+      entries: [
         { kind: "user", text: "Report on the fix.", html: "<p>Report on the fix.</p>", sent_at: 1794579242 },
         { kind: "agent", text: "Done: the redirect keeps the query string.\n\nOld mobile builds still send ?next=.", html: "<p>Done: the redirect keeps the query string.</p><p>Old mobile builds still send ?next=.</p>", sent_at: 1794579245 },
-      ] } as T;
-    };
+      ],
+    },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } }));
 

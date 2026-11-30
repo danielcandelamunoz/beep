@@ -4,14 +4,7 @@ import { openDesktop } from "./harness.ts";
 test("subagent pane shows native child actions and keeps rows on redraw", async ({ page }) => {
   await openDesktop(page, false, {
     agent_models: { pick: "listed", current: "gpt-example", models: [{ id: "gpt-example", name: "Example Model 1.0", description: null, provider: null }] },
-  });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "tool", text: "Inspect files [completed]\n[steps] 1\n[agent] Explorer\n[session] subagent:codex:child\n[model] gpt-example\nDone" }] } as T;
-    };
+    agent_view: { entries: [{ kind: "tool", text: "Inspect files [completed]\n[steps] 1\n[agent] Explorer\n[session] subagent:codex:child\n[model] gpt-example\nDone" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   await page.getByRole("tab", { name: /Subagents/ }).click();
@@ -28,14 +21,8 @@ test("subagent pane shows native child actions and keeps rows on redraw", async 
 });
 
 test("transcript groups child agents and keeps their actions", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Inspect first [completed]\n[steps] 0\n[child] first@build-box working key-1" }, { kind: "tool", text: "Inspect second [completed]\n[steps] 0\n[child] second@build-box idle key-2" }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Inspect first [completed]\n[steps] 0\n[child] first@build-box working key-1" }, { kind: "tool", text: "Inspect second [completed]\n[steps] 0\n[child] second@build-box idle key-2" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const group = page.locator(".dsubgrp");
@@ -72,14 +59,8 @@ test("Antigravity shows native and Beep children and opens the native transcript
 });
 
 test("a child started after the list was pushed is waited for through pushes that do not list it", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Inspect first [completed]\n[steps] 0\n[child] first@build-box working key-1" }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Inspect first [completed]\n[steps] 0\n[child] first@build-box working key-1" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const kid = page.locator(".dsubgrp").locator('[data-kid="first@build-box"]');
@@ -97,16 +78,11 @@ test("a child started after the list was pushed is waited for through pushes tha
 });
 
 test("a missing child's note does not land on a session opened during the wait", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      const id = (args as { session?: string } | undefined)?.session;
-      const entries = id === "notice-one" ? [{ kind: "user", text: "Check" }, { kind: "tool", text: "Inspect first [completed]\n[steps] 0\n[child] first@build-box working key-1" }] : [{ kind: "user", text: "Other" }];
-      return { ...value, entries } as T;
-    };
+  await openDesktop(page, false, {
+    agent_views: {
+      "notice-one": { entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Inspect first [completed]\n[steps] 0\n[child] first@build-box working key-1" }] },
+      "notice-two": { entries: [{ kind: "user", text: "Other" }] },
+    },
   });
   const open = (id: string) => page.evaluate(sid => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: sid, agent: "codex", title: sid, cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }), id);
   await open("notice-one");
@@ -126,18 +102,16 @@ test("a missing child's note does not land on a session opened during the wait",
 for (const width of [1280, 390]) {
   test(`session reply cards show the source project and title with wrapping tables at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await openDesktop(page);
-    await page.evaluate(() => {
-      const invoke = window.__TAURI__.core.invoke;
-      window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-        const value = await invoke<T>(command, args);
-        if (command !== "agent_view" || !value || typeof value !== "object") return value;
-        return { ...value, entries: [{
+    await openDesktop(page, false, {
+      agent_view: {
+        entries: [{
           kind: "user",
           text: '<beep-child id="notice-two@build-box" name="&lt;from-session id=&quot;source&quot; name=&quot;Review login assertions&quot;&gt;Check tests&lt;/from-session&gt;" state="finished">Passed</beep-child>',
           child_html: ['<p><strong>Updated the login tests.</strong> All checks passed.</p><table><thead><tr><th>Suite</th><th>Result</th><th>Details</th></tr></thead><tbody><tr><td>Login</td><td>12 passed</td><td>' + 'The login assertions match the shared error message. '.repeat(5) + '</td></tr></tbody></table><p>Ready for review.</p>'],
-        }] } as T;
-      };
+        }],
+      },
+    });
+    await page.evaluate(() => {
       window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } });
     });
     const card = page.locator(".kidreply");

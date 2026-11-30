@@ -9,7 +9,7 @@ import {
   type PaletteIndex,
   type ProjectPaletteScope,
 } from "../src/shell/center/palette-rank.ts";
-import { route, type WindowScope } from "../src/stores/project/projectwindow.ts";
+import { mainTarget, route, type WindowScope } from "../src/stores/project/projectwindow.ts";
 
 const scope: WindowScope = {
   kind: "project",
@@ -47,6 +47,15 @@ test("a project window sends what is not its project to the main window", () => 
   assert.equal(route(scope, { view: "pane", arg: { agent: agent("build-box", "/srv/site-old") } }), "main");
   assert.equal(route(scope, { view: "pane", arg: { agent: agent("gpu-box", "/srv/site") } }), "main");
   assert.equal(route(scope, { view: "pane", arg: { agent: agent("build-box", "") } }), "main");
+});
+
+test("typed locations preserve the native window targets", () => {
+  assert.equal(mainTarget({ view: "home", arg: null }), "home");
+  assert.deepEqual(mainTarget({ view: "projects", arg: null }), { projects: { project: null, run: null } });
+  assert.deepEqual(mainTarget({ view: "projects", arg: { project: "acme/widget", run: { id: 42, host: "forge" } } }), { projects: { project: "acme/widget", run: { id: 42, host: "forge" } } });
+  assert.deepEqual(mainTarget({ view: "projects", arg: { project: "acme/widget", tile: "machines" } }), { projects: { project: "acme/widget", tile: "machines", run: null } });
+  assert.equal(mainTarget({ view: "pane", arg: "settings" }), "settings");
+  assert.equal(mainTarget({ view: "pane", arg: "agents" }), "home");
 });
 
 type TestSession = ReturnType<typeof agent> & { last_activity?: number };

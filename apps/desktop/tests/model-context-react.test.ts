@@ -1,27 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import type { AgentModels } from "../src/stores/agents/agentmodels.ts";
 import { modelContextPanel } from "../src/stores/settings/model-context.ts";
+import { startDom } from "./start-react-env.ts";
 
 test("model context keeps focus and drafts through updates and saves overrides", async () => {
-  const dom = new JSDOM("<!doctype html><body></body>", { url: "https://app.test" });
-  const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
   let resolveStale: (value: unknown) => void = () => {};
   let contextWindow: number | null = 1000, maxContextWindow: number | null = 2000;
   const calls: { cmd: string; args: Record<string, unknown> | undefined }[] = [];
-  Object.defineProperty(dom.window, "__TAURI__", { value: { core: { invoke: async (cmd: string, args: Record<string, unknown> | undefined) => {
+  const { dom, close } = startDom(async (cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === "agent_models" && args?.machineId === "stale") return new Promise(resolve => { resolveStale = resolve; });
     if (cmd === "agent_models") return { pick: "listed", current: null, models: [{ id: "alpha", name: "Alpha", description: null, context_window: contextWindow, max_context_window: maxContextWindow }, { id: "beta", name: "Beta", description: null }] };
     if (cmd === "harness_model_compacts") return [];
     return null;
-  }, Channel: class {} }, event: { listen: async () => () => {} }, webviewWindow: { getCurrentWebviewWindow: () => ({ listen: async () => () => {} }) } } });
+  });
   const { invoke } = await import("../src/ui/tauri.ts");
   const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
   const { ModelContextView } = await import("../src/screens/settings/model-context-view.tsx");
@@ -91,10 +85,7 @@ test("model context keeps focus and drafts through updates and saves overrides",
     assert.equal(unsupported.queryByText("Save model overrides"), null);
     assert.equal(unsupported.queryByText(/Overrides apply/), null);
   } finally {
-    cleanup(); dom.window.close();
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
+    cleanup();
+    close();
   }
 });

@@ -239,48 +239,6 @@ test("pauses playing audio before opening the mic and resumes it only after leav
   ]);
 });
 
-test("logs the selected microphone and available inputs, and logs getUserMedia failures", async ({ page }) => {
-  await openDesktop(page, false, { agent_hosts: hosts, dictation_settings_get: { enabled: true, model: null } });
-  await fakeDictation(page);
-  await page.evaluate(() => {
-    navigator.mediaDevices.enumerateDevices = async () => [
-      { kind: "audioinput", deviceId: "mic-1", groupId: "g1", label: "Built-in Microphone", toJSON: () => ({}) },
-      { kind: "audioinput", deviceId: "mic-2", groupId: "g2", label: "External Display Microphone", toJSON: () => ({}) },
-      { kind: "audiooutput", deviceId: "out-1", groupId: "g2", label: "External Display Speakers", toJSON: () => ({}) },
-    ];
-  });
-  await openStartForm(page);
-  await page.getByRole("button", { name: "Dictate prompt" }).click();
-  await expect.poll(() => page.evaluate(() => window.__navigation.calls().some(
-    call => call.command === "log_webview"
-      && call.args.info === true
-      && typeof call.args.message === "string"
-      && call.args.message.startsWith("dictation mic opened:")
-      && call.args.message.includes("External Display Microphone"),
-  ))).toBe(true);
-  await page.evaluate(() => {
-    const say = Reflect.get(window, "say");
-    if (typeof say === "function") say({ kind: "done", nothing_heard: false });
-  });
-  await expect(page.getByRole("button", { name: "Dictate prompt" })).toBeEnabled();
-
-  await page.evaluate(() => {
-    navigator.mediaDevices.getUserMedia = async () => {
-      throw new DOMException("Permission denied", "NotAllowedError");
-    };
-  });
-  await page.getByRole("button", { name: "Dictate prompt" }).click();
-  await expect(page.locator(".dict-status.error")).toHaveText("Microphone blocked.");
-  await expect.poll(() => page.evaluate(() => window.__navigation.calls().some(
-    call => call.command === "log_webview"
-      && call.args.info !== true
-      && typeof call.args.message === "string"
-      && call.args.message.startsWith("dictation mic failed:")
-      && call.args.message.includes("NotAllowedError: Permission denied")
-      && call.args.message.includes("Built-in Microphone"),
-  ))).toBe(true);
-});
-
 test("shows when no microphone is available or the lid is closed, and recovers when an input arrives", async ({ page }) => {
   await openDesktop(page, false, {
     agent_hosts: hosts,

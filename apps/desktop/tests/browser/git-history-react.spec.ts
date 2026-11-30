@@ -225,14 +225,7 @@ test("Git tree shows failed file reads and retries", async ({ page }) => {
     project_git_files: [{ path: "sample.ts", old_path: null, status: "modified" }],
     project_git_diff: { root: "/srv/project", base: "", merge_base: "", working_tree: false, additions: 0, deletions: 0, more: 0, files: [] },
   });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    let failed = false;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "project_git_files" && !failed) { failed = true; throw new Error("File read failed"); }
-      return invoke<T>(command, args);
-    };
-  });
+  await page.evaluate(() => window.__navigation.rejectOnce("project_git_files", "File read failed"));
   await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
   await page.locator(".pj-strip button").filter({ hasText: "branch" }).click();
   const changes = page.locator('details[data-key="changes:abc123"]');
@@ -313,14 +306,7 @@ test("Git history retries a failed read and loads older commits", async ({ page 
     project_git_history: history, project_git_files: [],
     project_git_diff: { root: "/srv/project", base: "", merge_base: "", working_tree: false, additions: 0, deletions: 0, more: 0, files: [] },
   });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    let failed = false;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "project_git_history" && !failed) { failed = true; throw new Error("History read failed"); }
-      return invoke<T>(command, args);
-    };
-  });
+  await page.evaluate(() => window.__navigation.rejectOnce("project_git_history", "History read failed"));
   await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
   await page.locator(".pj-strip button").filter({ hasText: "branch" }).click();
   const tree = page.locator(".gh-tree");
@@ -725,18 +711,13 @@ test("virtualized diff keeps inline comments editable after refresh", async ({ p
 test("virtualized diff evicts and restores saved inline comments", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await openDesktop(page, true);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const result = await invoke<T>(command, args);
-      if (command === "work_diff" && result && typeof result === "object") {
-        const lines = Array.from({ length: 1500 }, (_, i) => ({ k: " ", t: `const value${i} = ${i};` }));
-        Object.assign(result, { files: [{ path: "sample.ts", old_path: null, status: "modified", additions: 1, deletions: 0, left_out: null,
-          hunks: [{ old_start: 1, new_start: 1, old_lines: lines.length, new_lines: lines.length, section: "", lines }] }] });
-      }
-      return result;
-    };
+  const lines = Array.from({ length: 1500 }, (_, i) => ({ k: " ", t: `const value${i} = ${i};` }));
+  await openDesktop(page, true, {
+    work_diff: {
+      root: "/srv/project", base: "main", merge_base: "abc1234", working_tree: true, additions: 1, deletions: 0, more: 0,
+      files: [{ path: "sample.ts", old_path: null, status: "modified", additions: 1, deletions: 0, left_out: null,
+        hunks: [{ old_start: 1, new_start: 1, old_lines: lines.length, new_lines: lines.length, section: "", lines }] }],
+    },
   });
   await page.evaluate(() => window.__navigation.open({ agent: {
     kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session",

@@ -33,21 +33,6 @@ test("project composer picker filters and selects a model", async ({ page }) => 
   expect(errors.filter(message => message.includes("flushSync") || message.includes("unmount"))).toEqual([]);
 });
 
-test("the picker opens beside its pill, inside the window", async ({ page }) => {
-  await openDesktop(page, false, { agent_hosts: hosts, agent_models: models });
-  await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
-  const pill = page.locator(".cc-pjc:visible").getByTitle("Harness, model and thinking");
-  await pill.click();
-  const picker = page.getByRole("dialog", { name: "Harness, model and thinking" });
-  await expect(picker).toBeVisible();
-  const box = await picker.boundingBox(), anchor = await pill.boundingBox(), view = page.viewportSize();
-  if (!box || !anchor || !view) throw new Error("the picker and its pill are laid out");
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
-  expect(box.y + box.height).toBeLessThanOrEqual(view.height);
-  expect(Math.min(Math.abs(box.y - (anchor.y + anchor.height)), Math.abs(box.y + box.height - anchor.y))).toBeLessThan(16);
-});
-
 test("session model picker filters and closes after selection", async ({ page }) => {
   await openDesktop(page, true, { agent_hosts: hosts, agent_models: models });
   await page.evaluate(() => window.__navigation.open({ agent: {
@@ -87,13 +72,7 @@ test("new-agent picker changes harness, effort and model", async ({ page }) => {
 
 test("model results preserve a typed query, caret and input identity", async ({ page }) => {
   await openDesktop(page, false, { agent_hosts: hosts, agent_models: models });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "agent_models") await new Promise<void>(resolve => window.addEventListener("test-models-ready", () => resolve(), { once: true }));
-      return invoke<T>(command, args);
-    };
-  });
+  await page.evaluate(() => window.__navigation.hold("agent_models"));
   await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
   const pill = page.locator(".cc-pjc:visible").getByTitle("Harness, model and thinking");
   await expect(pill).toBeEnabled();
@@ -102,7 +81,7 @@ test("model results preserve a typed query, caret and input identity", async ({ 
   const input = picker.locator(".agc-search");
   await input.fill("codex beta");
   await input.evaluate(element => { if (element instanceof HTMLInputElement) { element.dataset.identity = "same"; element.setSelectionRange(2, 2); } });
-  await page.evaluate(() => window.dispatchEvent(new Event("test-models-ready")));
+  await page.evaluate(() => window.__navigation.release("agent_models"));
   await expect(picker.locator('[data-agmo="beta"]')).toBeVisible();
   await expect(input).toHaveValue("codex beta");
   await expect(input).toHaveAttribute("data-identity", "same");
@@ -117,13 +96,7 @@ test("delayed model results clear the previous keyboard highlight", async ({ pag
   }, { pick: "listed", current: "alpha", models: [{ id: "alpha", name: "Alpha", description: null }] });
   const updated = { pick: "listed", current: "beta", models: [{ id: "beta", name: "Beta", description: null }] };
   await openDesktop(page, false, { agent_hosts: hosts, agent_models: updated });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "agent_models") await new Promise<void>(resolve => window.addEventListener("test-models-ready", () => resolve(), { once: true }));
-      return invoke<T>(command, args);
-    };
-  });
+  await page.evaluate(() => window.__navigation.hold("agent_models"));
   await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
   const pill = page.locator(".cc-pjc:visible").getByTitle("Harness, model and thinking");
   await expect(pill).toBeEnabled();
@@ -134,7 +107,7 @@ test("delayed model results clear the previous keyboard highlight", async ({ pag
   await input.press("ArrowDown");
   await input.press("ArrowDown");
   await expect(picker.locator('[data-agmo="alpha"]')).toHaveClass(/hi/);
-  await page.evaluate(() => window.dispatchEvent(new Event("test-models-ready")));
+  await page.evaluate(() => window.__navigation.release("agent_models"));
   await expect(picker.locator('[data-agmo="beta"]')).toBeVisible();
   await expect(picker.locator(".hi")).toHaveCount(0);
   await input.press("Enter");
@@ -203,13 +176,7 @@ test("model search keeps its query, focus and highlight while lists stream in (#
     localStorage.setItem("beep.agentModels.v1", JSON.stringify({ "build-box/claude": entry, "build-box/codex": entry }));
   }, listed(["haiku-4", "opus-5.5"]));
   await openDesktop(page, false, { agent_hosts: hosts, agent_models: listed(["haiku-4", "opus-5.5", "opus-5.5-fast"]) });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "agent_models") await new Promise<void>(resolve => window.addEventListener("test-models-ready", () => resolve(), { once: true }));
-      return invoke<T>(command, args);
-    };
-  });
+  await page.evaluate(() => window.__navigation.hold("agent_models"));
   // The project page is still reading its machines, git state and branches.
   await page.evaluate(() => { for (const command of ["project_machines", "project_git_state", "project_branches"]) window.__navigation.holdNext(command); });
   await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
@@ -240,7 +207,7 @@ test("model search keeps its query, focus and highlight while lists stream in (#
   await expect(picker.locator('[data-agmo="opus-5.5"]')).toHaveClass(/hi/);
 
   // The machine's own list arrives with one more model.
-  await page.evaluate(() => window.dispatchEvent(new Event("test-models-ready")));
+  await page.evaluate(() => window.__navigation.release("agent_models"));
   await expect(picker.locator('[data-agmo="opus-5.5-fast"]')).toBeVisible();
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
 

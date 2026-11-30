@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { conflictList, conflictPrompt, fileSyncTile, machineMeta, originalOf, stateChip, stateNote, syncSummary, waitingList } from "../src/parts/project/filesync.ts";
-import type { MachineDetail, SyncDetail } from "../src/parts/project/filesync.ts";
+import { conflictList, conflictPrompt, fileSyncTile, machineMeta, makeFileSync, mergeSyncRows, originalOf, stateChip, stateNote, syncSummary, waitingList } from "../src/parts/project/filesync.ts";
+import type { MachineDetail, SyncDetail, SyncRow } from "../src/parts/project/filesync.ts";
 
 function machine(over: Partial<MachineDetail> = {}): MachineDetail {
   return {
@@ -114,16 +114,16 @@ test("a Windows folder shows without its prefix", () => {
 });
 
 test("a sync detail pushed during the initial read is not undone by its answer", async () => {
-  const { makeFileSync } = await import("../src/parts/project/filesync.ts");
   let finish!: (value: SyncDetail) => void;
   const initial = new Promise<SyncDetail>(done => { finish = done; });
-  let reads = 0;
+  let reads = 0, redraws = 0;
   const invoke = (async (command: string) => {
+    if (command === "project_sync_resolve" && reads === 1) throw new Error("no machine can settle it");
     if (command !== "project_sync_detail") return [];
     reads++;
     return initial;
   }) as Parameters<typeof makeFileSync>[0]["invoke"];
-  const sync = makeFileSync({ invoke, redraw() {} });
+  const sync = makeFileSync({ invoke, redraw() { redraws++; } });
   const first = sync.ensure("example");
   sync.take("example", detail([machine({ pending: 2 })]));
   finish(detail([machine({ pending: 0 })]));
@@ -131,6 +131,24 @@ test("a sync detail pushed during the initial read is not undone by its answer",
   assert.equal(reads, 1);
   assert.equal(sync.detail("example")!.machines[0].pending, 2);
   assert.equal(sync.ensure("example"), undefined, "a project read in this launch is not read again");
+
+  const drawn = redraws;
+  sync.take("example", detail([machine({ pending: 2 })]));
+  assert.equal(redraws, drawn, "unchanged detail does not redraw");
+
+  const conflict = { path: "a.txt", original: "a.txt", on: [], resolver: "m1", holder: null };
+  await sync.resolve("example", conflict, true);
+  assert.match(sync.page("example").error, /no machine can settle it/);
+  reads++;
+  await sync.resolve("example", conflict, true);
+  assert.equal(sync.page("example").error, "");
+});
+
+test("added and removed machines change their projects", () => {
+  const row = (project: string, machine_id: string): SyncRow => ({ project, machine_id, status: "in_sync", files: 10, pending: 0, error: null });
+  const { rows, changed } = mergeSyncRows([row("a", "m1"), row("b", "m1")], [row("a", "m1"), row("a", "m2")]);
+  assert.deepEqual(rows.map(({ project, machine_id }) => [project, machine_id]), [["a", "m1"], ["a", "m2"]]);
+  assert.deepEqual([...changed].sort(), ["a", "b"]);
 });
 
 test("automatic Git divergence has a warning chip until repaired", () => {

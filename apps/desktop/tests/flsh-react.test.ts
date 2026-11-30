@@ -1,22 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import { EMPTY, type FlshSettings } from "../src/stores/settings/flsh-state.ts";
+import { startDom } from "./start-react-env.ts";
 
 test("flsh routing preserves edits and focus during save and reuses the panel on remount", async () => {
-  const dom = new JSDOM("<!doctype html><body></body>", { url: "https://app.test" });
-  const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
   let saved: FlshSettings = { ...EMPTY }, finish: () => void = () => {}, submitted: unknown = null, reads = 0;
-  Object.defineProperty(dom.window, "__TAURI__", { value: { core: { invoke: async (cmd: string, args: Record<string, unknown>) => {
+  const { dom, close } = startDom(async (cmd, args) => {
     if (cmd === "flsh_settings_get") { reads++; return saved; }
     if (cmd === "flsh_settings_save") { submitted = args.settings; return new Promise<void>(resolve => { finish = resolve; }); }
     return null;
-  }, Channel: class {} }, event: { listen: async () => () => {} }, webviewWindow: { getCurrentWebviewWindow: () => ({ listen: async () => () => {} }) } } });
+  });
   const { act, render, fireEvent, waitFor, cleanup, within } = await import("@testing-library/react");
   const { FlshView } = await import("../src/screens/settings/flsh-view.tsx");
   const { invoke } = await import("../src/ui/tauri.ts");
@@ -59,10 +53,7 @@ test("flsh routing preserves edits and focus during save and reuses the panel on
     assert.deepEqual(submitted, { ...saved, models: [{ model: "openrouter:vendor/fp4-only", inherits_compaction: true, enabled: true, tokens: null, quantizations: ["fp4"] }] });
     await act(async () => { finish(); await Promise.resolve(); });
   } finally {
-    cleanup(); dom.window.close();
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
+    cleanup();
+    close();
   }
 });

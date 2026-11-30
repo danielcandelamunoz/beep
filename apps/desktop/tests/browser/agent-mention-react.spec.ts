@@ -50,8 +50,7 @@ test("agent file picker preserves composer focus and attaches an image", async (
 test("a failed background session close shows a dismissible error", { tag: "@windows" }, async ({ page }, info) => {
   await openDesktop(page, true);
   await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = <T>(command: string, args?: Record<string, unknown>) => command === "agent_steer" ? Promise.reject(new Error("Machine is offline\n\nMore details")) : invoke<T>(command, args);
+    window.__navigation.rejectOnce("agent_steer", "Machine is offline\n\nMore details");
     window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } });
   });
   await page.keyboard.press(info.project.name === "Windows" ? "Control+Shift+W" : "Meta+Shift+W");

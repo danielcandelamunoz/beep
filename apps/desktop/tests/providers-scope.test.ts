@@ -1,6 +1,5 @@
-import { routerWindowGlobals } from "./start-react-env.ts";
+import { startDom } from "./start-react-env.ts";
 import { answers, calls } from "./dom-env.ts";
-import { JSDOM } from "jsdom";
 import { MACHINES } from "../src/stores/machines/machine-store.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -10,10 +9,7 @@ import type { HarnessView } from "../src/stores/settings/providers-state.ts";
 // Exercise Router-backed views as client code in jsdom.
 process.env.NODE_ENV = "test";
 
-const dom = new JSDOM("<!doctype html><body></body>", { url: "https://app.test" });
-Reflect.set(dom.window, "__TAURI__", Reflect.get(globalThis, "__TAURI__"));
-Object.assign(globalThis, { ...routerWindowGlobals(dom.window), window: dom.window, document: dom.window.document,
-  Node: dom.window.Node, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement });
+startDom();
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const harness: HarnessView = {
   agent: "claude", installed: true, runnable: true, version: "1.0.0", latest: null,

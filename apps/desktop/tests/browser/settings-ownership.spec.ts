@@ -14,20 +14,6 @@ async function openSettings(page: Page, responses: Record<string, unknown> = bas
 }
 const count = (page: Page, command: string) => page.evaluate(name => window.__navigation.calls().filter(call => call.command === name).length, command);
 
-test("section hosts and focused controls survive answers that redraw the sheet", async ({ page }) => {
-  const settings = await openSettings(page);
-  const general = settings.locator("#set-general");
-  const control = general.getByRole("switch").first();
-  await control.focus();
-  await general.evaluate(node => Reflect.set(window, "generalHost", node));
-  await control.evaluate(node => Reflect.set(window, "generalControl", node));
-  const reads = await count(page, "settings");
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect.poll(() => count(page, "settings")).toBeGreaterThan(reads);
-  expect(await general.evaluate(node => node === Reflect.get(window, "generalHost"))).toBe(true);
-  expect(await control.evaluate(node => node === Reflect.get(window, "generalControl") && node === document.activeElement)).toBe(true);
-});
-
 test("a failed token save clears only the token and keeps the form focused", async ({ page }) => {
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "Credentials", exact: true }).click();

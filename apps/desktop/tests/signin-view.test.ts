@@ -1,16 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import type { SignInView } from "../src/stores/machines/signin-state.ts";
+import { startDom } from "./start-react-env.ts";
 
 test("sign-in updates keep the typed code and focused input until it is sent", async () => {
-  const dom = new JSDOM("<!doctype html><div id='root'></div>", { url: "https://app.test" });
-  const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
+  const { dom, close } = startDom();
   const { SignInBody } = await import("../src/screens/machines/signin-view.tsx");
   const { render, fireEvent, act, waitFor, cleanup } = await import("@testing-library/react");
   let release: () => void = () => {}, submitted = "";
@@ -37,10 +32,7 @@ test("sign-in updates keep the typed code and focused input until it is sent", a
     assert.ok(rendered.getByText("Sign-in failed"));
     assert.ok(rendered.getByText("Try again"));
   } finally {
-    cleanup(); dom.window.close();
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
+    cleanup();
+    close();
   }
 });

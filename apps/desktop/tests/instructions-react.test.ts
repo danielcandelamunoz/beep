@@ -1,28 +1,21 @@
-import { routerWindowGlobals } from "./start-react-env.ts";
+import { startDom } from "./start-react-env.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
 
 // Exercise Router-backed views as client code in jsdom.
 process.env.NODE_ENV = "test";
 
 test("instructions keep editing and focus while saving and preserve later changes", async () => {
-  const dom = new JSDOM("<!doctype html><body><div id='host'></div></body>", { url: "https://app.test" });
-  const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ ...routerWindowGlobals(dom.window), window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
   const initial = { version: 1, text: "first", note: "", saved_at: 0 };
   let finish: (value: typeof initial) => void = () => {};
   let fail: (reason: string) => void = () => {};
   let savedArgs: Record<string, unknown> | null = null;
-  Object.defineProperty(dom.window, "__TAURI__", { value: { core: { invoke: async (cmd: string, args: Record<string, unknown>) => {
+  const { dom, close } = startDom(async (cmd, args) => {
     if (cmd === "instructions_get") return initial;
     if (cmd === "instructions_save") { savedArgs = args; return new Promise<typeof initial>((resolve, reject) => { finish = resolve; fail = reject; }); }
     if (cmd === "instructions_versions") return [initial];
     return null;
-  }, Channel: class {} }, event: { listen: async () => () => {} }, webviewWindow: { getCurrentWebviewWindow: () => ({ listen: async () => () => {} }) } } });
+  });
   const { act, fireEvent, screen, waitFor, cleanup } = await import("@testing-library/react");
   const { invoke } = await import("../src/ui/tauri.ts");
   const { instructionsPage } = await import("../src/screens/settings/instructions.tsx");
@@ -71,10 +64,6 @@ test("instructions keep editing and focus while saving and preserve later change
     await act(async () => { finish({ ...initial, version: 3, text: "pending at close" }); });
     assert.equal(host.querySelector(".in-view"), null, "a late save cannot remount a closed view");
   } finally {
-    act(() => view.unmount?.()); cleanup(); dom.window.close();
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
+    act(() => view.unmount?.()); cleanup(); close();
   }
 });

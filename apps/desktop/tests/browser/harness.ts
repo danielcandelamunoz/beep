@@ -65,7 +65,27 @@ interface NativeBoundary {
   webviewWindow: { getCurrentWebviewWindow(): { label: string; listen(name: string, handler: NativeHandler): Promise<() => void> } };
 }
 
-declare global { interface Window { __navigation: NavigationHarness } }
+export interface OutboxTestRow {
+  id: number;
+  how: string;
+  text: string;
+  images: string[];
+  state: string;
+  reason: string | null;
+  keys: string[];
+}
+
+export interface OutboxHarness {
+  asked: { command: string; args: Record<string, unknown>; seen: unknown }[];
+  order: string[];
+  attached: unknown[];
+  set(update: (rows: OutboxTestRow[]) => OutboxTestRow[]): void;
+  slow(): void;
+  reconnect(): void;
+  listed(): void;
+}
+
+declare global { interface Window { __navigation: NavigationHarness; __outbox: OutboxHarness } }
 
 export const projectName = "example/widget";
 const machine = "build-box";
@@ -172,7 +192,7 @@ function installNativeBoundary(data: Fixture & { responses: Record<string, unkno
   const failing = new Set<string>();
   const held = new Set<string>();
   const heldOnce = new Set<string>();
-  const releases = new Map<string, () => void>();
+  const releases = new Map<string, (() => void)[]>();
   const readers = new Map<string, { channel: EventChannel; topics: { machine: string | null; topic: string }[] }>();
   const follows = new Map<string, EventChannel>();
   /// The node's current list per session topic, and the part of it native code retains for its windows.
@@ -232,7 +252,13 @@ function installNativeBoundary(data: Fixture & { responses: Record<string, unkno
     core: {
       async invoke(command, args = {}) {
         calls.push({ command, args });
-        if (held.has(command) || heldOnce.delete(command)) await new Promise<void>(resolve => { releases.set(command, resolve); });
+        if (held.has(command) || heldOnce.delete(command)) {
+          await new Promise<void>(resolve => {
+            const list = releases.get(command) ?? [];
+            list.push(resolve);
+            releases.set(command, list);
+          });
+        }
         const failure = rejected.get(command);
         if (rejected.delete(command)) throw new Error(failure);
         if (failing.has(command)) throw new Error("Requested test failure");
@@ -291,18 +317,26 @@ function installNativeBoundary(data: Fixture & { responses: Record<string, unkno
 
         if (command === "machine_forward_port") { return args.port; }
 
-        if (command === "work_diff") {
+        if (command === "work_diff" && !("work_diff" in answers)) {
           const context = typeof args.context === "number" ? args.context : 3;
           const start = Math.max(1, 20 - context), end = Math.min(100, 20 + context);
           return { root: data.project.folder, base: "main", merge_base: "abc1234", working_tree: true, additions: 1, deletions: 0, more: 0, files: [{ path: "sample.ts", old_path: null, status: "modified", additions: 1, deletions: 0, left_out: null, hunks: [{ old_start: start, new_start: start, old_lines: end - start + 1, new_lines: end - start + 1, section: "", lines: Array.from({ length: end - start + 1 }, (_, i) => ({ k: " ", t: `const value${start + i} = ${start + i};` })) }] }] };
         }
 
-        if (command === "outbox_list") return { revision: 0, session: args.session, rows: [] };
+        if (command === "outbox_list") {
+          const bySession = answers.outbox_lists && typeof answers.outbox_lists === "object" && typeof args.session === "string"
+            ? Reflect.get(answers.outbox_lists, args.session) : undefined;
+          return structuredClone(bySession ?? answers.outbox_list ?? { revision: 0, session: args.session, rows: [] });
+        }
 
         if (command === "agent_view") {
+          const base = agentPage(args.session);
           const bySession = answers.agent_views && typeof answers.agent_views === "object" && typeof args.session === "string"
             ? Reflect.get(answers.agent_views, args.session) : undefined;
-          return structuredClone(bySession ?? answers.agent_view ?? agentPage(args.session));
+          const over = bySession ?? answers.agent_view;
+          if (!over || typeof over !== "object") return structuredClone(base);
+          const session = "session" in over && over.session && typeof over.session === "object" ? { ...base.session, ...over.session } : base.session;
+          return structuredClone({ ...base, ...over, session });
         }
 
         return structuredClone(answers[command] ?? null);
@@ -341,7 +375,11 @@ function installNativeBoundary(data: Fixture & { responses: Record<string, unkno
     allow(command) { failing.delete(command); },
     hold(command) { held.add(command); },
     holdNext(command) { heldOnce.add(command); },
-    release(command) { held.delete(command); releases.get(command)?.(); releases.delete(command); },
+    release(command) {
+      held.delete(command);
+      for (const fn of releases.get(command) ?? []) fn();
+      releases.delete(command);
+    },
     calls: () => calls,
     respond(command, value) { answers[command] = value; },
     notify(topic, views) {
@@ -363,4 +401,74 @@ function installNativeBoundary(data: Fixture & { responses: Record<string, unkno
 /// re-render opts the page in, so it protects the render and not the selection policy.
 export async function allowSelection(page: Page): Promise<void> {
   await page.addStyleTag({ content: ":root:root:root * { -webkit-user-select: text !important; user-select: text !important }" });
+}
+
+/// Stands in for the app's outbox on `where`, holding unreachable, slow, file-attached, or resuming steers.
+export async function installMockOutbox(
+  page: Page,
+  where: { machine_id: string; agent: string; session: string },
+  options: { online?: boolean; files?: { name: string; mime: string; data: string }[] } = {},
+): Promise<void> {
+  await page.evaluate(({ where, online: startOnline = false, files = [] }) => {
+    const invoke = window.__TAURI__.core.invoke;
+    let rows: OutboxTestRow[] = [], next = 0, online = startOnline, slow = false, revision = 0;
+    const asked: OutboxHarness["asked"] = [], order: string[] = [], attached: unknown[] = [];
+    const changed = (sent: OutboxTestRow[] = []) => window.__navigation.emit("outbox-changed", { ...where, revision: ++revision, rows, sent });
+    window.__TAURI__.core.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+      const steer = args.steer as { steer?: { text: string } } | undefined;
+      if (command.startsWith("outbox_") || command === "agent_steer") asked.push({ command, args, seen: args.seen ?? null });
+      if (command === "agent_steer" && steer?.steer) order.push(steer.steer.text);
+
+      if (command === "agent_steer" && steer?.steer && (args.attach || args.resume || slow || !online || (!online && rows.length))) {
+        const reading = Boolean((args.attach as { reading?: string } | undefined)?.reading);
+        const state = args.resume ? "resuming" : reading ? "reading" : args.attach ? "uploading" : slow ? "sending" : "waiting";
+        rows = [...rows, { id: next++, how: "steer", text: steer.steer.text, images: [], state, reason: null, keys: [] }];
+        changed();
+        if (slow) throw "no answer in 40 s. Try again.";
+        throw { kind: "waiting", message: "Waiting for the connection" };
+      }
+
+      if (command === "outbox_attach") {
+        attached.push(args);
+        rows = rows.map(row => row.state === "reading" ? { ...row, state: "uploading" } : row);
+        changed();
+        return true as T;
+      }
+
+      if (command === "outbox_drain") {
+        const taken = rows.filter(row => row.state !== "sending");
+        rows = rows.filter(row => row.state === "sending");
+        changed();
+        return taken.map(row => ({ text: row.text, images: [], files: [], mentions: [] })) as T;
+      }
+
+      if (command === "outbox_list") return { revision, session: where.session, rows } as T;
+
+      if (command === "outbox_take") {
+        const taken = rows.find(row => row.id === args.id);
+        rows = rows.filter(row => row !== taken);
+        changed();
+        return { text: taken?.text ?? "", images: [], files, mentions: [] } as T;
+      }
+
+      return invoke<T>(command, args);
+    };
+    window.__outbox = {
+      asked, order, attached,
+      set(update) { rows = update(rows); changed(); },
+      slow() { slow = true; online = true; },
+      reconnect() {
+        online = true;
+        const sent = rows.map(row => ({ ...row, state: "sent" }));
+        rows = sent;
+        changed(sent);
+      },
+      listed() {
+        const sent = rows;
+        rows = [];
+        window.__navigation.respond("agent_view", { queued: sent.length, queued_messages: sent.map(row => row.text) });
+        changed();
+      },
+    };
+  }, { where, ...options });
 }

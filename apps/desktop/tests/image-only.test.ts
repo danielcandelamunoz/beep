@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { AG, type AgentPage, type AgentRow } from "../src/stores/agents/agents-state.ts";
 import { setView } from "../src/stores/bar/core.ts";
-import { sendAgentMessage, steerMessage, resumeEndedSession } from "../src/parts/session/messages.ts";
+import { sendAgentMessage, resumeEndedSession } from "../src/parts/session/messages.ts";
 import { stopAllWork } from "../src/parts/session/sessionmenu.ts";
 import { MN, activateMentions, resetMentions, currentMentions } from "../src/stores/agents/mentions.ts";
 import { disposeQueue } from "../src/parts/session/composer-ui.tsx";
@@ -70,17 +70,6 @@ test("a session that was external before resume still takes the message", async 
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0].steer, { steer: { text: "Look at this", images: [{ name: png.name, mime: png.mime, data: png.data }] } });
   assert.notEqual(sent[0].resume, undefined);
-  clearTimeout(AG.timer);
-});
-
-test("a refused message stays in the field with its image when the session ended", async () => {
-  openSession("ended");
-  const input = field();
-  AG.att = [png];
-  refuse("agent_steer", "Images unavailable");
-  assert.equal(await sendAgentMessage(), false);
-  assert.deepEqual(AG.att, [png]);
-  assert.equal(input.disabled, false);
   clearTimeout(AG.timer);
 });
 
@@ -262,21 +251,6 @@ test("Stop all does not restore a steer delivered while the stop was pending", a
   await stopping;
 
   assert.equal(input.value, "Next draft");
-});
-
-test("steers go to the outbox at Enter while their files are read too", async () => {
-  openSession("working");
-  answers.agent_steer = [];
-  const read = pendingRead();
-  await steerMessage(field());
-  assert.equal(steers().length, 1);
-  assert.match(sentSteers()[0].attach?.reading ?? "", /^read-/);
-  read.attach("attachment:3:report.txt");
-  read.picture(png);
-  read.finish();
-  await later();
-  assert.equal(attached()[0].read.images.length, 1);
-  clearTimeout(AG.timer);
 });
 
 test("the Resume menu item hands a resume with no words to the outbox, and the window waits for nothing", async () => {

@@ -70,15 +70,7 @@ test("a pending pop does not close another project's stash", async ({ page }) =>
   await page.getByRole('dialog', { name: 'Project stash' }).getByRole('button', { name: 'Stash draft & pop' }).click();
   await expect.poll(() => page.evaluate(() => window.__navigation.calls().filter(call => call.command === 'prompt_stash_take').length)).toBe(1);
   await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const result = await invoke<T>(command, args);
-      if (command === 'agent_view' && result && typeof result === 'object' && 'session' in result) {
-        const value = result as { session: { cwd: string } };
-        value.session.cwd = '/srv/other';
-      }
-      return result;
-    };
+    window.__navigation.respond('agent_view', { session: { cwd: '/srv/other' } });
     window.__navigation.open({ agent: { kind: 'agent', machine_id: 'build-box', machine_name: 'build-box', id: 'notice-two', agent: 'codex', title: 'Other session', cwd: '/srv/other', status: 'working', doing: null, started_at: 1, last_activity: 1, external: false } });
   });
   await page.locator('[data-stash-open="example/other"]:visible').click();

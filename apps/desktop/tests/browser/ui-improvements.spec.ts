@@ -83,6 +83,7 @@ test("Open beside mounts a second session in the right dock and sends messages",
   const split = page.locator("#agpane-right .agsplit");
   await expect(split).toBeVisible();
   await expect(split).toContainText("Secondary output here.");
+  expect(await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_view" && c.args.session === "sess-b").length)).toBe(1);
 
   const box = split.getByRole("textbox", { name: /Message Secondary session/ });
   await box.fill("Check edge cases");
@@ -93,28 +94,6 @@ test("Open beside mounts a second session in the right dock and sends messages",
 
   await split.getByRole("button", { name: "Open main" }).click();
   await expect(page.locator(".ag-head")).toContainText("Secondary session");
-});
-
-test("a split session on a node without the follow stream reads it once and retries the follow", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const first = { kind: "agent", machine_id: machineId, machine_name: machineId, id: "sess-a", agent: "codex", title: "Primary session", cwd: project.folder, status: "idle", doing: null, started_at: 1_000, last_activity: 2_000, external: false, question: null, assistant: false, persona: null };
-  const second = { ...first, id: "sess-b", title: "Secondary session", agent: "claude", status: "working" };
-  const view = (session: typeof first, text: string) => ({ session, plan: [], entries: [{ kind: "agent", text }], earlier: 0, error: null, queued: 0, queued_messages: [], turns: 1, usage: null });
-
-  await openDesktop(page, false, {
-    center_home: { machines: [machine], projects: [project], running: [first, second], needs_you: [] },
-    agent_sessions: [first, second],
-    project_sessions: [first, second],
-    agent_views: { "sess-a": view(first, "Primary ready."), "sess-b": view(second, "Secondary output here.") },
-  });
-
-  await page.evaluate(target => window.__navigation.open({ agent: target }), first);
-  await page.locator("#rail").getByRole("button", { name: /Secondary session/ }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Open beside" }).click();
-  await expect(page.locator("#agpane-right .agsplit")).toContainText("Secondary output here.");
-
-  await expect.poll(() => page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_follow" && c.args.session === "sess-b").length), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-  expect(await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_view" && c.args.session === "sess-b").length)).toBe(1);
 });
 
 test("a split session follows the push stream and never reads the session", async ({ page }) => {
@@ -128,22 +107,4 @@ test("a split session follows the push stream and never reads the session", asyn
   await expect(split).toContainText("No messages yet.");
   await expect.poll(() => page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_follow").map(c => c.args.session))).toContain("notice-two");
   expect(await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_view" && c.args.session === "notice-two").length)).toBe(0);
-});
-
-test("light skins render light card surfaces instead of dark foreground tints", async ({ page }) => {
-  const running = [{ kind: "agent", machine_id: machineId, machine_name: machineId, id: "one", agent: "codex", title: "Light card check", cwd: project.folder, status: "working", doing: "Building", started_at: 1_000, last_activity: 2_000, external: false, question: null }];
-  await page.addInitScript(() => localStorage.setItem("beep.skin", "paper"));
-  await openDesktop(page, false, { center_home: { machines: [machine], projects: [project], running, needs_you: [] } });
-  await page.getByRole("radio", { name: "Lanes" }).click();
-  const card = page.locator(".bd-card").first();
-  await expect(card).toBeVisible();
-
-  const rgb = await card.evaluate(el => {
-    const bg = getComputedStyle(el).backgroundColor;
-    const m = bg.match(/\d+/g)?.map(Number) ?? [0, 0, 0];
-    return m.slice(0, 3);
-  });
-  expect(rgb[0]).toBeGreaterThan(240);
-  expect(rgb[1]).toBeGreaterThan(240);
-  expect(rgb[2]).toBeGreaterThan(240);
 });

@@ -5,10 +5,7 @@ test("terminal list refresh keeps its rows and mounted screen", async ({ page })
   const terminal = (id: string, name: string) => ({ id, project: "", machine_id: "build-box", machine_name: "build-box", name, command: "shell", cwd: "/srv/project", state: "running", code: null, started_at: 1 });
   const rows = Array.from({ length: 20 }, (_, i) => terminal(`terminal-${i}`, `shell-${i}`));
   await openDesktop(page, false, { terminals_all: rows });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => command === "terminal_attach" ? new Promise<T>(() => {}) : invoke<T>(command, args);
-  });
+  await page.evaluate(() => window.__navigation.hold("terminal_attach"));
   await page.evaluate(() => window.__navigation.open("terminals"));
   const list = page.locator(".tl-list");
   const first = list.getByRole("button", { name: /shell-0/ });
@@ -50,10 +47,7 @@ test("terminal list refresh keeps its rows and mounted screen", async ({ page })
 test("terminal switching reuses screens and stopping requires confirmation", async ({ page }) => {
   const terminal = (id: string) => ({ id, project: "", machine_id: "build-box", machine_name: "build-box", name: id, command: "shell", cwd: "/srv/project", state: "running", code: null, started_at: 1 });
   await openDesktop(page, false, { terminals_all: [terminal("first"), terminal("second")] });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => command === "terminal_attach" ? new Promise<T>(() => {}) : invoke<T>(command, args);
-  });
+  await page.evaluate(() => window.__navigation.hold("terminal_attach"));
   await page.evaluate(() => window.__navigation.open("terminals"));
   const list = page.locator(".tl-list");
   await list.getByRole("button", { name: /first/ }).click();
@@ -147,13 +141,7 @@ test("view-only output keeps its screen, focus, selection and scroll across read
   const terminal = { id: "watched", project: "", machine_id: "build-box", machine_name: "build-box", name: "watched", command: "tail", cwd: "/srv/project", state: "running", code: null, started_at: 1 };
   const output = (count: number) => ({ terminal, earlier: true, lines: Array.from({ length: count }, (_, i) => `line ${i}`) });
   await openDesktop(page, false, { terminals_all: [terminal], terminal_output: output(100) });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "terminal_attach") throw new Error("The node needs an update to attach");
-      return invoke<T>(command, args);
-    };
-  });
+  await page.evaluate(() => window.__navigation.rejectOnce("terminal_attach", "The node needs an update to attach"));
   await page.evaluate(() => window.__navigation.open("terminals"));
   await page.locator(".tl-list").getByRole("button", { name: /watched/ }).click();
   const screen = page.getByLabel("Terminal output");

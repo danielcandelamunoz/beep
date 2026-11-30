@@ -1,16 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import type { PairingCommands } from "../src/screens/center/pairing-view.tsx";
+import { startDom } from "./start-react-env.ts";
 
 test("pairing handles permissions, scan cancellation and a pasted retry", async () => {
-  const dom = new JSDOM("<!doctype html><div id='root'></div>", { url: "https://app.test" });
-  const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
+  const { dom, close } = startDom();
   const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
   const { PairingScreen } = await import("../src/screens/center/pairing-view.tsx");
   let permission = "error", cancelled = false, paired = "", complete = 0, attempts = 0;
@@ -49,10 +44,6 @@ test("pairing handles permissions, scan cancellation and a pasted retry", async 
     assert.equal(paired, "example-ticket");
   } finally {
     cleanup();
-    dom.window.close();
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
+    close();
   }
 });

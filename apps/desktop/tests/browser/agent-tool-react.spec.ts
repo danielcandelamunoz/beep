@@ -2,14 +2,8 @@ import { expect, test } from "@playwright/test";
 import { openDesktop } from "./harness.ts";
 
 test("agent command row keeps focus while opening its details", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Timer to recheck the build [in_progress]", tool: { name: "Bash", input: '{"command":"sleep 45"}', input_truncated: false, result: null, result_truncated: false } }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Timer to recheck the build [in_progress]", tool: { name: "Bash", input: '{"command":"sleep 45"}', input_truncated: false, result: null, result_truncated: false } }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const row = page.locator('.dcoderen.tool[data-at="1"]');
@@ -32,15 +26,8 @@ test("agent command row keeps focus while opening its details", async ({ page })
 });
 
 test("grouped agent tools open without replacing the group control", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      const session = Reflect.get(value, "session");
-      return { ...value, session: { ...session, status: "idle" }, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Read: first.ts [completed]" }, { kind: "tool", text: "Read: second.ts [completed]" }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { session: { status: "idle" }, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Read: first.ts [completed]" }, { kind: "tool", text: "Read: second.ts [completed]" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } }));
   await page.getByRole("button", { name: "Read 2 files", exact: true }).click();
@@ -56,14 +43,8 @@ test("grouped agent tools open without replacing the group control", async ({ pa
 });
 
 test("made-file activity keeps its control when expanded", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "user", text: "Check" }, { kind: "other", text: "(made first.md)\n(made second.md)" }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { entries: [{ kind: "user", text: "Check" }, { kind: "other", text: "(made first.md)\n(made second.md)" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const button = page.locator("[data-madeat]");
@@ -77,29 +58,17 @@ test("made-file activity keeps its control when expanded", async ({ page }) => {
 });
 
 test("folded activity retains its image tile", async ({ page }) => {
-  await openDesktop(page, false, { agent_thumb: "data:image/png;base64,iVBORw0KGgo=" });
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      const session = Reflect.get(value, "session");
-      return { ...value, session: { ...session, status: "idle" }, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Read: first.ts [completed]\n[image: image-0123456789abcdef]" }, { kind: "tool", text: "Read: second.ts [completed]" }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_thumb: "data:image/png;base64,iVBORw0KGgo=",
+    agent_view: { session: { status: "idle" }, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Read: first.ts [completed]\n[image: image-0123456789abcdef]" }, { kind: "tool", text: "Read: second.ts [completed]" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } }));
   await expect(page.locator(".dfoldpics img.pic")).toHaveCount(1);
 });
 
 test("an opened command's output can be selected", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Run the tests [completed]\n```\nall tests passed\n```", tool: { name: "Bash", input: '{"command":"npm test"}', input_truncated: false, result: "all tests passed", result_truncated: false } }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { entries: [{ kind: "user", text: "Check" }, { kind: "tool", text: "Run the tests [completed]\n```\nall tests passed\n```", tool: { name: "Bash", input: '{"command":"npm test"}', input_truncated: false, result: "all tests passed", result_truncated: false } }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const row = page.locator('.dcoderen.tool[data-at="1"]');
@@ -112,28 +81,20 @@ test("an opened command's output can be selected", async ({ page }) => {
 });
 
 test("each prompt has a copy button on its finished reply, clear of the timestamp", async ({ page }) => {
-  await openDesktop(page);
+  const entries = [
+    { kind: "user", text: "Start it" },
+    { kind: "agent", text: "Earlier answer", html: "<p>Earlier answer</p>", sent_at: 2 },
+    { kind: "user", text: "Draft it" },
+    { kind: "agent", text: "Earlier progress" },
+    { kind: "tool", text: "Read: draft.md [completed]" },
+    { kind: "agent", text: "> First\n\n> Second", html: "<blockquote><p>First</p></blockquote><blockquote><p>Second</p></blockquote>" },
+  ];
+  await openDesktop(page, false, { agent_view: { session: { status: "working" }, entries } });
   await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      const session = Reflect.get(value, "session");
-      const status = Reflect.get(window, "replyStatus");
-      return { ...value, session: { ...session, status }, entries: [
-        { kind: "user", text: "Start it" },
-        { kind: "agent", text: "Earlier answer", html: "<p>Earlier answer</p>", sent_at: 2 },
-        { kind: "user", text: "Draft it" },
-        { kind: "agent", text: "Earlier progress" },
-        { kind: "tool", text: "Read: draft.md [completed]" },
-        { kind: "agent", text: "> First\n\n> Second", html: "<blockquote><p>First</p></blockquote><blockquote><p>Second</p></blockquote>" },
-      ] } as T;
-    };
     Object.defineProperty(navigator, "clipboard", { value: {
       writeText: async (text: string) => { Reflect.set(window, "copiedReply", text); },
     } });
   });
-  await page.evaluate(() => Reflect.set(window, "replyStatus", "working"));
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const copies = page.locator(".dcoderen.agent .dquote-copy");
   await expect(copies).toHaveCount(2);
@@ -157,7 +118,7 @@ test("each prompt has a copy button on its finished reply, clear of the timestam
   await expect(earlierCopy).toHaveAttribute("aria-label", "Copied");
   expect(await page.evaluate(() => Reflect.get(window, "copiedReply"))).toBe("Earlier answer");
 
-  await page.evaluate(() => Reflect.set(window, "replyStatus", "idle"));
+  await page.evaluate(entries => window.__navigation.respond("agent_view", { session: { status: "idle" }, entries }), entries);
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } }));
   await expect(copies.last()).toBeVisible();
   await replies.last().hover();
@@ -168,14 +129,8 @@ test("each prompt has a copy button on its finished reply, clear of the timestam
 });
 
 test("an edit's diff colours the file's code", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const value = await invoke<T>(command, args);
-      if (command !== "agent_view" || !value || typeof value !== "object") return value;
-      return { ...value, entries: [{ kind: "user", text: "Raise it" }, { kind: "tool", text: "Edit `src/limits.rs` [completed]\n[diff] src/limits.rs +1 -1\n fn limit() {\n-    3 // old\n+    5 // new" }] } as T;
-    };
+  await openDesktop(page, false, {
+    agent_view: { entries: [{ kind: "user", text: "Raise it" }, { kind: "tool", text: "Edit `src/limits.rs` [completed]\n[diff] src/limits.rs +1 -1\n fn limit() {\n-    3 // old\n+    5 // new" }] },
   });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   await page.getByRole("button", { name: "Edited 1 file" }).click();

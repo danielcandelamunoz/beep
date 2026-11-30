@@ -1,13 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openDesktop } from "./harness.ts";
+import { installMockOutbox, openDesktop } from "./harness.ts";
 
 const session = {
   kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex",
   title: "First notification", cwd: "/srv/project", status: "working", doing: null, question: null,
   started_at: 1, last_activity: 1, external: false,
 } as const;
-
-declare global { interface Window { __outbox: { reconnect(): void; listed(): void; slow(): void; asked: { command: string; seen: unknown }[] } } }
 
 /// Opens the session with a stand-in for the app's outbox: while the machine
 /// is unreachable, or a message waits before it, a message waits there; on
@@ -16,64 +14,7 @@ async function openUnreachable(page: Page) {
   await openDesktop(page, false, { agent_steer: [] });
   // The session has no follow here, so its page is read again when the follow is tried again.
   await page.clock.install();
-  await page.evaluate(() => {
-    type Row = { id: number; how: string; text: string; images: string[]; state: string; reason: string | null; keys: string[] };
-    const invoke = window.__TAURI__.core.invoke;
-    const where = { machine_id: "build-box", agent: "codex", session: "notice-one" };
-    let rows: Row[] = [], next = 0, online = false, slow = false, revision = 0;
-    const asked: { command: string; seen: unknown }[] = [];
-    const changed = (sent: Row[]) => window.__navigation.emit("outbox-changed", { ...where, revision: ++revision, rows, sent });
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      const steer = args?.steer as { steer?: { text: string } } | undefined;
-      if (command.startsWith("outbox_") || command === "agent_steer") asked.push({ command, seen: args?.seen ?? null });
-
-      if (command === "agent_steer" && steer?.steer && (slow || !online || rows.length)) {
-        rows = [...rows, { id: next++, how: "steer", text: steer.steer.text, images: [], state: slow ? "sending" : "waiting", reason: null, keys: [] }];
-        changed([]);
-        // A first try that outlasts the page's wait: the outbox shows it, the page gives up.
-        if (slow) throw "no answer in 40 s. Try again.";
-        throw { kind: "waiting", message: "Waiting for the connection" };
-      }
-
-      if (command === "outbox_drain") {
-        const taken = rows.filter(row => row.state !== "sending");
-        rows = rows.filter(row => row.state === "sending");
-        changed([]);
-        return taken.map(row => ({ text: row.text, images: [], files: [], mentions: [] })) as T;
-      }
-
-      if (command === "outbox_list") {
-        return { revision, session: where.session, rows } as T;
-      }
-
-      if (command === "outbox_take") {
-        const taken = rows.find(row => row.id === args?.id);
-        rows = rows.filter(row => row !== taken);
-        changed([]);
-        return { text: taken?.text ?? "", images: [], files: [], mentions: [] } as T;
-      }
-
-      return invoke<T>(command, args);
-    };
-    window.__outbox = {
-      asked,
-      slow() { slow = true; online = true; },
-      reconnect() {
-        online = true;
-        // The machine takes each: its rows stay, as sent, until the session lists them.
-        const sent = rows.map(row => ({ ...row, state: "sent" }));
-        rows = sent;
-        changed(sent);
-      },
-      listed() {
-        const sent = rows;
-        rows = [];
-        const view = { session: { ...where, id: "notice-one", machine_name: "build-box", title: "First notification", cwd: "/srv/project", status: "working", doing: null, question: null, started_at: 1, last_activity: 1, external: false, kind: "agent" }, plan: [], entries: [], earlier: 0, error: null, turns: 0, queued: sent.length, queued_messages: sent.map(row => row.text) };
-        window.__navigation.respond("agent_view", view);
-        changed([]);
-      },
-    };
-  });
+  await installMockOutbox(page, { machine_id: "build-box", agent: "codex", session: "notice-one" });
   await page.evaluate(row => window.__navigation.open({ agent: row }), session);
   await expect(page.locator("#agmsg")).toBeVisible();
 }
@@ -152,12 +93,8 @@ test("the rows an event carries are drawn as they come, with no read, and an old
 });
 
 test("a page opened on a session that was resumed goes on in the one that runs, and draws no rows of it on the ended one", async ({ page }) => {
-  await openDesktop(page, false, {});
-  await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => command === "outbox_list" && args?.session === "notice-one"
-      ? { revision: 3, session: "notice-two", rows: [{ id: 0, how: "steer", text: "Read these", images: [], state: "uploading", reason: null }] } as T
-      : invoke<T>(command, args);
+  await openDesktop(page, false, {
+    outbox_lists: { "notice-one": { revision: 3, session: "notice-two", rows: [{ id: 0, how: "steer", text: "Read these", images: [], state: "uploading", reason: null }] } },
   });
   await page.evaluate(row => window.__navigation.open({ agent: row }), session);
   await expect(page.locator("#agmsg")).toBeVisible();

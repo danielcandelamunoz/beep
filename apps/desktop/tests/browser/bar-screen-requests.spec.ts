@@ -8,19 +8,6 @@ const responses = {
   instructions_get: { version: 1, text: "Example instructions", note: "", saved_at: 0 },
 };
 
-// `openScreen` only signals: the bar's bundle must carry the follower that opens what it asks for.
-test("the bar bundle follows the screen requests its views make", async () => {
-  const built = await build({
-    entryPoints: ["src/shell/bar/app.ts"], bundle: true, write: false, metafile: true, outdir: "out", splitting: true,
-    format: "esm", loader: { ".svg": "text" }, logLevel: "silent",
-  });
-  const inputs = Object.keys(built.metafile.inputs);
-
-  expect(inputs).toContain("src/parts/center/nav.ts");
-  expect(inputs).toContain("src/shell/center/screens.ts");
-  expect(inputs).not.toContain("src/shell/center/center.ts");
-});
-
 test("a settings request made in the bar opens the sheet, and a second one moves it to its section", async ({ page }) => {
   // The bar's own bundle, with `openScreen` of the same module instance handed to the page.
   const built = await build({

@@ -12,13 +12,7 @@ test("Open in Zed reports a launch failure in the Codex session", async ({ page 
     started_at: 1, last_activity: 1, external: false,
   } }));
 
-  await page.evaluate(() => {
-    const nativeInvoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = <T>(command: string, args?: Record<string, unknown>) => nativeInvoke<T>(command, args).then(value => {
-      if (command === "open_in_editor") throw new Error("Cannot launch application");
-      return value;
-    });
-  });
+  await page.evaluate(() => window.__navigation.rejectOnce("open_in_editor", "Cannot launch application"));
 
   await page.getByRole("button", { name: "Open in Zed", exact: true }).click();
 

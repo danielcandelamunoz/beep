@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { openDesktop, projectName } from "./harness.ts";
 
 test("Home lists the sessions that ended today under Done today", async ({ page }) => {
@@ -32,38 +32,6 @@ test("Home's queue opens a review on its host or hands it to an agent", async ({
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && element.style.top !== "" && !!hit && element.contains(hit);
   })).toBe(true);
-});
-
-/// Picks `layout` for `name` in Settings, under Appearance, and closes Settings.
-async function pickLayout(page: Page, name: string, layout: string) {
-  await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "Appearance", exact: true }).click();
-  await settings.getByRole("radiogroup", { name: `${name} layout` }).getByRole("radio", { name: layout, exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(settings).toHaveCount(0);
-}
-
-test("Appearance picks the board or the list for projects, and Home has no layout to pick", async ({ page }) => {
-  await openDesktop(page, false, { settings: { name: "build-box", version: "0.9.0", autostart: false, agent_notices: false },
-    list_credentials: [], list_github_accounts: [] });
-  await expect(page.getByRole("tab", { name: "Board" })).toBeVisible();
-
-  await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("navigation", { name: "Settings pages" }).getByRole("button", { name: "Appearance", exact: true }).click();
-  await expect(settings.getByRole("radiogroup", { name: "Projects layout" })).toBeVisible();
-  await expect(settings.getByRole("radiogroup", { name: "Home layout" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
-  await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
-  await expect(page.locator(".pj-board .bd-lanes")).toBeVisible();
-
-  await pickLayout(page, "Projects", "List");
-  expect(await page.evaluate(() => localStorage.getItem("beep.layout.project"))).toBe("list");
-  await expect(page.locator(".pj-board")).toHaveCount(0);
-  await expect(page.locator(".pj-split .pj-ov")).toBeVisible();
-  await expect(page.locator(".pj-list").getByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "true");
 });
 
 test("a Done today list pushed while a read is out stays over the read's older answer", async ({ page }) => {

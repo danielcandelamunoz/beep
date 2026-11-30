@@ -5,8 +5,7 @@ test("agent terminal footer retains its screen and confirms close", async ({ pag
   const terminal = { id: "term-one", project: "", machine_id: "build-box", machine_name: "Build box", name: "shell", command: "shell", cwd: "/srv/project", state: "running", code: null, started_at: 1 };
   await openDesktop(page, true, { terminal_open: terminal });
   await page.evaluate(() => {
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = <T>(command: string, args?: Record<string, unknown>) => command === "terminal_attach" ? new Promise<T>(() => {}) : invoke<T>(command, args);
+    window.__navigation.hold("terminal_attach");
     window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "Build box", id: "notice-one", agent: "codex", title: "Example", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } });
   });
   await page.getByRole("tab", { name: "Files", exact: true }).click();
