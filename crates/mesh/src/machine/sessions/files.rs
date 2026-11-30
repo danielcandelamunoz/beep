@@ -2,11 +2,14 @@ use super::{
     IMAGE_TIMEOUT, NodeFile, NodeShare, NodeWork, Picture, READ_TIMEOUT, Reading, SHARE_TIMEOUT,
     Sessions, WorkRead, WorkWrite, ask, hinted, once,
 };
-use crate::{MeshError, machine::unexpected};
-use beep_proto::SessionId;
+use crate::{MeshError, PeerClient, machine::unexpected};
 use beep_proto::{
     CustomAgent, ListWorkTree, WorkFolder, WorkTree,
-    node::agent::{LspDefinitions, RelPath, SessionsReply, SessionsRequest},
+    node::agent::{LspDefinitions, RelPath, SESSIONS_PROTOCOL, SessionsReply, SessionsRequest},
+};
+use beep_proto::{
+    SessionId,
+    node::{LinkRx, LinkTx},
 };
 use std::time::Duration;
 
@@ -228,6 +231,18 @@ pub async fn upload_file<S: Sessions + ?Sized>(
         SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
         other => Err(unexpected(&other)),
     }
+}
+
+/// Asks the node to fetch the blob the device serves, as the
+/// `SessionsRequest::FetchUpload` `request` says. The stream is returned
+/// open: the caller reads the one `SessionsReply` (`Written { path }`, or
+/// `Error`) from `LinkRx` when the node has the whole file, and dropping
+/// `LinkTx` cancels the node's fetch.
+pub async fn fetch_upload(
+    client: &PeerClient,
+    request: &SessionsRequest,
+) -> Result<(LinkTx, LinkRx), MeshError> {
+    client.open_sending(SESSIONS_PROTOCOL, request).await
 }
 
 /// Edits files once. Mutations are never retried after a lost reply.

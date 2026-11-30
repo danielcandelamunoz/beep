@@ -6,7 +6,7 @@ use super::{
     SessionFolder, SessionInfo, Steer, StopReason,
 };
 use crate::SessionId;
-use iroh::EndpointId;
+use iroh::{EndpointAddr, EndpointId};
 use serde::{Deserialize, Serialize};
 
 /// What the caller sends on an `agents/1` stream: one request, one reply.
@@ -393,6 +393,25 @@ pub enum SessionsRequest {
     StopContainer {
         session: SessionId,
         id: String,
+    },
+    /// Fetches the raw blob `hash` of `size` bytes from the asking device
+    /// over `UPLOAD_ALPN`, from the address `from` (the device itself), and
+    /// writes it as `UploadFile` does when `agent` is set (`root` authorizes,
+    /// `path` is a file name, an empty `root` with the `draft` agent is a
+    /// draft), else as `WriteFile` does (`path` inside `root`). Answered with
+    /// `Written`, or `Error` saying why; a node from before it closes the
+    /// stream. The device serves the blob until the answer comes.
+    FetchUpload {
+        from: EndpointAddr,
+        #[serde(with = "serde_bytes")]
+        hash: [u8; 32],
+        size: u64,
+        root: String,
+        path: String,
+        /// Empty for a write into `root`.
+        agent: String,
+        /// Unused when `agent` is empty.
+        session: SessionId,
     },
 }
 
@@ -929,6 +948,10 @@ const VERSION: &str = "1";
 
 /// Lists sessions and reads transcripts.
 pub const SESSIONS_PROTOCOL: &str = "agents/1";
+
+/// The app's blobs for `FetchUpload`: iroh-blobs on an ALPN of its own, as
+/// a desktop's endpoint already serves its node's store on the standard one.
+pub const UPLOAD_ALPN: &[u8] = b"beep/uploads/1";
 
 /// The protocol for the agent `name`, such as `claude/1`.
 pub fn protocol(name: &str) -> String {

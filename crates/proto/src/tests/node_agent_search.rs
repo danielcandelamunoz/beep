@@ -42,3 +42,28 @@ fn search_metadata_extends_the_released_wire_format() {
         crate::lenient::from_slice(&wire).expect("legacy fields decode");
     assert_eq!(legacy, legacy_hit);
 }
+
+#[test]
+fn fetch_upload_reads_back_and_leaves_older_requests_alone() {
+    let from = EndpointAddr::new(iroh::SecretKey::from_bytes(&[7; 32]).public());
+    let request = SessionsRequest::FetchUpload {
+        from,
+        hash: [9; 32],
+        size: 12,
+        root: "/path/to/work".into(),
+        path: "a.png".into(),
+        agent: "claude".into(),
+        session: SessionId::from("saved"),
+    };
+    let wire = rmp_serde::to_vec(&request).expect("request encodes");
+    let read: SessionsRequest = crate::lenient::from_slice(&wire).expect("request decodes");
+    assert_eq!(read, request);
+
+    let stop = SessionsRequest::StopContainer {
+        session: SessionId::from("saved"),
+        id: "box".into(),
+    };
+    let wire = rmp_serde::to_vec(&stop).expect("request encodes");
+    let read: SessionsRequest = crate::lenient::from_slice(&wire).expect("older request decodes");
+    assert_eq!(read, stop);
+}
