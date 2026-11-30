@@ -2,6 +2,20 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.37] - 2026-11-30
+
+### Added
+
+- Recorded top-level agent session turns, tool calls, permission waits, and steers in a persistent turn log on `beep-node` to power the desktop Timeline across restarts.
+
+### Changed
+
+- Files attached to an agent chat are fetched by the node from the app in one transfer, so large files no longer go through the 2 MB part limit. Older apps keep working.
+
+### Fixed
+
+- Node: Idle sessions now report active native Antigravity (`agy`) subagents, and child agents stay `working` while their nested subagents run.
+
 ## [0.8.36] - 2026-11-30
 
 ### Fixed

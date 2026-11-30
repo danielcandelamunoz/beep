@@ -7,6 +7,23 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.50] - 2026-11-30
+
+### Added
+
+- Desktop: A picture you attach to an agent chat shows in the composer as a tile that fills in as the file uploads.
+- Added the horizontal Session and Prompt Timeline in the desktop sidebar, showing chronological session rows across machines with turn bars, tool ticks, permission waits, steers, and collapsed quiet stretches paired with a bottom or right live conversation split.
+- Desktop: Home warns when a machine has under 5 GB free on its workspace disk, naming the machine and what is free. The warning goes away at 10 GB.
+
+### Changed
+
+- Desktop: Files attached to an agent chat upload as soon as you drop them, in one transfer that resumes after a lost connection. Send stays available and the message goes once its files are there.
+- Desktop: Menus and popovers open faster from their trigger, buttons give crisp press feedback, keyboard overlays (`Alt+Tab` conversation switcher and `Cmd+/` shortcuts) snap open with no delay, and column resizing stays smooth without re-rendering child views (#1328).
+
+### Fixed
+
+- Desktop: Coding agent sessions stay Working in the session header, Running lists and open turn ("Waiting for N subagents") while their subagents or linked child agents still run, instead of showing Idle early.
+
 ## [0.10.49] - 2026-11-30
 
 ### Added
