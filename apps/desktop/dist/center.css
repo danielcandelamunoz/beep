@@ -1277,5 +1277,5 @@ html[data-move=next]::view-transition-new(page) { animation: var(--dur-move) var
 /* A repository's card shows six of its items and part of the next, and scrolls the rest. */
 .bd-projects .pl-body { max-height: 196px; overflow-y: auto }
 
-/* Timeline column (#781): hidden by default; shown on desktop beside the conversation. */
-.tline { display: none }
+/* Timeline (#781): hidden by default; shown on desktop above/beside the conversation. */
+.tline-host { display: none }

@@ -1,7 +1,7 @@
-// Pure data merging, lane assignment, vertical layout, and viewport windowing
-// for the Session & Prompt Timeline (#781).
+// Pure data merging, piecewise time axis (with collapsed quiet stretches),
+// horizontal session rows, and vertical row windowing for the Timeline (#781).
 
-import { base, formatAgo, plural } from "../../ui/format.ts";
+import { base, plural } from "../../ui/format.ts";
 
 export type TurnFrom = "user" | "agent" | "node";
 
@@ -59,106 +59,114 @@ export interface TimelineProjectColor {
   folders: readonly { machine_id: string; folder: string }[];
 }
 
+export type TimelineFilterMode = "all" | "active" | "attention";
+export type TimelineSplitMode = "bottom" | "right";
+export type TimelineZoom = 6 | 11 | 18;
+
+export type SessionRowState = "asking" | "working" | "failed" | "stopped" | "idle";
+
 export interface TimelineLayoutInput {
   turns: readonly TimelineTurn[];
   projects: readonly TimelineProjectColor[];
   selectedTurnKey: string | null;
   openSessionId: string | null;
+  filter: TimelineFilterMode;
+  pxPerMin: number;
   nowMs?: number;
 }
 
-export type MomentKind = "prompt" | "steer" | "end" | "now";
-export type MomentTone = "default" | "muted" | "accent" | "err";
-
-export interface TimelinePoint {
-  key: string;
-  turnKey: string;
-  session: string;
-  turn: TimelineTurn;
-  kind: MomentKind;
-  /// Milliseconds since epoch.
-  atMs: number;
+export interface AxisBand {
+  startSec: number;
+  endSec: number;
   x: number;
-  y: number;
-  color: string;
-  faint: boolean;
-  /// True when the prompt dot is filled (user prompt or steer); false for hollow dot.
-  filled: boolean;
-  /// Dot radius in px (0 when rendered by Spinner).
-  radius: number;
-  /// Main label text; empty on ordinary finished unselected end dots.
+  width: number;
+}
+
+export interface AxisGap {
+  key: string;
+  x: number;
+  width: number;
   label: string;
-  /// Secondary mono subtitle (e.g. "12 tools · 3 min").
-  detail: string;
-  tone: MomentTone;
-  /// True when this point is the session's newest moment and carries the mono session header above it.
-  header: string | null;
-  /// True when a running turn is waiting on a permission question.
-  asking: boolean;
 }
 
-export interface TimelineNote {
+export interface AxisTick {
   key: string;
-  y: number;
+  x: number;
+  label: string;
   day: string | null;
-  quiet: string | null;
 }
 
-export interface TimelineLine {
+export interface TimelineBarWait {
+  leftPct: number;
+  widthPct: number;
+}
+
+export interface TimelineBar {
   key: string;
-  session: string;
+  turn: TimelineTurn;
   x: number;
-  top: number;
-  bottom: number;
+  width: number;
+  label: string;
+  detail: string;
+  running: boolean;
+  asking: boolean;
+  failed: boolean;
+  stopped: boolean;
+  nonUser: boolean;
+  selected: boolean;
+  toolPcts: number[];
+  waits: TimelineBarWait[];
+  steerPcts: number[];
+}
+
+export interface TimelineSessionRow {
+  session: string;
+  title: string;
+  projectName: string | null;
+  agent: string;
+  machineName: string;
   color: string;
-  working: boolean;
+  state: SessionRowState;
+  stateLabel: string;
+  open: boolean;
   faint: boolean;
+  latestAt: number;
+  baselineLeft: number | null;
+  baselineWidth: number;
+  bars: TimelineBar[];
+  newestTurn: TimelineTurn;
 }
 
-export interface TimelineWaitSpan {
-  key: string;
-  session: string;
-  x: number;
-  top: number;
-  bottom: number;
-  faint: boolean;
+export interface TimelineCounts {
+  all: number;
+  active: number;
+  attention: number;
 }
 
-export interface TimelineTick {
-  key: string;
-  session: string;
-  x: number;
-  y: number;
-  color: string;
-  faint: boolean;
+export interface HorizontalTimelineLayout {
+  totalWidth: number;
+  nowX: number;
+  rowHeight: number;
+  totalHeight: number;
+  bands: AxisBand[];
+  gaps: AxisGap[];
+  ticks: AxisTick[];
+  rows: TimelineSessionRow[];
+  counts: TimelineCounts;
 }
 
-export interface TimelineLayout {
-  height: number;
-  /// X coordinate where labels begin, to the right of all active lanes.
-  textX: number;
-  points: TimelinePoint[];
-  /// Prompt points in top-to-bottom order for Up/Down keyboard navigation.
-  promptKeys: string[];
-  notes: TimelineNote[];
-  lines: TimelineLine[];
-  waits: TimelineWaitSpan[];
-  ticks: TimelineTick[];
+export interface VisibleRowsSlice {
+  startIndex: number;
+  offsetTop: number;
+  rows: TimelineSessionRow[];
 }
 
-export interface TimelineSlice {
-  points: TimelinePoint[];
-  notes: TimelineNote[];
-  lines: TimelineLine[];
-  waits: TimelineWaitSpan[];
-  ticks: TimelineTick[];
-}
-
-const GUTTER = 48;
-const LANE = 14;
-const MAX_LANES = 6;
-const QUIET_MS = 45 * 60_000;
-const MAX_GAP_PX = 32;
+export const ROW_HEIGHT = 44;
+const QUIET_SEC = 45 * 60;
+const GAP_WIDTH = 84;
+const MIN_BAND_WIDTH = 96;
+const MIN_BAR_WIDTH = 124;
+const HARD_MIN_BAR_WIDTH = 28;
 const MAX_HELD_TURNS = 2500;
 const UNPROJECTED_COLOR = "var(--muted)";
 
@@ -223,13 +231,13 @@ function pathInside(cwd: string, folder: string): boolean {
   return a === b || a.startsWith(`${b}/`);
 }
 
-function projectColorFor(
+function projectFor(
   turn: Pick<TimelineTurn, "machine_id" | "cwd">,
   projects: readonly TimelineProjectColor[],
-): string {
-  if (!turn.cwd) return UNPROJECTED_COLOR;
+): { name: string | null; color: string } {
+  if (!turn.cwd) return { name: null, color: UNPROJECTED_COLOR };
   let bestLen = -1;
-  let bestColor: string | null = null;
+  let best: TimelineProjectColor | null = null;
 
   for (const project of projects) {
     for (const loc of project.folders) {
@@ -237,12 +245,12 @@ function projectColorFor(
         const len = normalizePath(loc.folder).length;
         if (len > bestLen) {
           bestLen = len;
-          bestColor = project.color;
+          best = project;
         }
       }
     }
   }
-  if (bestColor) return bestColor;
+  if (best) return { name: best.name, color: best.color };
 
   for (const project of projects) {
     for (const loc of project.folders) {
@@ -250,13 +258,13 @@ function projectColorFor(
         const len = normalizePath(loc.folder).length;
         if (len > bestLen) {
           bestLen = len;
-          bestColor = project.color;
+          best = project;
         }
       }
     }
   }
 
-  return bestColor ?? UNPROJECTED_COLOR;
+  return best ? { name: best.name, color: best.color } : { name: null, color: UNPROJECTED_COLOR };
 }
 
 export function formatTurnDuration(durationSec: number): string | null {
@@ -275,419 +283,339 @@ function nonUserPromptLabel(from: TurnFrom): string {
   return "Subagent reported";
 }
 
-function stopLabel(stop: TurnStopReason | null): { text: string; tone: MomentTone } | null {
-  switch (stop) {
-    case "failed": return { text: "Failed", tone: "err" };
-    case "refusal": return { text: "Refused", tone: "err" };
-    case "cancelled": return { text: "Stopped", tone: "muted" };
-    case "max_tokens": return { text: "Token limit", tone: "muted" };
-    case "max_turn_requests": return { text: "Request limit", tone: "muted" };
-    case "other": return { text: "Stopped", tone: "muted" };
-    default: return null;
-  }
+function formatQuietGap(gapSec: number): string {
+  const mins = Math.round(gapSec / 60);
+  if (mins < 60) return `${mins} m quiet`;
+  const hours = Math.round(gapSec / 3600);
+  if (hours < 24) return `${hours} h quiet`;
+  const days = Math.round(hours / 24);
+  return `${days} d quiet`;
 }
 
-export function dayHeading(ms: number, nowMs: number): string {
-  const date = new Date(ms);
+function formatClock(sec: number): string {
+  return new Date(sec * 1000).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function dayHeading(sec: number, nowMs: number): string {
+  const date = new Date(sec * 1000);
   const today = new Date(nowMs);
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   if (date.toDateString() === today.toDateString()) return "Today";
   if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-interface RawMoment {
-  key: string;
-  turnKey: string;
-  session: string;
-  turn: TimelineTurn;
-  kind: MomentKind;
-  atMs: number;
-  orderRank: number; // higher renders above when timestamps tie (end > steer > prompt)
-  filled: boolean;
-  radius: number;
-  label: string;
-  detail: string;
-  tone: MomentTone;
-  asking: boolean;
+function classifySessionState(newest: TimelineTurn): { state: SessionRowState; label: string } {
+  if (newest.ended_at === null) {
+    const asking = newest.questions.some(q => q.answered === null);
+    return asking ? { state: "asking", label: "Asks you" } : { state: "working", label: "Working" };
+  }
+  if (newest.stop === "failed" || newest.stop === "refusal") {
+    return { state: "failed", label: newest.stop === "refusal" ? "Refused" : "Failed" };
+  }
+  if (newest.stop === "cancelled" || newest.stop === "max_tokens" || newest.stop === "max_turn_requests") {
+    return { state: "stopped", label: "Stopped" };
+  }
+  return { state: "idle", label: "" };
 }
 
-interface TurnSpanRef {
-  turnKey: string;
-  session: string;
-  fromKey: string;
-  toKey: string;
-  startSec: number;
-  endSec: number;
-  tools: readonly number[];
-  questions: readonly TimelineQuestion[];
+function statePriority(state: SessionRowState): number {
+  switch (state) {
+    case "asking": return 0;
+    case "working": return 1;
+    case "failed": return 2;
+    case "stopped": return 3;
+    case "idle": return 4;
+  }
 }
 
-function sessionHeaderText(turn: TimelineTurn): string {
-  const name = turn.title?.trim() || base(turn.cwd) || turn.session.slice(0, 8);
-  return [name, turn.agent, turn.machine_name].filter(Boolean).join(" · ");
+/// Builds a piecewise horizontal time axis where active clusters scale at `pxPerMin`
+/// and quiet stretches >= 45 min collapse into compact `GAP_WIDTH` bands.
+function buildAxis(turns: readonly TimelineTurn[], pxPerMin: number, nowSec: number, nowMs: number) {
+  const intervals = turns
+    .map(t => {
+      const end = t.ended_at === null ? Math.max(nowSec, t.at) : Math.max(t.ended_at, t.at);
+      return [t.at - 120, end + 120] as const;
+    })
+    .sort((a, b) => a[0] - b[0]);
+
+  const clusters: { startSec: number; endSec: number }[] = [];
+  for (const [startSec, endSec] of intervals) {
+    const last = clusters[clusters.length - 1];
+    if (!last || startSec - last.endSec >= QUIET_SEC) {
+      clusters.push({ startSec, endSec });
+    } else {
+      last.endSec = Math.max(last.endSec, endSec);
+    }
+  }
+
+  // Ensure `nowSec` is included in the rightmost band if recent, else keep it as the right anchor.
+  if (clusters.length) {
+    const rightmost = clusters[clusters.length - 1];
+    if (nowSec > rightmost.endSec && nowSec - rightmost.endSec < QUIET_SEC) {
+      rightmost.endSec = nowSec + 60;
+    }
+  }
+
+  let x = 24;
+  const bands: AxisBand[] = [];
+  const gaps: AxisGap[] = [];
+
+  clusters.forEach((c, idx) => {
+    if (idx > 0) {
+      const prev = clusters[idx - 1];
+      const gapSec = Math.max(QUIET_SEC, c.startSec - prev.endSec);
+      gaps.push({
+        key: `gap:${idx}`,
+        x,
+        width: GAP_WIDTH,
+        label: formatQuietGap(gapSec),
+      });
+      x += GAP_WIDTH;
+    }
+    const spanMin = Math.max(1, (c.endSec - c.startSec) / 60);
+    const width = Math.max(MIN_BAND_WIDTH, Math.round(spanMin * pxPerMin));
+    bands.push({ startSec: c.startSec, endSec: c.endSec, x, width });
+    x += width;
+  });
+
+  const totalWidth = Math.max(600, Math.round(x + 168));
+
+  const xAt = (sec: number): number => {
+    for (const b of bands) {
+      if (sec <= b.endSec) {
+        const clamped = Math.max(b.startSec, sec);
+        return b.x + ((clamped - b.startSec) / Math.max(1, b.endSec - b.startSec)) * b.width;
+      }
+    }
+    const last = bands[bands.length - 1];
+    return last ? last.x + last.width : 24;
+  };
+
+  const stepMin = pxPerMin >= 16 ? 5 : pxPerMin >= 10 ? 10 : 15;
+  const stepSec = stepMin * 60;
+  const ticks: AxisTick[] = [];
+  let prevDay = "";
+
+  for (const b of bands) {
+    const first = Math.ceil(b.startSec / stepSec) * stepSec;
+    for (let ts = first; ts <= b.endSec; ts += stepSec) {
+      const tx = xAt(ts);
+      const day = dayHeading(ts, nowMs);
+      const showDay = day !== prevDay;
+      prevDay = day;
+      ticks.push({
+        key: `tick:${ts}`,
+        x: tx,
+        label: formatClock(ts),
+        day: showDay ? day : null,
+      });
+    }
+  }
+
+  const nowX = xAt(nowSec);
+  return { bands, gaps, ticks, totalWidth, nowX, xAt };
 }
 
-/// Lays out turns newest-first on parallel vertical session lines.
-export function layoutTimeline(input: TimelineLayoutInput): TimelineLayout {
+/// Lays out sessions as horizontal rows with turn bars along a piecewise time axis.
+export function layoutHorizontalTimeline(input: TimelineLayoutInput): HorizontalTimelineLayout {
   const nowMs = input.nowMs ?? Date.now();
   const nowSec = Math.floor(nowMs / 1000);
-  const { turns, projects, selectedTurnKey, openSessionId } = input;
+  const { turns, projects, selectedTurnKey, openSessionId, filter, pxPerMin } = input;
 
   if (!turns.length) {
-    return { height: 0, textX: GUTTER + LANE + 6, points: [], promptKeys: [], notes: [], lines: [], waits: [], ticks: [] };
+    return {
+      totalWidth: 640,
+      nowX: 560,
+      rowHeight: ROW_HEIGHT,
+      totalHeight: 0,
+      bands: [],
+      gaps: [],
+      ticks: [],
+      rows: [],
+      counts: { all: 0, active: 0, attention: 0 },
+    };
   }
 
-  const rawMoments: RawMoment[] = [];
-  const spans: TurnSpanRef[] = [];
-  // Track each session's color and newest turn (for its one-time mono header).
-  const sessionColor = new Map<string, string>();
-  const newestTurnBySession = new Map<string, TimelineTurn>();
-
+  // Group turns by session id (a session moved across machines stays one row).
+  const bySession = new Map<string, TimelineTurn[]>();
   for (const turn of turns) {
-    const existing = newestTurnBySession.get(turn.session);
-    if (!existing || turn.at > existing.at) {
-      newestTurnBySession.set(turn.session, turn);
-      sessionColor.set(turn.session, projectColorFor(turn, projects));
-    }
+    const list = bySession.get(turn.session);
+    if (list) list.push(turn);
+    else bySession.set(turn.session, [turn]);
+  }
 
-    const tKey = turnKey(turn);
-    const startMs = turn.at * 1000;
-    const running = turn.ended_at === null;
-    const endSec = running ? Math.max(nowSec, turn.at) : Math.max(turn.ended_at!, turn.at);
-    const endMs = running ? Math.max(nowMs, startMs) : endSec * 1000;
-    const durationSec = Math.max(0, endSec - turn.at);
-    const durText = formatTurnDuration(durationSec);
-    const detail = [
-      turn.tools.length ? plural(turn.tools.length, "tool", "tools") : null,
-      durText,
-    ].filter(Boolean).join(" · ");
+  interface GroupedSession {
+    session: string;
+    turns: TimelineTurn[];
+    newest: TimelineTurn;
+    state: SessionRowState;
+    stateLabel: string;
+    latestAt: number;
+    projectName: string | null;
+    color: string;
+  }
 
-    const promptKey = `${tKey}:p`;
-    const isUser = turn.from === "user";
-    rawMoments.push({
-      key: promptKey,
-      turnKey: tKey,
-      session: turn.session,
-      turn,
-      kind: "prompt",
-      atMs: startMs,
-      orderRank: 0,
-      filled: isUser,
-      radius: isUser ? 5 : 3.5,
-      label: isUser ? (turn.text.trim() || "Prompt") : nonUserPromptLabel(turn.from),
-      detail,
-      tone: isUser ? "default" : "muted",
-      asking: false,
-    });
+  const grouped: GroupedSession[] = [];
+  let activeCount = 0;
+  let attentionCount = 0;
 
-    turn.steers.forEach((steer, idx) => {
-      rawMoments.push({
-        key: `${tKey}:s:${idx}`,
-        turnKey: tKey,
-        session: turn.session,
-        turn,
-        kind: "steer",
-        atMs: startMs + steer.at * 1000,
-        orderRank: 1,
-        filled: true,
-        radius: 3.5,
-        label: steer.text,
-        detail: "",
-        tone: "default",
-        asking: false,
-      });
-    });
+  for (const [session, list] of bySession) {
+    list.sort((a, b) => a.at - b.at);
+    const newest = list[list.length - 1];
+    const { state, label } = classifySessionState(newest);
+    if (state === "asking" || state === "working") activeCount += 1;
+    if (state === "asking" || state === "failed") attentionCount += 1;
+    const proj = projectFor(newest, projects);
+    const latestAt = newest.ended_at === null ? nowSec : Math.max(newest.ended_at, newest.at);
 
-    const endKey = `${tKey}:e`;
-    if (running) {
-      const asking = turn.questions.some(q => q.answered === null);
-      rawMoments.push({
-        key: endKey,
-        turnKey: tKey,
-        session: turn.session,
-        turn,
-        kind: "now",
-        atMs: endMs,
-        orderRank: 2,
-        filled: false,
-        radius: 0,
-        label: asking ? "Asks you" : "Working",
-        detail: "",
-        tone: asking ? "accent" : "muted",
-        asking,
-      });
-    } else {
-      const stop = stopLabel(turn.stop);
-      const selected = selectedTurnKey === tKey;
-      const reply = selected && turn.reply.trim() ? turn.reply.trim() : "";
-      let label = "";
-      let tone: MomentTone = "muted";
-      if (stop && reply) {
-        label = `${stop.text} · ${reply}`;
-        tone = stop.tone;
-      } else if (stop) {
-        label = stop.text;
-        tone = stop.tone;
-      } else if (reply) {
-        label = reply;
-        tone = "muted";
-      }
-
-      rawMoments.push({
-        key: endKey,
-        turnKey: tKey,
-        session: turn.session,
-        turn,
-        kind: "end",
-        atMs: endMs,
-        orderRank: 2,
-        filled: false,
-        radius: 3.5,
-        label,
-        detail: "",
-        tone,
-        asking: false,
-      });
-    }
-
-    spans.push({
-      turnKey: tKey,
-      session: turn.session,
-      fromKey: promptKey,
-      toKey: endKey,
-      startSec: turn.at,
-      endSec,
-      tools: turn.tools,
-      questions: turn.questions,
+    grouped.push({
+      session,
+      turns: list,
+      newest,
+      state,
+      stateLabel: label,
+      latestAt,
+      projectName: proj.name,
+      color: proj.color,
     });
   }
 
-  rawMoments.sort(
+  const counts: TimelineCounts = {
+    all: grouped.length,
+    active: activeCount,
+    attention: attentionCount,
+  };
+
+  const filtered = grouped.filter(g => {
+    if (filter === "active") return g.state === "asking" || g.state === "working";
+    if (filter === "attention") return g.state === "asking" || g.state === "failed";
+    return true;
+  });
+
+  filtered.sort(
     (a, b) =>
-      b.atMs - a.atMs
-      || b.orderRank - a.orderRank
+      statePriority(a.state) - statePriority(b.state)
+      || b.latestAt - a.latestAt
       || a.session.localeCompare(b.session),
   );
 
-  // Determine which moment is the newest (topmost) for each session so it carries the mono header once.
-  const newestMomentKeyBySession = new Map<string, string>();
-  for (const m of rawMoments) {
-    if (!newestMomentKeyBySession.has(m.session)) {
-      newestMomentKeyBySession.set(m.session, m.key);
-    }
-  }
+  const visibleTurns = filtered.flatMap(g => g.turns);
+  const axis = buildAxis(visibleTurns.length ? visibleTurns : turns, pxPerMin, nowSec, nowMs);
 
-  const notes: TimelineNote[] = [];
-  const yByKey = new Map<string, number>();
-  const extent = new Map<string, { top: number; bottom: number }>();
+  const rows: TimelineSessionRow[] = filtered.map(g => {
+    const open = openSessionId === g.session;
+    const faint = openSessionId !== null && !open;
+    const title = g.newest.title?.trim() || base(g.newest.cwd) || g.session.slice(0, 8);
 
-  let y = 4;
-  let prev: RawMoment | null = null;
+    const bars: TimelineBar[] = g.turns.map((t, idx) => {
+      const running = t.ended_at === null;
+      const endSec = running ? Math.max(nowSec, t.at) : Math.max(t.ended_at!, t.at);
+      const dur = Math.max(1, endSec - t.at);
+      const x1 = axis.xAt(t.at);
+      const x2 = axis.xAt(endSec);
+      const desiredWidth = Math.max(MIN_BAR_WIDTH, x2 - x1);
+      const nextTurn = g.turns[idx + 1];
+      const maxBeforeNext = nextTurn ? axis.xAt(nextTurn.at) - x1 - 4 : Infinity;
+      const width = Math.max(HARD_MIN_BAR_WIDTH, Math.min(desiredWidth, maxBeforeNext));
+      const tKey = turnKey(t);
+      const isUser = t.from === "user";
+      const durText = formatTurnDuration(dur);
+      const detail = [
+        t.tools.length ? plural(t.tools.length, "tool", "tools") : null,
+        durText,
+      ].filter(Boolean).join(" · ");
 
-  for (const m of rawMoments) {
-    const gap = prev ? Math.max(0, prev.atMs - m.atMs) : 0;
-
-    if (!prev || new Date(prev.atMs).toDateString() !== new Date(m.atMs).toDateString()) {
-      notes.push({ key: `day:${m.key}`, y: y + 14, day: dayHeading(m.atMs, nowMs), quiet: null });
-      y += 30;
-    } else if (gap >= QUIET_MS) {
-      notes.push({ key: `quiet:${m.key}`, y: y + 14, day: null, quiet: formatAgo(m.atMs, "short", prev.atMs) });
-      y += 28;
-    } else if (gap > 0) {
-      y += Math.min(MAX_GAP_PX, Math.round(8 * Math.log2(1 + gap / 60_000)));
-    }
-
-    const hasHeader = newestMomentKeyBySession.get(m.session) === m.key;
-    if (hasHeader) y += 17;
-
-    const middle = y + 11;
-    yByKey.set(m.key, middle);
-
-    const span = extent.get(m.session);
-    extent.set(m.session, { top: span ? Math.min(span.top, middle) : middle, bottom: span ? Math.max(span.bottom, middle) : middle });
-
-    let rowH: number;
-    if (m.kind === "prompt") {
-      rowH = m.detail ? 40 : 26;
-    } else if (m.kind === "steer" || m.kind === "now") {
-      rowH = 24;
-    } else {
-      rowH = m.label ? 24 : 16;
-    }
-    y += rowH;
-    prev = m;
-  }
-
-  // Assign lanes: sessions active over the same vertical stretch sit side by side;
-  // reuse a lane once its previous session's line has ended.
-  const laneBySession = new Map<string, number>();
-  const laneEnds: number[] = [];
-
-  for (const [session, span] of [...extent].sort((a, b) => a[1].top - b[1].top || a[0].localeCompare(b[0]))) {
-    let chosen = laneEnds.findIndex(end => end < span.top - 16);
-    if (chosen < 0) {
-      if (laneEnds.length < MAX_LANES) {
-        chosen = laneEnds.length;
-      } else {
-        // Overflow: share the lane that ends earliest.
-        chosen = 0;
-        for (let i = 1; i < laneEnds.length; i++) {
-          if (laneEnds[i] < laneEnds[chosen]) chosen = i;
-        }
-      }
-    }
-    laneEnds[chosen] = Math.max(laneEnds[chosen] ?? 0, span.bottom);
-    laneBySession.set(session, chosen);
-  }
-
-  const laneCount = Math.max(1, laneEnds.length);
-  const textX = GUTTER + laneCount * LANE + 6;
-  const xOf = (session: string) => GUTTER + (laneBySession.get(session) ?? 0) * LANE;
-  const colorOf = (session: string) => sessionColor.get(session) ?? UNPROJECTED_COLOR;
-  const isFaint = (session: string) => openSessionId !== null && openSessionId !== session;
-
-  const lines: TimelineLine[] = [...extent].map(([session, span]) => ({
-    key: `line:${session}`,
-    session,
-    x: xOf(session),
-    top: span.top,
-    bottom: span.bottom,
-    color: colorOf(session),
-    working: false,
-    faint: isFaint(session),
-  }));
-
-  const waits: TimelineWaitSpan[] = [];
-  const ticks: TimelineTick[] = [];
-
-  for (const span of spans) {
-    const bottom = yByKey.get(span.fromKey);
-    const top = yByKey.get(span.toKey);
-    if (bottom === undefined || top === undefined) continue;
-
-    const x = xOf(span.session);
-    const color = colorOf(span.session);
-    const faint = isFaint(span.session);
-    const dur = Math.max(1, span.endSec - span.startSec);
-
-    lines.push({
-      key: `work:${span.turnKey}`,
-      session: span.session,
-      x,
-      top,
-      bottom,
-      color,
-      working: true,
-      faint,
-    });
-
-    span.tools.forEach((toolSec, idx) => {
-      const frac = Math.min(1, Math.max(0, toolSec / dur));
-      const tickY = bottom - (bottom - top) * frac;
-      ticks.push({
-        key: `tick:${span.turnKey}:${idx}`,
-        session: span.session,
-        x,
-        y: tickY,
-        color,
-        faint,
+      const toolPcts = t.tools.map(sec => Math.min(98, Math.max(2, (sec / dur) * 100)));
+      const steerPcts = t.steers.map(s => Math.min(96, Math.max(6, (s.at / dur) * 100)));
+      const waits: TimelineBarWait[] = t.questions.map(q => {
+        const qs = Math.min(dur, Math.max(0, q.asked));
+        const qe = Math.min(dur, Math.max(qs, q.answered ?? dur));
+        const leftPct = (qs / dur) * 100;
+        const widthPct = Math.max(4, ((qe - qs) / dur) * 100);
+        return { leftPct, widthPct: Math.min(100 - leftPct, widthPct) };
       });
+
+      return {
+        key: tKey,
+        turn: t,
+        x: x1,
+        width,
+        label: isUser ? (t.text.trim() || "Prompt") : nonUserPromptLabel(t.from),
+        detail,
+        running,
+        asking: running && t.questions.some(q => q.answered === null),
+        failed: t.stop === "failed" || t.stop === "refusal",
+        stopped: t.stop === "cancelled" || t.stop === "max_tokens" || t.stop === "max_turn_requests",
+        nonUser: !isUser,
+        selected: selectedTurnKey === tKey,
+        toolPcts,
+        waits,
+        steerPcts,
+      };
     });
 
-    span.questions.forEach((q, idx) => {
-      const qStart = Math.min(dur, Math.max(0, q.asked));
-      const qEnd = Math.min(dur, Math.max(qStart, q.answered ?? dur));
-      const qBottom = bottom - (bottom - top) * (qStart / dur);
-      const qTop = bottom - (bottom - top) * (qEnd / dur);
-      if (qBottom - qTop >= 1) {
-        waits.push({
-          key: `wait:${span.turnKey}:${idx}`,
-          session: span.session,
-          x,
-          top: qTop,
-          bottom: qBottom,
-          faint,
-        });
-      }
-    });
-  }
+    const baselineLeft = bars.length > 1 ? bars[0].x : null;
+    const lastBar = bars[bars.length - 1];
+    const baselineWidth = baselineLeft !== null && lastBar
+      ? Math.max(0, lastBar.x + lastBar.width - baselineLeft)
+      : 0;
 
-  const points: TimelinePoint[] = rawMoments.map(m => {
-    const header = newestMomentKeyBySession.get(m.session) === m.key
-      ? sessionHeaderText(newestTurnBySession.get(m.session) ?? m.turn)
-      : null;
     return {
-      key: m.key,
-      turnKey: m.turnKey,
-      session: m.session,
-      turn: m.turn,
-      kind: m.kind,
-      atMs: m.atMs,
-      x: xOf(m.session),
-      y: yByKey.get(m.key) ?? 0,
-      color: colorOf(m.session),
-      faint: isFaint(m.session),
-      filled: m.filled,
-      radius: m.radius,
-      label: m.label,
-      detail: m.detail,
-      tone: m.tone,
-      header,
-      asking: m.asking,
+      session: g.session,
+      title,
+      projectName: g.projectName,
+      agent: g.newest.agent,
+      machineName: g.newest.machine_name,
+      color: g.color,
+      state: g.state,
+      stateLabel: g.stateLabel,
+      open,
+      faint,
+      latestAt: g.latestAt,
+      baselineLeft,
+      baselineWidth,
+      bars,
+      newestTurn: g.newest,
     };
   });
 
-  const promptKeys = points.filter(p => p.kind === "prompt").map(p => p.turnKey);
-
   return {
-    height: y + 20,
-    textX,
-    points,
-    promptKeys,
-    notes,
-    lines,
-    waits,
-    ticks,
+    totalWidth: axis.totalWidth,
+    nowX: axis.nowX,
+    rowHeight: ROW_HEIGHT,
+    totalHeight: rows.length * ROW_HEIGHT,
+    bands: axis.bands,
+    gaps: axis.gaps,
+    ticks: axis.ticks,
+    rows,
+    counts,
   };
 }
 
-/// Returns only the layout elements intersecting `[scrollTop - overscan, scrollTop + viewportHeight + overscan]`,
-/// clipping vertical lines to the visible band so 2,000+ turns stay smooth.
-export function visibleTimelineSlice(
-  layout: TimelineLayout,
+/// Slices only the session rows near the vertical viewport so hundreds of sessions stay smooth.
+export function visibleSessionRows(
+  layout: HorizontalTimelineLayout,
   scrollTop: number,
   viewportHeight: number,
-  overscan = 320,
-): TimelineSlice {
-  const minY = Math.max(0, scrollTop - overscan);
-  const maxY = scrollTop + Math.max(viewportHeight, 400) + overscan;
-
-  const points = layout.points.filter(p => p.y >= minY - 40 && p.y <= maxY + 40);
-  const notes = layout.notes.filter(n => n.y >= minY && n.y <= maxY);
-  const ticks = layout.ticks.filter(t => t.y >= minY && t.y <= maxY);
-
-  const lines: TimelineLine[] = [];
-  for (const line of layout.lines) {
-    if (line.bottom < minY || line.top > maxY) continue;
-    lines.push({
-      ...line,
-      top: Math.max(line.top, minY),
-      bottom: Math.min(line.bottom, maxY),
-    });
-  }
-
-  const waits: TimelineWaitSpan[] = [];
-  for (const wait of layout.waits) {
-    if (wait.bottom < minY || wait.top > maxY) continue;
-    waits.push({
-      ...wait,
-      top: Math.max(wait.top, minY),
-      bottom: Math.min(wait.bottom, maxY),
-    });
-  }
-
-  return { points, notes, lines, waits, ticks };
+  overscanRows = 6,
+): VisibleRowsSlice {
+  if (!layout.rows.length) return { startIndex: 0, offsetTop: 0, rows: [] };
+  const rh = layout.rowHeight;
+  const startIndex = Math.max(0, Math.floor(scrollTop / rh) - overscanRows);
+  const endIndex = Math.min(
+    layout.rows.length,
+    Math.ceil((scrollTop + Math.max(viewportHeight, rh * 8)) / rh) + overscanRows,
+  );
+  return {
+    startIndex,
+    offsetTop: startIndex * rh,
+    rows: layout.rows.slice(startIndex, endIndex),
+  };
 }
 
 /// Matches a Timeline turn to an entry index inside a loaded transcript (`page.entries`, offset `page.earlier`).

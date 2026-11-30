@@ -109,10 +109,9 @@ function timelineFixtures() {
     },
   ];
 
-  // Initial agent_view only holds the newest turn (earlier: 2). Clicking the old turn triggers agent_older!
   const recentEntries = [
     { kind: "user", text: "Wire the live session view beside the timeline", html: "<p>Wire the live session view beside the timeline</p>", sent_at: NOW_SEC - 180 },
-    { kind: "agent", text: "Mounting the timeline column next to the pane.", html: "<p>Mounting the timeline column next to the pane.</p>", sent_at: NOW_SEC - 120 },
+    { kind: "agent", text: "Mounting the timeline next to the pane.", html: "<p>Mounting the timeline next to the pane.</p>", sent_at: NOW_SEC - 120 },
   ];
   const olderEntries = [
     { kind: "user", text: "Design the persistent turn log format", html: "<p>Design the persistent turn log format</p>", sent_at: NOW_SEC - 3 * 3600 },
@@ -145,7 +144,7 @@ function timelineFixtures() {
   };
 }
 
-test("timeline shows session lines beside live conversation, jumps to old turns via agent_older, and supports keyboard nav", async ({ page }) => {
+test("horizontal timeline keeps left session column fixed, jumps to old turns via agent_older, and supports filters/split/keys", async ({ page }) => {
   await page.clock.setFixedTime(NOW_MS);
   await openDesktop(page, false, timelineFixtures());
 
@@ -153,27 +152,44 @@ test("timeline shows session lines beside live conversation, jumps to old turns 
   await expect(navBtn).toBeVisible();
   await navBtn.click();
 
-  const col = page.locator("#timeline");
-  await expect(col).toBeVisible();
-  await expect(col.getByText("old-box needs an update to show here")).toBeVisible();
-  await expect(col.getByText("Wire the live session view beside the timeline")).toBeVisible();
-  await expect(col.getByText("Keep the composer live")).toBeVisible();
-  await expect(col.getByText("Asks you")).toBeVisible();
-  await expect(col.getByText("Fix the flaky integration test")).toBeVisible();
-  await expect(col.getByText(/quiet/)).toBeVisible();
+  const tl = page.locator("#timeline");
+  await expect(tl).toBeVisible();
+  await expect(tl.getByText("old-box needs an update to show here")).toBeVisible();
+  await expect(tl.locator(".htl-left").getByText("Build timeline")).toBeVisible();
+  await expect(tl.locator(".htl-left").getByText("Asks you")).toBeVisible();
+  await expect(tl.locator(".htl-left").getByText("Fix flaky test")).toBeVisible();
+  await expect(tl.getByText(/quiet/)).toBeVisible();
 
-  // Live session pane opens right beside the Timeline column with the composer live
+  // Live session pane opens in the split with the composer live
   await expect(page.locator("#pane-box")).toBeVisible();
   await expect(page.locator("#agmsg")).toBeVisible();
 
-  // Clicking the older turn loads earlier transcript entries via agent_older and reveals that turn
-  await col.getByRole("button", { name: /Design the persistent turn log format/ }).click();
+  // Horizontal scroll on the canvas leaves the fixed left session column completely stationary
+  const leftBoxBefore = await tl.locator(".htl-left").boundingBox();
+  await tl.locator(".htl-canvas-wrap").evaluate(el => { el.scrollLeft = 0; });
+  const leftBoxAfter = await tl.locator(".htl-left").boundingBox();
+  expect(leftBoxAfter?.x).toBe(leftBoxBefore?.x);
+  expect(leftBoxAfter?.width).toBe(leftBoxBefore?.width);
+
+  // Clicking the older turn bar loads earlier transcript entries via agent_older and reveals that turn
+  await tl.locator(".htl-turn", { hasText: "Design the persistent turn log format" }).click();
   await expect(page.locator("#pane-box").getByText("Added TimelineLog with JSONL persistence and compaction.")).toBeVisible();
 
-  // Keyboard navigation moves between prompts and Enter opens
-  const scroller = col.locator(".tline-scroll");
-  await scroller.focus();
-  await page.keyboard.press("ArrowUp");
+  // Split toggle switches between bottom and right split
+  await tl.getByRole("button", { name: "Split right" }).click();
+  await expect(tl).toHaveClass(/split-right/);
+  await tl.getByRole("button", { name: "Split bottom" }).click();
+  await expect(tl).toHaveClass(/split-bottom/);
+
+  // Filter hides idle session when Active is selected
+  await tl.getByRole("button", { name: /Active 1/ }).click();
+  await expect(tl.locator(".htl-left").getByText("Fix flaky test")).toBeHidden();
+  await tl.getByRole("button", { name: /All 2/ }).click();
+  await expect(tl.locator(".htl-left").getByText("Fix flaky test")).toBeVisible();
+
+  // Keyboard navigation moves between sessions and Enter opens
+  await tl.locator(".htl-card").focus();
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(col.locator('.tline-mark[aria-current="true"]')).toContainText("Fix the flaky integration test");
+  await expect(tl.locator('.htl-srow[aria-current="true"]')).toContainText("Fix flaky test");
 });

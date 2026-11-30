@@ -17,8 +17,10 @@ interface Shell {
   /// The pane shows the Assistant page: its chats beside the bar, and whether a chat or the
   /// start composer is picked, which the phone shows in place of the chats.
   assistant: { picked: boolean } | null;
-  /// True when Timeline has a session open in the live pane beside the column.
+  /// True when Timeline has a session open in the live pane beside/below it.
   timelineHasSession: boolean;
+  /// Layout split between the horizontal Timeline card and the live session pane.
+  timelineSplit: "bottom" | "right";
   parts: Partial<Record<ShellPart, ReactNode>>;
   side: Side;
 }
@@ -37,7 +39,7 @@ const sameRail = (a: Rail | null, b: Rail | null) =>
 /// The project whose sessions the rail shows, if any.
 export const railProject = (rail: Rail | null) => rail?.kind === "project" ? rail.project : null;
 
-export const shell = createStore<Shell>(() => ({ view: null, assistant: null, timelineHasSession: false, parts: { title: "Home" }, side: { collapsed: false, rail: null, railHidden: false, over: false } }));
+export const shell = createStore<Shell>(() => ({ view: null, assistant: null, timelineHasSession: false, timelineSplit: "bottom", parts: { title: "Home" }, side: { collapsed: false, rail: null, railHidden: false, over: false } }));
 
 /// Whether the sidebar shows only its icons, as the user left it. Beside a project's session the
 /// sidebar and the project's sessions take turns in its full column, so the session stays put.
@@ -164,11 +166,21 @@ function HomeBox() {
   </div>;
 }
 
-function TimelineAside() {
+function TimelineHost() {
   const on = useStore(shell, s => s.view === "timeline");
+  const split = useStore(shell, s => s.timelineSplit);
+  const hasSession = useStore(shell, s => s.timelineHasSession);
   const content = useStore(shell, s => s.parts.timeline);
   if (!on) return null;
-  return <aside className="tline" id="timeline" aria-label="Timeline">{content}</aside>;
+  return (
+    <section
+      className={`tline-host split-${split}${hasSession ? " with-pane" : ""}`}
+      id="timeline"
+      aria-label="Timeline"
+    >
+      {content}
+    </section>
+  );
 }
 
 function PaneBox() {
@@ -184,7 +196,6 @@ export function CenterWindow() {
     <SideAside />
     <WidthGrip column={SIDEBAR} id="side-grip" />
     <RailAside />
-    <TimelineAside />
     <div className="cc-main" id="main" ref={refs.main}>
       <PartSlot name="project-back" />
       <div className="cc-top" data-tauri-drag-region="" ref={refs.top}>
@@ -197,6 +208,7 @@ export function CenterWindow() {
         <HiddenPartSpan name="notices" id="bell" className="nt" spanRef={refs.bell} />
         <PartSlot name="mobile-settings" />
       </div>
+      <TimelineHost />
       <HomeBox />
       {/* The Assistant page sets its chats beside the pane's bar, which `adoptBar` appends after them. */}
       <PaneBox />

@@ -94,35 +94,6 @@ body.cbody
             svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
     div#side-grip.cc-grip [aria-label="Resize the sidebar" aria-orientation="vertical" aria-valuemax="420" aria-valuemin="180" aria-valuenow="300" role="separator" tabindex="0"]
     aside#rail.cc-rail.pj-list [aria-label="Project sessions" hidden inert]
-    aside#timeline.tline [aria-label="Timeline"]
-      div.tline-scroll [aria-label="Session timeline" tabindex="0"]
-        div.tline-track style(height)
-          svg.tline-lines [aria-hidden="true" height="381" width="100%"]
-          h4.tline-day style(top) "Today"
-          span.tline-quiet style(top) "3 h quiet"
-          span.tline-sess [title="Fix the login redirect · claude · build-box"] style(left,top) "Fix the login redirect · claude · build-box"
-          span.tline-now style(left,top)
-            span.drun style(--mx-t)
-              svg.dmx.sm [aria-hidden="true" viewBox="0 0 15 15"]
-          button.now.tline-mark.tone-accent [title="build-box: Fix the login redirect (claude), 1/15/2026, 12:00:00 PM" type="button"] style(left,top)
-            span.tline-lbl "Asks you"
-          button.steer.tline-mark [title="build-box: Fix the login redirect (claude), 1/15/2026, 11:57:30 AM" type="button"] style(left,top)
-            span.tline-lbl "Keep existing cookie behavior"
-          time.tline-time [datetime="2026-01-15T11:57:00.000Z"] style(top) "11:57"
-          button.prompt.tline-mark [aria-current="true" title="build-box: Fix the login redirect (claude), 1/15/2026, 11:57:00 AM" type="button"] style(left,top)
-            b "Check the redirect middleware and keep the query string"
-            span "3 tools · 3 min"
-          span.faint.tline-sess [title="Fix flaky test · codex · gpu-box"] style(left,top) "Fix flaky test · codex · gpu-box"
-          button.tline-dot-hit [aria-label="gpu-box: Fix flaky test (codex), 1/15/2026, 11:51:00 AM" title="gpu-box: Fix flaky test (codex), 1/15/2026, 11:51:00 AM" type="button"] style(left,top)
-          time.tline-time [datetime="2026-01-15T11:49:00.000Z"] style(top) "11:49"
-          button.faint.prompt.tline-mark [title="gpu-box: Fix flaky test (codex), 1/15/2026, 11:49:00 AM" type="button"] style(left,top)
-            b "Stabilize the login retry test"
-            span "2 tools · 2 min"
-          button.tline-dot-hit [aria-label="build-box: Fix the login redirect (claude), 1/15/2026, 9:01:35 AM" title="build-box: Fix the login redirect (claude), 1/15/2026, 9:01:35 AM" type="button"] style(left,top)
-          time.tline-time [datetime="2026-01-15T09:00:00.000Z"] style(top) "09:00"
-          button.prompt.tline-mark [title="build-box: Fix the login redirect (claude), 1/15/2026, 9:00:00 AM" type="button"] style(left,top)
-            b "Audit session cookie parsing"
-            span "1 tool · 2 min"
     div#main.cc-main
       div.cc-top
         button.mb-back [aria-label="Back" hidden type="button"]
@@ -138,6 +109,79 @@ body.cbody
               svg [fill="none" height="15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="15"]
         button.mb-set [aria-label="Settings" type="button"]
           svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+      section#timeline.split-bottom.tline-host.with-pane [aria-label="Timeline"]
+        div.htl-card [tabindex="0"]
+          div.htl-bar
+            div.htl-seg [aria-label="Filter sessions" role="group"]
+              button [aria-pressed="true" type="button"] "All 2"
+              button [aria-pressed="false" type="button"] "Active 1"
+              button [aria-pressed="false" type="button"] "Attention 1"
+            div.htl-bar-spacer
+            div.htl-seg [aria-label="Zoom" role="group"]
+              button [aria-pressed="false" type="button"] "Tight"
+              button [aria-pressed="true" type="button"] "Normal"
+              button [aria-pressed="false" type="button"] "Wide"
+            div.htl-seg [aria-label="Conversation split" role="group"]
+              button [aria-pressed="true" type="button"] "Split bottom"
+              button [aria-pressed="false" type="button"] "Split right"
+            button.dbtn.small [type="button"] "Now"
+          div.htl-body
+            div.htl-left
+              div.htl-corner
+                span "Session"
+                span "State"
+              div.htl-left-rows
+                div.htl-left-inner style(height)
+                  div style(transform)
+                    button.htl-srow.open [aria-current="true" type="button"]
+                      span.htl-sbar style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
+                      span.htl-sinfo
+                        span.htl-stitle "Fix the login redirect"
+                        span.htl-smeta "claude · build-box"
+                      span.asking.htl-sbadge "Asks you"
+                    button.faint.htl-srow [type="button"]
+                      span.htl-sbar style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
+                      span.htl-sinfo
+                        span.htl-stitle "Fix flaky test"
+                        span.htl-smeta "codex · gpu-box"
+            div.htl-right
+              div.htl-ruler-wrap [aria-hidden="true"]
+                div.htl-ruler style(width)
+                  span.htl-tick style(left) "Today 09:00"
+                  span.htl-tick style(left) "11:50"
+                  span.htl-tick style(left) "12:00"
+                  span.htl-gap-pill style(left) "3 h quiet"
+                  span.htl-now-pill style(left) "Now"
+              div.htl-canvas-wrap
+                div.htl-canvas style(height,width)
+                  div.htl-gridv style(left)
+                  div.htl-gridv style(left)
+                  div.htl-gridv style(left)
+                  div.htl-gapband style(left,width)
+                  div.htl-nowline style(left)
+                  div style(transform)
+                    div.htl-track.open
+                      div.htl-baseline style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size,left,width)
+                      button.htl-turn [type="button"] style(--bar-c,left,width)
+                        i.htl-tick-mark style(left)
+                        span.htl-dot
+                        span.htl-lbl "Audit session cookie parsing"
+                      button.htl-turn.sel [aria-current="true" type="button"] style(--bar-c,left,width)
+                        i.htl-tick-mark style(left)
+                        i.htl-tick-mark style(left)
+                        i.htl-tick-mark style(left)
+                        i.htl-wait-bar style(left,width)
+                        i.htl-steer-dot style(left)
+                        span.htl-spin
+                          span.drun style(--mx-t)
+                            svg.dmx.sm [aria-hidden="true" viewBox="0 0 15 15"]
+                        span.htl-lbl "Check the redirect middleware and keep the query string"
+                    div.faint.htl-track
+                      button.htl-turn [type="button"] style(--bar-c,left,width)
+                        i.htl-tick-mark style(left)
+                        i.htl-tick-mark style(left)
+                        span.htl-dot
+                        span.htl-lbl "Stabilize the login retry test"
       div#home-box.cc-box [hidden]
         div#view.cc-view
           canvas.haze.painted-art [aria-hidden="true" height="15" width="243"]
@@ -217,7 +261,7 @@ body.cbody
               span#agstate
                 span.dstate.run "Working"
               span#agedit.agedit
-            div#agshell.agshell.narrow
+            div#agshell.agshell
               div#agmain.agmain
                 div#agconv.agconv
                   div.agbodyw
@@ -378,9 +422,9 @@ body.cbody
                           svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
                     div.agpviews
                 div#agpstrip-bottom.agpstrip.tabs [aria-orientation="horizontal" data-dock="bottom" hidden role="tablist"]
-              div#agdiv-right.agdiv [data-dock="right" hidden role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
-              div#agright.agright [hidden]
-                aside#agpane-right.agpane [data-dock="right" hidden tabindex="-1"]
+              div#agdiv-right.agdiv [aria-orientation="vertical" data-dock="right" role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
+              div#agright.agright style(flex-basis)
+                aside#agpane-right.agpane [data-dock="right" tabindex="-1"]
                   div.agpane-content
                     div.agphead [data-strip-dock="right"]
                       div.agtabs [role="tablist"]
@@ -424,6 +468,9 @@ body.cbody
                       div.agtabs [role="tablist"]
                       span.agwtw [hidden]
                       button.agaddterm.agpbtn [data-pact="term" title="New terminal in this folder (⌃`)"] "+ Terminal"
+                      button.agpbtn [data-pact="merge" title="Merge into top pane"]
+                        span style(display)
+                          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
                       button.agpbtn [data-pact="dock" title="Dock these tabs at the bottom"]
                         span style(display)
                           svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
@@ -432,15 +479,7 @@ body.cbody
                           svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
                     div.agpviews
                 div#agpstrip-rightBottom.agpstrip.tabs [aria-orientation="horizontal" data-dock="rightBottom" hidden role="tablist"]
-              div#agpstrip-right.agpstrip.tabs [aria-orientation="vertical" data-dock="right" role="tablist"]
-                button.agtab.on [aria-selected="true" data-mtab="files" role="tab" title="Files" type="button"]
-                  i style(display)
-                    svg [fill="none" height="13" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                  span "Files"
-                button.agtab [aria-selected="false" data-mtab="changes" role="tab" title="Changes" type="button"]
-                  i style(display)
-                    svg [fill="none" height="13" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
-                  span "Changes"
+              div#agpstrip-right.agpstrip.tabs [aria-orientation="vertical" data-dock="right" hidden role="tablist"]
               div#agdropzone.agdropzone [hidden]
               div#agtabmark.agtabmark [hidden]
         div.asst-list.pj-list [hidden]
@@ -451,7 +490,7 @@ body.cbody
       div.cc-box [hidden]
         div.cc-empty.cc-panel
           b "Session timeline"
-          span "Select a prompt on the left to open its conversation at that turn."
+          span "Click any turn bar above to open its conversation at that turn."
     nav#mb-tabs.mb-tabs [aria-label="Sections"]
       button [type="button"] "Home"
         span.ic

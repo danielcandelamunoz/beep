@@ -130,18 +130,18 @@ body:not(.mobile).pw .cwin:not(.rail-on) .cc-main:has(> #pw-back:not([hidden])):
 body:not(.mobile).pw .cwin:not(.rail-on) .cc-main:has(> #pw-back:not([hidden])):not(:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"])) > .cc-top { padding-left: 4px }
 body:not(.mobile) .cc-main:has(> #pw-back:not([hidden])):not(:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"])) > .cc-box:not([hidden]) { grid-area: 2 / 1 / 3 / 3 }
 
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 42px minmax(0, 1fr); align-items: center; border-color: transparent; background: transparent; overflow: visible }
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { grid-area: 1 / 1; margin-right: 4px }
-body:not(.mobile) .cwin:not(.rail-on) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { margin-left: 84px }
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box { grid-area: 1 / 1 / 3 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center }
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box > .dbar[data-view="agent"] { grid-area: 1 / 1 / 3 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center }
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top { grid-area: 1 / 3; z-index: 3; height: 42px; min-height: 0; padding: 0 4px 0 2px; border: 0 }
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > :not(#tools, #usage, #bell) { display: none }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 42px minmax(0, 1fr); align-items: center; border-color: transparent; background: transparent; overflow: visible }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { grid-area: 1 / 1; margin-right: 4px }
+body:not(.mobile) .cwin:not(.rail-on) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { margin-left: 84px }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box { grid-area: 1 / 1 / 3 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box > .dbar[data-view="agent"] { grid-area: 1 / 1 / 3 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top { grid-area: 1 / 3; z-index: 3; height: 42px; min-height: 0; padding: 0 4px 0 2px; border: 0 }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > :not(#tools, #usage, #bell) { display: none }
 /* A narrow session in the main window gives its title the space used by the plan usage pill. */
-@container (max-width: 1100px) { body:not(.mobile, .pw) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > #usage { display: none } }
+@container (max-width: 1100px) { body:not(.mobile, .pw) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > #usage { display: none } }
 body:not(.mobile) .nt-bell { border: 0 }
 body:not(.mobile) .dhead.ag-head { grid-area: 1 / 2; min-width: 0; height: 42px; padding: 0 6px; gap: 8px; border-bottom: 0 }
-body:not(.mobile) .cc-main:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) .agshell { grid-area: 2 / 1 / 3 / 4; align-self: stretch; min-height: 0 }
+body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) .agshell { grid-area: 2 / 1 / 3 / 4; align-self: stretch; min-height: 0 }
 body:not(.mobile) :is(.ag-head, .dchat) .dcoderav { width: 18px; height: 18px; border: 0; background: none }
 /* The title, with where the session runs on a line of its own under it, so neither is cut short. */
 body:not(.mobile) .ag-head .tt { display: grid; min-width: 10em; line-height: 16px }
@@ -182,46 +182,94 @@ body:not(.mobile) .cc-top h2 { font-size: 14px; font-weight: 600; letter-spacing
 body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])) { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
 body:not(.mobile) .cc-pjc .box, body:not(.mobile) .cc-pjc.centered .box { box-shadow: 0 10px 30px -8px color-mix(in srgb, var(--shade) 70%, transparent), 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent) inset }
 
-/* ----- Terminals & Timeline: side-by-side cards ----- */
+/* ----- Terminals & Timeline: side-by-side / split cards ----- */
 body:not(.mobile) .cc-box:has(> .tl-view), body:not(.mobile) .cc-box:has(.tl-view > .tl) { border-color: transparent; background: transparent; overflow: visible }
 body:not(.mobile) .tl-view > .tl { gap: 6px; overflow: visible }
-body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .tline { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
+body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .htl-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
 body:not(.mobile) .tl-view > .tl > .tl-list { overflow-y: auto }
 
-/* Timeline (#781): 360px vertical card between the sidebar and the live conversation. */
-body:not(.mobile) .cwin:has(> .tline) { grid-template-columns: var(--side-w) 360px minmax(0, 1fr) }
-body:not(.mobile) .cwin.side-collapsed:has(> .tline) { grid-template-columns: 52px 360px minmax(0, 1fr) }
-body:not(.mobile) .tline { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-height: 0; margin: 6px 6px 6px 0 }
-body:not(.mobile) .cwin:has(> .tline) > .cc-main { grid-column: 3; grid-row: 1 }
-body:not(.mobile) .tline-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; outline: none }
-body:not(.mobile) .tline-scroll :is(.cc-empty, .dskel-rows) { margin: 12px }
-body:not(.mobile) .tline-outdated { padding: 7px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 3px }
-body:not(.mobile) .tline-track { position: relative }
-body:not(.mobile) .tline-lines { position: absolute; inset: 0; pointer-events: none }
-body:not(.mobile) .tline-track > :not(svg) { position: absolute }
-body:not(.mobile) :is(.tline-time, .tline-quiet, .tline-day) { left: 10px; margin: 0; transform: translateY(-50%); font-family: var(--mono); font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums }
-body:not(.mobile) .tline-day { font-size: var(--label-size); font-weight: 600; letter-spacing: var(--label-track); text-transform: var(--label-case) }
-body:not(.mobile) .tline-quiet { left: 0; right: 0; text-align: center }
-body:not(.mobile) .tline-sess { right: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--mono); font-size: 10.5px; line-height: 15px; color: var(--dim); pointer-events: none }
-body:not(.mobile) .tline-sess.faint { opacity: .55 }
-body:not(.mobile) .tline-now { transform: translate(-50%, -50%); display: grid; padding: 2px; border-radius: 50%; background: var(--ink) }
-body:not(.mobile) .tline-mark { all: unset; box-sizing: border-box; right: 6px; display: grid; min-width: 0; padding: 3px 8px; border-radius: var(--radius-sm); line-height: 17px; cursor: default }
-body:not(.mobile) .tline-mark:hover { background: color-mix(in srgb, var(--fg) 4%, transparent) }
-body:not(.mobile) .tline-mark[aria-current="true"] { background: var(--ctl-fill) }
-body:not(.mobile) .tline-mark.focused { background: color-mix(in srgb, var(--fg) 6%, transparent); box-shadow: inset 2px 0 0 var(--accent) }
-body:not(.mobile) .tline-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
-body:not(.mobile) .tline-mark.faint:not([aria-current="true"]):not(:hover) { opacity: .66 }
-body:not(.mobile) .tline-mark > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-body:not(.mobile) .tline-mark b { font-size: 12.5px; font-weight: 500; color: var(--fg) }
-body:not(.mobile) .tline-mark span { font-size: 11.5px; color: var(--muted) }
-body:not(.mobile) .tline-mark.prompt > span, body:not(.mobile) .tline-mark.auto > .tline-lbl, body:not(.mobile) .tline-mark.now > .tline-lbl, body:not(.mobile) .tline-mark.end > .tline-lbl { font-family: var(--mono); font-size: 11px }
-body:not(.mobile) .tline-mark.prompt > span, body:not(.mobile) .tline-mark.auto > .tline-lbl { color: var(--dim) }
-body:not(.mobile) .tline-mark.steer > .tline-lbl { font-size: 12px; color: var(--fg) }
-body:not(.mobile) .tline-mark.tone-accent > .tline-lbl { color: var(--accent) }
-body:not(.mobile) .tline-mark.tone-err > .tline-lbl { color: var(--err) }
-body:not(.mobile) .tline-dot-hit { all: unset; width: 16px; height: 16px; border-radius: 50%; cursor: default }
-body:not(.mobile) .tline-dot-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px }
-body:not(.mobile) .tline-more { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; font-family: var(--mono); font-size: 11px; color: var(--dim) }
+/* Timeline (#781): horizontal session rows with fixed left label column + split live session pane. */
+body:not(.mobile) .cc-main:has(> .tline-host) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 46%) minmax(220px, 54%); gap: 6px }
+body:not(.mobile) .cc-main:has(> .tline-host.split-right) { grid-template-columns: minmax(0, 1fr) minmax(380px, 44%); grid-template-rows: auto minmax(0, 1fr) }
+body:not(.mobile) .cc-main:has(> .tline-host) > .cc-top { grid-column: 1 / -1; grid-row: 1; margin-bottom: -6px }
+body:not(.mobile) .cc-main:has(> .tline-host) > .tline-host { display: flex; min-width: 0; min-height: 0; grid-column: 1; grid-row: 2 }
+body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0 }
+body:not(.mobile) .cc-main:has(> .tline-host.split-right) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0 }
+body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box > .dbar[data-view="agent"] { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box .dhead.ag-head { height: 38px; flex: none; padding: 0 8px }
+body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box .agshell { flex: 1; min-height: 0 }
+
+body:not(.mobile) .htl-card { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; outline: none }
+body:not(.mobile) .htl-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none }
+body:not(.mobile) .htl-bar-spacer { flex: 1; min-width: 8px }
+body:not(.mobile) .htl-loading-more { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; color: var(--dim) }
+body:not(.mobile) .htl-seg { display: inline-flex; border-radius: var(--radius-sm); background: var(--ctl-fill); overflow: hidden; flex: none }
+body:not(.mobile) .htl-seg button { height: var(--ctl-h); padding: 0 8px; border: 0; background: transparent; color: var(--muted); font-family: var(--mono); font-size: 11px; cursor: default; white-space: nowrap }
+body:not(.mobile) .htl-seg button[aria-pressed="true"] { background: var(--ctl-fill-hi); color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 24%, transparent) }
+body:not(.mobile) .htl-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) .htl-seg button:hover { background: var(--ctl-fill-hi); color: var(--fg) } }
+body:not(.mobile) .htl-outdated { flex: none; padding: 6px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px }
+body:not(.mobile) .htl-empty { flex: 1; min-height: 0; display: grid; place-items: center; padding: 14px }
+
+body:not(.mobile) .htl-body { flex: 1; min-height: 0; display: flex; overflow: hidden }
+body:not(.mobile) .htl-left { width: 248px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--ink) }
+body:not(.mobile) .htl-corner { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
+body:not(.mobile) .htl-left-rows { flex: 1; min-height: 0; overflow: hidden }
+body:not(.mobile) .htl-left-inner { position: relative }
+body:not(.mobile) .htl-srow { all: unset; box-sizing: border-box; width: 100%; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); cursor: default }
+body:not(.mobile) .htl-srow.open { background: var(--ctl-fill); box-shadow: inset 2px 0 0 var(--accent) }
+body:not(.mobile) .htl-srow.faint:not(.open) { opacity: .66 }
+body:not(.mobile) .htl-srow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) .htl-srow:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); opacity: 1 } }
+body:not(.mobile) .htl-sbar { width: 3px; height: 22px; border-radius: 2px; flex: none }
+body:not(.mobile) .htl-sinfo { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px }
+body:not(.mobile) .htl-stitle { font-size: 12.5px; font-weight: 500; color: var(--fg); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+body:not(.mobile) .htl-smeta { font-family: var(--mono); font-size: 10.5px; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+body:not(.mobile) .htl-sbadge { font-family: var(--mono); font-size: 10px; flex: none; padding: 1px 5px; border-radius: var(--radius-sm) }
+body:not(.mobile) .htl-sbadge.asking { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent) }
+body:not(.mobile) .htl-sbadge.working { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent) }
+body:not(.mobile) .htl-sbadge.failed { color: var(--err); background: color-mix(in srgb, var(--err) 16%, transparent) }
+body:not(.mobile) .htl-sbadge.stopped { color: var(--muted); background: var(--ctl-fill) }
+
+body:not(.mobile) .htl-right { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden }
+body:not(.mobile) .htl-ruler-wrap { height: 28px; flex: none; overflow: hidden; border-bottom: 1px solid var(--border); background: var(--ink) }
+body:not(.mobile) .htl-ruler { position: relative; height: 28px }
+body:not(.mobile) .htl-tick { position: absolute; bottom: 6px; transform: translateX(-50%); font-family: var(--mono); font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap }
+body:not(.mobile) .htl-gap-pill { position: absolute; top: 4px; transform: translateX(-50%); padding: 1px 6px; border-radius: var(--radius-sm); background: var(--elev); border: 1px solid var(--border); font-family: var(--mono); font-size: 9.5px; color: var(--muted); white-space: nowrap }
+body:not(.mobile) .htl-now-pill { position: absolute; bottom: 4px; transform: translateX(-50%); padding: 1px 6px; border-radius: var(--radius-sm); background: var(--fg); color: var(--ink); font-family: var(--mono); font-size: 10px; font-weight: 700 }
+
+body:not(.mobile) .htl-canvas-wrap { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin }
+body:not(.mobile) .htl-canvas { position: relative }
+body:not(.mobile) .htl-gridv { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--border) 55%, transparent); pointer-events: none }
+body:not(.mobile) .htl-gapband { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fg) 3%, transparent) 0 4px, transparent 4px 9px); border-inline: 1px dashed color-mix(in srgb, var(--border) 90%, transparent); pointer-events: none }
+body:not(.mobile) .htl-nowline { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--fg) 36%, transparent); pointer-events: none; z-index: 4 }
+
+body:not(.mobile) .htl-track { position: relative; height: 44px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent) }
+body:not(.mobile) .htl-track.open { background: color-mix(in srgb, var(--fg) 3%, transparent) }
+body:not(.mobile) .htl-track.faint:not(.open) { opacity: .64 }
+body:not(.mobile) .htl-baseline { position: absolute; top: 50%; height: 1px; transform: translateY(-50%); opacity: .34; pointer-events: none }
+body:not(.mobile) .htl-turn { position: absolute; top: 9px; height: 26px; border-radius: var(--radius-sm); border: 1px solid var(--bar-c, var(--muted)); background: color-mix(in srgb, var(--bar-c, var(--muted)) 19%, var(--ink)); padding: 0 7px 0 8px; display: flex; align-items: center; gap: 6px; overflow: hidden; font: inherit; font-size: 11.5px; color: var(--fg); cursor: default; z-index: 2 }
+body:not(.mobile) .htl-turn.sel { outline: 1.5px solid var(--fg); outline-offset: 1px; z-index: 6 }
+body:not(.mobile) .htl-turn.focused { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 6 }
+body:not(.mobile) .htl-turn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) .htl-turn:hover { filter: brightness(1.16); z-index: 5 } }
+body:not(.mobile) .htl-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--bar-c, var(--muted)) }
+body:not(.mobile) .htl-dot.hollow { background: var(--ink); border: 1.5px solid var(--bar-c, var(--muted)) }
+body:not(.mobile) .htl-spin { display: inline-grid; place-items: center; flex: none }
+body:not(.mobile) .htl-lbl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; position: relative; z-index: 2 }
+body:not(.mobile) .htl-turn.auto .htl-lbl { font-family: var(--mono); font-size: 10.5px; color: var(--muted) }
+body:not(.mobile) .htl-meta { font-family: var(--mono); font-size: 10px; color: var(--muted); flex: none; margin-left: auto; position: relative; z-index: 2 }
+body:not(.mobile) .htl-tick-mark { position: absolute; top: 0; width: 1px; height: 5px; background: var(--bar-c, var(--muted)); opacity: .68; pointer-events: none }
+body:not(.mobile) .htl-wait-bar { position: absolute; bottom: 0; height: 3px; background: var(--accent); pointer-events: none; z-index: 3 }
+body:not(.mobile) .htl-steer-dot { position: absolute; bottom: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--fg); transform: translateX(-50%); pointer-events: none; z-index: 4 }
+
+/* Glass hover popover: blur on ::before so fixed descendants stay unaffected */
+body:not(.mobile) .htl-pop { position: fixed; z-index: 60; width: 288px; padding: 9px 11px; border-radius: var(--radius); border: 1px solid var(--border-hi); pointer-events: none; overflow: hidden; box-shadow: 0 12px 28px color-mix(in srgb, var(--shade) 42%, transparent) }
+body:not(.mobile) .htl-pop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--lit), color-mix(in srgb, var(--elev) max(86%, var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
+body:not(.mobile) .htl-pop b { display: block; font-size: 12px; font-weight: 600; color: var(--fg); margin-bottom: 3px }
+body:not(.mobile) .htl-pop-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-bottom: 5px }
+body:not(.mobile) .htl-pop-steer { font-family: var(--mono); font-size: 10.5px; color: var(--accent); margin-bottom: 4px }
+body:not(.mobile) .htl-pop-reply { font-size: 11.5px; color: color-mix(in srgb, var(--fg) 85%, transparent); line-height: 1.4 }
 
 /* ----- Controls: one family. A button is a quiet fill with no border, in one height and one
    text size; the main action alone takes the accent; a chosen state is a stronger fill. ----- */
@@ -304,7 +352,7 @@ body:not(.mobile) .ag-head .dstate.run::before { box-shadow: 0 0 10px 1px curren
 body:not(.mobile) :is(.cc-si[aria-current="true"], .cc-org[aria-current="true"], .cc-chat:has(.open[aria-current="true"])) { box-shadow: inset 2px 0 0 var(--accent) }
 
 /* Cards have a lit top edge. */
-body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), body:not(.mobile) .agshell :is(.agconv, .agpane), body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .tline { background: var(--lit), var(--ink) }
+body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), body:not(.mobile) .agshell :is(.agconv, .agpane), body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .htl-card { background: var(--lit), var(--ink) }
 
 
 /* Glass: only layers that float. */

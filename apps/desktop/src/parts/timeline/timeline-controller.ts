@@ -1,7 +1,7 @@
-// Live controller and store for the Session & Prompt Timeline (#781):
+// Live controller and store for the Horizontal Session & Prompt Timeline (#781):
 // restores from PageCache, fetches dated turns from online machines, refreshes
 // affected machines on `agents` topic events (no polling), pages older turns on
-// scroll, and opens/reveals the clicked turn in the live session pane beside it.
+// scroll, and opens/reveals the clicked turn in the live session pane below/beside it.
 
 import { createStore } from "zustand";
 import { AG, type AgentRow } from "../../stores/agents/agents-state.ts";
@@ -12,15 +12,18 @@ import { homeDataChanged, keep, pages, state, type TimelineArg } from "../../sto
 import { projectRows } from "../../stores/project/projectrows.ts";
 import {
   findTurnEntryIndex,
-  layoutTimeline,
+  layoutHorizontalTimeline,
   machineRefreshSince,
   mergeTimelineTurns,
   oldestTurnAt,
   turnKey,
-  type TimelineLayout,
+  type HorizontalTimelineLayout,
+  type TimelineFilterMode,
   type TimelineOutdatedMachine,
   type TimelineProjectColor,
+  type TimelineSplitMode,
   type TimelineTurn,
+  type TimelineZoom,
 } from "../../stores/timeline/timeline-state.ts";
 import { pageShown } from "../../ui/active.ts";
 import { reason } from "../../ui/format.ts";
@@ -47,6 +50,9 @@ export interface TimelineStoreState {
   error: string | null;
   selectedTurnKey: string | null;
   openSessionId: string | null;
+  filter: TimelineFilterMode;
+  pxPerMin: TimelineZoom;
+  split: TimelineSplitMode;
   /// Incremented when live projects or sessions change so project colors recompute.
   version: number;
 }
@@ -64,6 +70,9 @@ export const timelineStore = createStore<TimelineStoreState>(() => ({
   error: null,
   selectedTurnKey: null,
   openSessionId: null,
+  filter: "all",
+  pxPerMin: 11,
+  split: "bottom",
   version: 0,
 }));
 
@@ -86,14 +95,29 @@ function projectColors(): TimelineProjectColor[] {
   }));
 }
 
-export function deriveTimelineLayout(store: TimelineStoreState, nowMs = Date.now()): TimelineLayout {
-  return layoutTimeline({
+export function deriveTimelineLayout(store: TimelineStoreState, nowMs = Date.now()): HorizontalTimelineLayout {
+  return layoutHorizontalTimeline({
     turns: store.turns,
     projects: projectColors(),
     selectedTurnKey: store.selectedTurnKey,
     openSessionId: store.openSessionId,
+    filter: store.filter,
+    pxPerMin: store.pxPerMin,
     nowMs,
   });
+}
+
+export function setTimelineFilter(filter: TimelineFilterMode) {
+  timelineStore.setState({ filter });
+}
+
+export function setTimelineZoom(pxPerMin: TimelineZoom) {
+  timelineStore.setState({ pxPerMin });
+}
+
+export function setTimelineSplit(split: TimelineSplitMode) {
+  timelineStore.setState({ split });
+  shell.setState({ timelineSplit: split });
 }
 
 function persistCache(turns: readonly TimelineTurn[]) {
@@ -125,10 +149,11 @@ function hydrateFromCache() {
 }
 
 /// Mounts the Timeline: restores cache immediately, fetches newest turns from online
-/// machines, and opens the requested (or newest) turn in the live pane beside the column.
+/// machines, and opens the requested (or newest) turn in the live pane below/beside it.
 export async function mountTimeline(arg: TimelineArg | null): Promise<void> {
   mounted = true;
   const seq = ++loadSeq;
+  shell.setState({ timelineSplit: timelineStore.getState().split });
   hydrateFromCache();
 
   const wantedKey = arg?.selected ?? state.timelineSelected ?? timelineStore.getState().selectedTurnKey;
@@ -137,7 +162,6 @@ export async function mountTimeline(arg: TimelineArg | null): Promise<void> {
     state.timelineSelected = wantedKey;
   }
 
-  // If we already have cached turns, open the target turn right away so the pane fills immediately.
   const cachedTurns = timelineStore.getState().turns;
   if (cachedTurns.length) {
     const initial = (wantedKey ? cachedTurns.find(t => turnKey(t) === wantedKey) : null) ?? cachedTurns[0];
@@ -221,7 +245,7 @@ async function refreshMachine(machineId: string): Promise<void> {
   }
 }
 
-/// Loads the next 200 turns older than the oldest held turn when scrolling near the bottom.
+/// Loads the next 200 turns older than the oldest held turn when scrolling near the left edge.
 export async function loadOlderTimeline(): Promise<void> {
   const cur = timelineStore.getState();
   if (!mounted || cur.loadingOlder || cur.loading || !cur.more) return;
@@ -249,7 +273,6 @@ export async function loadOlderTimeline(): Promise<void> {
 }
 
 function resolveSessionRow(turn: TimelineTurn, allTurns: readonly TimelineTurn[]): AgentRow {
-  // If the session moved between machines, open it where it lives right now.
   const live = sessions.find(s => s.id === turn.session);
   if (live) return live;
 
@@ -275,8 +298,8 @@ function cancelReveal() {
   stopReveal = null;
 }
 
-/// Selects `turn`, opens its session in the live pane beside the column, and reveals the turn
-/// in the conversation (loading older transcript entries if needed, without polling).
+/// Selects `turn`, opens its session in the live pane below/beside the timeline, and reveals
+/// the turn in the conversation (loading older transcript entries if needed, without polling).
 export function openTimelineTurn(turn: TimelineTurn) {
   const key = turnKey(turn);
   state.timelineSelected = key;
@@ -341,7 +364,6 @@ function scheduleTurnReveal(row: AgentRow, turn: TimelineTurn) {
         unsubscribeLog = onLogDrawn(body, tryReveal);
       }
 
-      // Turn is older than the currently loaded transcript window: page older entries once.
       if (page.earlier > 0 && !askedOlder) {
         askedOlder = true;
         void loadOlder(true).then(() => {
@@ -350,8 +372,6 @@ function scheduleTurnReveal(row: AgentRow, turn: TimelineTurn) {
         return;
       }
 
-      // Entire transcript is loaded and we still did not match (e.g. undated fallback miss):
-      // leave the conversation open at its end per spec.
       if (page.earlier === 0 && page.entries.length > 0 && askedOlder) {
         stop();
       }
@@ -361,7 +381,6 @@ function scheduleTurnReveal(row: AgentRow, turn: TimelineTurn) {
   };
 
   tryReveal();
-  // Attach to the freshly mounted log immediately if `openSession` just rendered it.
   const body = sessionBody();
   if (active && body && !unsubscribeLog) {
     unsubscribeLog = onLogDrawn(body, tryReveal);
