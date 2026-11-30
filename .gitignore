@@ -24,6 +24,9 @@ admin.sock
 .syncthing.*.tmp
 
 /apps/diagrams/node_modules/
+/apps/diagrams/assets/mermaid.min.js
+/apps/diagrams/assets/MERMAID-LICENSE
+/apps/diagrams/assets/THIRD-PARTY-LICENSES.txt
 /apps/desktop/dist/diagrams/
 /apps/desktop/dist/pdfjs/
 

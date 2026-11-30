@@ -26,23 +26,6 @@ div.am-sheet [aria-label="Edit docs" aria-modal="true" role="dialog"]
       input.dcheck [type="checkbox"] value="on" unchecked
     details.mcp-options
       summary "Startup and tool settings"
-      div.dform
-        label.dline "Required at startup"
-          input.dcheck [type="checkbox"] value="on" unchecked
-        label.dfield "Startup timeout (seconds)"
-          input [step="any" type="number" value] value=""
-        label.dfield "Tool timeout (seconds)"
-          input [step="any" type="number" value] value=""
-        div.dfield "Default tool approval"
-          button#<id>.dropdown-trigger.field [aria-expanded="false" aria-haspopup="true" aria-label="Default tool approval Use Codex default" data-rac data-react-aria-pressable="true" tabindex="0" type="button"]
-            span "Use Codex default"
-            svg [fill="none" height="16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="16"]
-        label.dline "Only allow listed tools"
-          input.dcheck [type="checkbox"] value="on" unchecked
-        fieldset.dfield.mcp-fields
-          legend "Blocked tools"
-          div
-            button.dbtn.quiet.small [type="button"] "+ Add blocked tool"
     div.gp-foot
       button.dbtn.quiet [type="button"] "Cancel"
       button.dbtn.pri [type="submit"] "Save server"

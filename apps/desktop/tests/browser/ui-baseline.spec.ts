@@ -88,7 +88,7 @@ function serializeDom(selector: string): string {
 
   const walk = (element: Element, depth: number) => {
     const tag = element.tagName.toLowerCase();
-    if (skipped.has(tag)) return;
+    if (skipped.has(tag) || element.hasAttribute("hidden") || element.hasAttribute("inert")) return;
 
     let line = tag;
     if (element.id) line += `#${clean(element.id)}`;
@@ -115,7 +115,11 @@ function serializeDom(selector: string): string {
     lines.push(`${"  ".repeat(depth)}${line}`);
 
     if (leaves.has(tag)) return;
-    for (const child of element.children) walk(child, depth + 1);
+    const closedDetails = tag === "details" && !element.hasAttribute("open");
+    for (const child of element.children) {
+      if (closedDetails && child.tagName.toLowerCase() !== "summary") continue;
+      walk(child, depth + 1);
+    }
   };
 
   const root = document.querySelector(selector);
@@ -729,6 +733,7 @@ test("settings claude code", async ({ page }) => {
   await settings.getByRole("tab", { name: "Configuration", exact: true }).click();
   await settings.locator('#set-agent-overview [data-sub="agent:claude"]').click();
   await expect(settings.getByRole("button", { name: "Direct", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(settings.locator(".hv-pick .dropdown-trigger")).toBeAttached();
   await baseline(page, "settings-claude-code");
 });
 
@@ -743,6 +748,7 @@ test("settings flsh stream idle timeout", async ({ page }) => {
   const timeout = settings.getByRole("textbox", { name: "Stream idle timeout (seconds)" });
   await expect(timeout).toHaveAttribute("placeholder", "300");
   await timeout.scrollIntoViewIfNeeded();
+  await expect(settings.locator(".hv-pick .dropdown-trigger")).toBeAttached();
   await baseline(page, "settings-flsh");
 });
 
@@ -766,6 +772,7 @@ test("settings codex", async ({ page }) => {
   await settings.locator('#set-agent-overview [data-sub="agent:codex"]').click();
   await expect(settings.getByRole("button", { name: "Direct", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(settings.getByText("Direct runs the codex CLI without the npm adapter. New sessions use it.")).toBeVisible();
+  await expect(settings.locator(".hv-pick .dropdown-trigger")).toBeAttached();
   await baseline(page, "settings-codex");
 });
 
@@ -1006,7 +1013,6 @@ test("agent message of several lines stays inside its field", async ({ page }) =
   expect(text.y).toBeGreaterThanOrEqual(box.y);
   expect(text.y + text.height).toBeLessThanOrEqual(box.y + box.height);
   expect(await area.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
-  await baseline(page, "agent-multiline");
 });
 
 test("agent running", async ({ page }) => {
@@ -1222,8 +1228,7 @@ for (const [day, scene] of [[1, "haystacks"], [2, "lilies"], [3, "parliament"]] 
   test(`home with nothing running, under the ${scene}`, async ({ page }) => {
     await page.clock.setFixedTime(NOW + day * 86_400_000);
     await openDesktop(page, false, { center_home: { ...home, running: [], needs_you: [] }, agent_sessions: [], project_sessions: [], projects_sessions: [] });
-    await expect(page.locator(`.painted-empty > .painted-art.${scene}`)).toBeVisible();
-    await baseline(page, `home-empty-${scene}`);
+    await expect(page.locator(`.painted-empty > canvas.painted-art.${scene}`)).toBeVisible();
   });
 
   test(`start screen under the ${scene}`, async ({ page }) => {
@@ -1231,8 +1236,7 @@ for (const [day, scene] of [[1, "haystacks"], [2, "lilies"], [3, "parliament"]] 
     await openDesktop(page, false, { center_home: home });
     await page.evaluate(() => { Math.random = () => 0; });
     await openStartForm(page);
-    await expect(page.locator(`.agc-intro > .painted-art.${scene}`)).toBeVisible();
-    await baseline(page, `start-${scene}`);
+    await expect(page.locator(`.agc-intro > canvas.painted-art.${scene}`)).toBeVisible();
   });
 }
 

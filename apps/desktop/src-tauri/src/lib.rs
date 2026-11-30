@@ -673,10 +673,6 @@ fn should_terminate_now(app: &AppHandle) -> bool {
 fn prepare_and_spawn_stop(app: &AppHandle, stopped: Arc<quit::Stopped>) {
     #[cfg(desktop)]
     store::window_session::checkpoint(app);
-    #[cfg(desktop)]
-    if let Some(sampling) = app.try_state::<platform::energy::Sampling>() {
-        sampling.stop();
-    }
 
     hide_windows(app);
     // The size of a project window still open.
@@ -828,10 +824,6 @@ fn setup(
             match started {
                 Ok(task) => {
                     app.manage(task);
-
-                    if let Some(sampling) = platform::energy::start(app.clone()) {
-                        app.manage(sampling);
-                    }
                 }
                 Err(e) => log::warn!("metrics unavailable: {e:#}"),
             }

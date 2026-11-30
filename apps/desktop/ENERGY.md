@@ -32,8 +32,8 @@ App metric deltas cover their snapshot timestamps, which can extend before the
 capture. Command wait time includes I/O and scheduling; it is not CPU time.
 Results stay local and may contain diagnostic symbols; keep captures private.
 
-The in-app process collector is off by default. Set
-`BEEP_DESKTOP_RESOURCE_METRICS=1` at startup to enable the legacy minute sampler.
+The legacy in-app minute process sampler was removed in favor of
+`scripts/profile-desktop.py`.
 Lightweight page and command timings remain batched in `node/metrics.log`.
 Per-command log traces are off by default; set `BEEP_DESKTOP_TRACE_COMMANDS=1`
 at startup for receipt/completion traces. The sidecar can summarize these on

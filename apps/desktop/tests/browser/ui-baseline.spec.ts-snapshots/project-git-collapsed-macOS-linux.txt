@@ -16,17 +16,14 @@ aside.gh-nav.pj-list [aria-label="Git navigation"]
         svg [aria-hidden="true" viewBox="0 0 16 16"]
         b "All history"
         small "3"
-      div.gh-children
     details.gh-node [data-key="branches"]
       summary
         svg [aria-hidden="true" viewBox="0 0 16 16"]
         b "Branches"
         small "2"
-      div.gh-children
     details.gh-node [data-key="worktrees"]
       summary
         svg [aria-hidden="true" viewBox="0 0 16 16"]
         b "Worktrees"
         small "1"
-      div.gh-children
   div.gh-nav-foot "All branches · build-box"

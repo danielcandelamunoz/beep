@@ -66,11 +66,8 @@ body.cbody
           button.dbtn.quiet [aria-label="Add a machine" title="Add a machine" type="button"]
             svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
     div#side-grip.cc-grip [aria-label="Resize the sidebar" aria-orientation="vertical" aria-valuemax="420" aria-valuemin="180" aria-valuenow="300" role="separator" tabindex="0"]
-    aside#rail.cc-rail.pj-list [aria-label="Project sessions" hidden inert]
     div#main.cc-main
       div.cc-top
-        button.mb-back [aria-label="Back" hidden type="button"]
-          svg [aria-hidden="true" fill="none" height="22" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" stroke="currentColor" viewBox="0 0 24 24" width="22"]
         h2#title "Projects"
         span#scope
         small#date "Repositories on your machines"
@@ -84,52 +81,12 @@ body.cbody
           button.dbtn.fab.pj-tool.small [aria-label="Add a project" type="button"] "Add a project"
             span style(display)
               svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-        span#usage.us [hidden]
         span#bell.nt
           button.nt-bell [aria-expanded="false" aria-label="Notifications" title="Notifications (⌘B)" type="button"]
             span style(display)
               svg [fill="none" height="15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="15"]
         button.mb-set [aria-label="Settings" type="button"]
           svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-      div#home-box.cc-box [hidden]
-        div#view.cc-view
-          canvas.haze.painted-art [aria-hidden="true" height="15" width="243"]
-          div.cc-mstrip
-            button.m [type="button"]
-              span.busy.ddot [title="Online · 2 agents running"]
-              b "build-box"
-              span "2 agents"
-            button.m.off [type="button"]
-              span.ddot.off [title="Offline"]
-              b "test-box"
-              span "offline"
-          div.cc-tabbar
-            div.cc-tabs [role="tablist"]
-              button [aria-selected="true" role="tab" type="button"] "Board"
-              button [aria-selected="false" role="tab" type="button"] "Machines"
-          div.painted-empty
-            canvas.painted-art.sunrise [aria-hidden="true" height="130" width="235"]
-            div.cc-empty.cc-panel
-              b "What can I help with?"
-              span "Ask about your machines and projects."
-              div.home-assistant
-                form.cc-pjc
-                  div.box
-                    div.cx-layer [aria-hidden="true" hidden]
-                    textarea.cx-field [aria-label="Message for the assistant" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Ask the assistant." rows="1" spellcheck="false" title="Enter starts, Shift+Enter adds a line"] style(height,overflow-y) value=""
-                    div.row
-                      span.choices
-                      span.sp
-                      button.pill [aria-expanded="false" disabled title="Harness, model and thinking" type="button"] "No agent"
-                      div.ag-att [hidden]
-                      button.dbtn.pri [type="submit"] "Start"
-                        kbd "⏎"
-                    div.pick
-                  span.cc-err.cc-progress [role="status"]
-              button.dbtn.dchip.small [type="button"] "Import my projects"
-      div#pane-box.cc-box [hidden]
-        div#bar.dbar [aria-label="Session" data-mode="window" data-view="waiting"]
-        div.asst-list.pj-list [hidden]
       div.cc-box
         div.cc-view [data-project]
           div.painted-empty
@@ -139,10 +96,6 @@ body.cbody
               span "Choose a folder, clone a repository or start a new one."
               button.pri [type="button"] "Add a project"
                 svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
-      div.cc-box [hidden]
-      div.cc-box [hidden]
-      div.cc-box [hidden]
-      div.cc-box [hidden]
     nav#mb-tabs.mb-tabs [aria-label="Sections"]
       button [type="button"] "Home"
         span.ic

@@ -382,6 +382,3 @@ and a button in the open session's header, and keeps the notes in its store.
 `examples/flat` is a skin with square corners and flat, opaque floating layers.
 `examples/composer-cat` follows `ui.composer` and `session.turn`: it types while the
 turn runs, asks while the session asks, and reacts once to each way a turn ends.
-
-Regenerate the cat frames with
-`python3 -I plugins/examples/composer-cat/art-src/sprite.py`.

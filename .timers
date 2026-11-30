@@ -34,7 +34,6 @@ apps/desktop/src-tauri/src/palette/copies.rs | follow | sleep#1 | retry | waits 
 apps/desktop/src-tauri/src/palette/copies.rs | follow_machine | sleep#1 | retry | waits RETRY, then follows the machine's search index again
 apps/desktop/src-tauri/src/palette/lists.rs | follow_branches | sleep#1 | pace | waits READ_GAP between branch list reads
 apps/desktop/src-tauri/src/palette/lists.rs | follow_local | sleep#1 | pace | waits LOCAL_GAP so one read covers a burst of changes
-apps/desktop/src-tauri/src/platform/energy.rs | start | interval#1 | outside | samples process resource use; OS stats cannot push (env-gated)
 apps/desktop/src-tauri/src/platform/login_path.rs | login_path | sleep#1 | outside | waits for a login shell child to exit; no process event
 apps/desktop/src-tauri/src/platform/update.rs | follow | sleep#1 | pace | delays the first update check after launch
 apps/desktop/src-tauri/src/platform/update.rs | follow | sleep#2 | outside | checks the update feed periodically; the feed cannot push
