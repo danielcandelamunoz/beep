@@ -16,6 +16,8 @@ interface HomeShellProps {
   error: string | null;
   unavailable: boolean;
   offline: string[];
+  /// Machines whose disk is almost full.
+  lowDisk: { id: string; text: string }[];
   content: ReactNode;
   tabs: { key: HomeTab; label: string; count: number | null }[];
   selected: HomeTab;
@@ -24,7 +26,7 @@ interface HomeShellProps {
   tools: ReactNode;
 }
 
-export function HomeShell({ machines, mac, jump, menu, useMac, error, unavailable, offline, content, tabs, selected, open, tools }: HomeShellProps) {
+export function HomeShell({ machines, mac, jump, menu, useMac, error, unavailable, offline, lowDisk, content, tabs, selected, open, tools }: HomeShellProps) {
   const capabilities = useBuildCapabilities();
   return <>
     <HazeArt />
@@ -43,6 +45,7 @@ export function HomeShell({ machines, mac, jump, menu, useMac, error, unavailabl
     </div>
     {error && <div className="cc-note"><span className="ddot bad" /><span className="cc-err">Could not refresh: {error}</span></div>}
     {unavailable ? <div className="cc-note"><span className="ddot off" /><span>Machines and running sessions could not be read.</span></div> : !!offline.length && <div className="cc-note"><span className="ddot bad" /><span><b>{offline.join(", ")} {offline.length === 1 ? "is" : "are"} offline.</b> Their sessions left Running now. They come back when beep-node runs there again.</span></div>}
+    {lowDisk.map(disk => <div key={disk.id} className="cc-note"><span className="ddot warn" /><span><b>{disk.text}.</b> Agent sessions fail when the disk is full.</span></div>)}
     {content}
   </>;
 }

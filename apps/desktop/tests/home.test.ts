@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { type MacControl, machineDisk, machineMemory, machineNow, machineProjects, projectsSummary, machinesReach, thisMacRow } from "../src/parts/machines/machine-state.ts";
+import { type MacControl, lowDisk, lowDisks, machineDisk, machineMemory, machineNow, machineProjects, projectsSummary, machinesReach, thisMacRow } from "../src/parts/machines/machine-state.ts";
 import { byRecent, remotePath, runningKey, runningLine, runningWhen, sameSession } from "../src/stores/agents/running-state.ts";
 
 test("a machine's synced projects: only its own, the detail while it agrees, what needs a look first", () => {
@@ -88,6 +88,18 @@ test("the disk column shows the other volume with the most free", () => {
   assert.equal(d.other, "D: 512 GB free");
   assert.equal(machineDisk({ online: true, stats: { disks: stats.disks.slice(0, 1) } }).other, "");
   assert.equal(machineDisk({ online: true, stats: { disks: [stats.disks[0], { path: "/mnt/data", free_bytes: 1, total_bytes: 2 }] } }).other, "data 1 B free");
+});
+
+test("the low disk alert starts under 5 GB and clears at 10 GB", () => {
+  assert.equal(lowDisk(false, 4_900_000_000), true);
+  assert.equal(lowDisk(false, 7_000_000_000), false, "not low yet between the two");
+  assert.equal(lowDisk(true, 7_000_000_000), true, "stays until it recovers");
+  assert.equal(lowDisk(true, 10_000_000_000), false);
+
+  const machine = (id: string, free_bytes: number, online = true) => ({ id, name: id, online, stats: { disks: [{ path: "/srv", free_bytes, total_bytes: 500_000_000_000 }] } });
+  const machines = [machine("devbox", 3_100_000_000), machine("held", 7_000_000_000), machine("fine", 7_000_000_000), machine("gone", 1, false)];
+  assert.deepEqual(lowDisks(machines, new Set(["held"])), [{ id: "devbox", text: "devbox: 3.1 GB free" }, { id: "held", text: "held: 7.0 GB free" }]);
+  assert.deepEqual(lowDisks([{ id: "new", name: "new", online: true }], new Set()), [], "no reading, no alert");
 });
 
 test("disk and memory give the used fraction, and a machine says what it does now", () => {

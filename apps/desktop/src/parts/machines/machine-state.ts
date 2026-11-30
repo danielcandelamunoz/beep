@@ -247,6 +247,26 @@ export function machineDisk(m: { online: boolean; stats?: { disks?: readonly Mac
   };
 }
 
+/// Free space on the workspace volume under which a machine is called low, and over which it is not.
+/// The gap keeps the alert from flapping around one number.
+const LOW_DISK_BYTES = 5e9;
+const DISK_RECOVERED_BYTES = 10e9;
+
+/// Whether a machine's workspace volume is low: under 5 GB free, until it passes 10 GB. `was` is
+/// whether it was low at the last reading.
+export function lowDisk(was: boolean, freeBytes: number) {
+  return freeBytes < LOW_DISK_BYTES || (was && freeBytes < DISK_RECOVERED_BYTES);
+}
+
+/// The online machines whose workspace volume is low, with what is free there. `was` holds the ids
+/// that were low at the last reading.
+export function lowDisks(machines: readonly { id: string; name: string; online: boolean; stats?: { disks?: readonly MachineDisk[] } | null }[], was: ReadonlySet<string>) {
+  return machines.flatMap(m => {
+    const disk = m.online ? m.stats?.disks?.[0] : undefined;
+    return disk?.total_bytes && lowDisk(was.has(m.id), disk.free_bytes) ? [{ id: m.id, text: `${m.name}: ${bytes(disk.free_bytes)} free` }] : [];
+  });
+}
+
 /// The Memory stat: used of total, the fraction used, and the load in the title.
 export function machineMemory(m: { online: boolean; stats?: Pick<CardStats, "memory_used_mb" | "memory_total_mb" | "load"> | null; env?: { cpus?: number } | null }) {
   const s = m.online && m.stats;

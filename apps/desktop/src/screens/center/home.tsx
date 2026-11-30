@@ -18,7 +18,7 @@ import { projectWindowProps } from "../../parts/project/projectops.ts";
 import { ensureHome, refresh } from "../../parts/center/refresh.ts";
 import { UNWATCHED_MS } from "../../ui/pagecache.ts";
 import { ensureAllTerms, termsChanged } from "../../parts/center/allterms.ts";
-import { thisMacRow } from "../../parts/machines/machine-state.ts";
+import { lowDisks, thisMacRow } from "../../parts/machines/machine-state.ts";
 import { onPlaces } from "../../stores/agents/place.ts";
 import { sessionsRead } from "../../stores/agents/sessions.ts";
 import { readHomeSessionsIfStale } from "./homesessions.ts";
@@ -114,6 +114,9 @@ function openHomeTab(tab: HomeTab) {
   windowHost("view").scrollTop = 0;
 }
 
+/// The machines last drawn with a low disk, for the alert's gap between 5 and 10 GB.
+let lowDiskIds: ReadonlySet<string> = new Set();
+
 /// Home: the machines strip, then one tab at a time. A tab with nothing in
 /// it is left out; Overview and Machines stay.
 function page(home: HomeView) {
@@ -129,9 +132,12 @@ function page(home: HomeView) {
   const tab = shownTabs.find(t => t.key === homeTab) || shownTabs[0];
   const offline = machines?.filter(m => m.can_host !== false && !m.online && !m.connecting && Date.now() - m.seen_at < OFFLINE_NOTE_MS).map(m => m.name) ?? [];
 
+  const low = lowDisks(machines ?? [], lowDiskIds);
+  lowDiskIds = new Set(low.map(disk => disk.id));
+
   return { machines, mac: machines ? thisMacRow(MACHINES.mac, machines) : null, jump,
     menu: (machine: NonNullable<typeof machines>[number], event: MouseEvent) => showMachineMenu(machine, () => [], event),
-    useMac: () => { void useThisMac(); }, error: state.error, unavailable: !machines && !running, offline,
+    useMac: () => { void useThisMac(); }, error: state.error, unavailable: !machines && !running, offline, lowDisk: low,
     // The board's switch shows while a session is open: without one there is nothing to review.
     tools: tab.key === "overview" && running?.length ? <Segmented label="Lay out sessions" options={GROUPINGS} value={grouping} onChange={changeGrouping}/> : null,
     content: tab.key === "overview" ? <HomeOverview home={home} review={!!running?.length && grouping === "review"} /> : tab.key === "git" ? <HomeGit view={git || { items: [], hosts: [] }} /> : machines ? <HomeMachines machines={machines} /> : null,
