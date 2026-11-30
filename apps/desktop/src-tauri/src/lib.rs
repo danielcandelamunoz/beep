@@ -254,7 +254,9 @@ pub fn run() {
             agents::files::agent_tree_save,
             agents::files::agent_tree_text,
             agents::files::agent_file_hashes,
-            agents::files::agent_tree_upload,
+            agents::files::agent_upload_stage,
+            agents::files::agent_upload_send,
+            agents::files::agent_upload_cancel,
             agents::files::agent_discard_draft_attachment,
             agents::flsh_settings::flsh_settings_get,
             agents::flsh_settings::flsh_settings_save,
@@ -859,7 +861,7 @@ fn setup(
     let chat_files = handle.path().app_cache_dir()?.join("chat-files");
     let uploads =
         tauri::async_runtime::block_on(async { agents::uploads::Uploads::new(chat_files) });
-    let upload_server = uploads.server();
+    let upload_server: Arc<dyn iroh::protocol::DynProtocolHandler> = Arc::new(uploads.server());
     // This Mac's node, and the mesh it is in, which opens in the background.
     #[cfg(desktop)]
     let machine = machines::this_mac::Machine::new(

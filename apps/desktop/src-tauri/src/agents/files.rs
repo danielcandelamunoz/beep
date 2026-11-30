@@ -1,12 +1,13 @@
 //! The Files tab of a coding agent session: its working folder on the
 //! session's machine listed a few levels at a time, a file read to show as
 //! text or saved to Downloads, and files dropped on the session uploaded
-//! into the folder a part at a time.
+//! into the folder.
 
 use crate::{
     agents::{
         file_reads::{Tree, tree_of},
         files_live::FilesLive,
+        uploads::{Target, Uploads},
     },
     chat::files::{file_name, free_name, gone},
     error::{DesktopError, Result},
@@ -15,10 +16,11 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use beep_mesh::machine::sessions::Reading;
 use beep_proto::SessionId;
-use beep_proto::{AGENT_FILE_CHUNK, AgentFileChunk, ListWorkTree, ReadWorkFile, WriteWorkFile};
-use serde::{Deserialize, Serialize};
+use beep_proto::{AGENT_FILE_CHUNK, AgentFileChunk, ListWorkTree, ReadWorkFile};
+use serde::Serialize;
 use std::{fs, path::PathBuf};
 use tauri::{AppHandle, State, WebviewWindow};
+use uuid::Uuid;
 
 /// The most of a file the text view shows.
 const TEXT_CAP: u32 = 512 * 1024;
@@ -194,46 +196,55 @@ pub async fn agent_tree_save(
     Ok(to)
 }
 
-/// The session owning a temporary attachment on its host.
-#[derive(Deserialize)]
-pub struct AttachmentSession {
-    agent: String,
-    session: SessionId,
-}
-
-/// Writes one part of a dropped file, `data` in base64, to `path` in
-/// `root`; the path it goes to, which the next parts send.
-// The arguments are the fields of the window's `invoke` call.
-#[allow(clippy::too_many_arguments)]
+/// Appends `data`, the part of upload `id` at `offset` of a file of `size`
+/// bytes, in base64, to the file the app stages for it.
 #[tauri::command]
-pub async fn agent_tree_upload(
-    fleet: Machines<'_>,
-    machine_id: String,
-    root: String,
-    path: String,
+pub async fn agent_upload_stage(
+    uploads: State<'_, Uploads>,
+    id: Uuid,
     offset: u64,
     size: u64,
     data: String,
-    attachment: Option<AttachmentSession>,
-) -> Result<String> {
+) -> Result<()> {
     let data = STANDARD
         .decode(data.as_bytes())
         .map_err(|e| DesktopError::BadRequest(format!("the file's bytes did not read: {e}")))?;
-    let write = WriteWorkFile {
+    uploads.stage(id, offset, size, &data).await
+}
+
+/// Uploads the staged file of `id`: to `path` in `root` when `agent` is empty,
+/// else as an attachment of `session` of that agent, where `path` is a file
+/// name. The path it went to. Progress comes as `agent-upload-progress`.
+// The arguments are the fields of the window's `invoke` call.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn agent_upload_send(
+    app: AppHandle,
+    fleet: Machines<'_>,
+    uploads: State<'_, Uploads>,
+    id: Uuid,
+    machine_id: String,
+    root: String,
+    path: String,
+    agent: String,
+    session: SessionId,
+) -> Result<String> {
+    let to = Target {
+        machine: fleet.machine(&machine_id)?,
         machine_id,
         root,
         path,
-        offset,
-        size,
-        data,
+        agent,
+        session,
     };
+    uploads.send(&app, &fleet, id, &to).await
+}
 
-    let machine = fleet.machine(&write.machine_id)?;
-
-    match attachment {
-        Some(owner) => direct::upload(&fleet, machine, owner.agent, owner.session, write).await,
-        None => direct::write(&fleet, machine, write).await,
-    }
+/// Stops upload `id` and removes what it staged.
+#[tauri::command]
+pub async fn agent_upload_cancel(uploads: State<'_, Uploads>, id: Uuid) -> Result<()> {
+    uploads.cancel(id).await;
+    Ok(())
 }
 
 /// Removes a temporary upload from a new chat's draft.

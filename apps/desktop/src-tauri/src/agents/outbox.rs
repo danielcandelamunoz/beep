@@ -16,6 +16,7 @@ use crate::{
         kept_transcripts::SessionKey,
         sessions::resume_session,
         steering::{Steer, SteerError, sent},
+        uploads::{MAX_FILE_BYTES, Target, Uploads},
     },
     error::{DesktopError, Result},
     fleet::{
@@ -31,7 +32,7 @@ use beep_mesh::RETRY;
 use beep_proto::SessionId;
 use beep_proto::{
     AgentEntry, AgentEntryKind, AgentNoticeKey, AgentSteer, ApiError, GetAgentSession, ModelId,
-    ResumeAgentSession, SteerAgentSession, WriteWorkFile,
+    ResumeAgentSession, SteerAgentSession,
     node::agent::{Effort, Request as AgentRequest, SessionDevice},
     node::events::{CallReply, Operation},
 };
@@ -48,6 +49,7 @@ use tokio::{
     sync::oneshot,
     time::{sleep, timeout},
 };
+use uuid::Uuid;
 
 /// The event every window hears when a session's outbox changes.
 const CHANGED: &str = "outbox-changed";
@@ -63,8 +65,6 @@ const ORDER_TTL: Duration = Duration::from_secs(60);
 /// a multiple of four characters.
 const UPLOAD_PART: usize = 2 * 1024 * 1024;
 const PART_CHARS: usize = UPLOAD_PART / 3 * 4;
-/// The largest file a message uploads. The window refuses larger ones too.
-const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// How a message goes to the session: a prompt for its next turn, or a
 /// message for the running turn.
@@ -2014,58 +2014,62 @@ impl MeshLink {
     /// Writes the files of `message` into its session's cache on the machine.
     async fn uploading(&self, message: &Message) -> Result<Vec<String>> {
         let fleet = self.app.state::<Arc<Fleet>>();
+        let uploads = self.app.state::<Uploads>();
         let mut paths = Vec::new();
 
         for file in &message.files {
-            let size = base64_size(&file.data);
-            let text = file.data.as_bytes();
-            // The bytes are decoded a part at a time, never the whole file at once.
-            let mut parts: Vec<&[u8]> = text.chunks(PART_CHARS).collect();
-            parts.resize(parts.len().max(1), &[]);
-            // The machine names the file after its first part.
-            let mut path = file.name.clone();
-            let mut offset = 0u64;
-
-            for part in parts {
-                // A message taken back, with its session closed, uploads no further.
-                if !self
-                    .app
-                    .state::<Arc<Outbox>>()
-                    .read(|held| held.holds(message.id))
-                {
-                    return Err(DesktopError::BadRequest(
-                        "The message was taken back.".into(),
-                    ));
-                }
-
-                let data = STANDARD.decode(part).map_err(|_| {
-                    DesktopError::BadRequest(format!("{} could not be read", file.name))
-                })?;
-                let len = u64::try_from(data.len()).map_err(anyhow::Error::from)?;
-                let write = WriteWorkFile {
-                    machine_id: message.machine_id.clone(),
-                    root: message.root.clone(),
-                    path,
-                    offset,
-                    size,
-                    data,
-                };
-                offset += len;
-                path = crate::fleet::files::upload(
-                    &fleet,
-                    self.machine,
-                    message.agent.clone(),
-                    message.session.clone(),
-                    write,
-                )
-                .await?;
+            // A message taken back, with its session closed, uploads no further.
+            if !self
+                .app
+                .state::<Arc<Outbox>>()
+                .read(|held| held.holds(message.id))
+            {
+                return Err(DesktopError::BadRequest(
+                    "The message was taken back.".into(),
+                ));
             }
 
-            paths.push(path);
+            let id = Uuid::new_v4();
+            let staged = stage(&uploads, id, file).await;
+
+            if let Err(e) = staged {
+                uploads.cancel(id).await;
+                return Err(e);
+            }
+
+            let to = Target {
+                machine_id: message.machine_id.clone(),
+                machine: self.machine,
+                root: message.root.clone(),
+                path: file.name.clone(),
+                agent: message.agent.clone(),
+                session: message.session.clone(),
+            };
+            paths.push(uploads.send(&self.app, &fleet, id, &to).await?);
         }
 
         Ok(paths)
     }
+}
+
+/// Stages the bytes of `file`, kept in base64, as upload `id`.
+async fn stage(uploads: &Uploads, id: Uuid, file: &KeptImage) -> Result<()> {
+    let size = base64_size(&file.data);
+    let text = file.data.as_bytes();
+    // The bytes are decoded a part at a time, never the whole file at once.
+    let mut parts: Vec<&[u8]> = text.chunks(PART_CHARS).collect();
+    parts.resize(parts.len().max(1), &[]);
+    let mut offset = 0u64;
+
+    for part in parts {
+        let data = STANDARD
+            .decode(part)
+            .map_err(|_| DesktopError::BadRequest(format!("{} could not be read", file.name)))?;
+        uploads.stage(id, offset, size, &data).await?;
+        offset += u64::try_from(data.len()).map_err(anyhow::Error::from)?;
+    }
+
+    Ok(())
 }
 
 async fn send_node_order(app: &AppHandle, machine: EndpointId, order: &Order) -> Result<()> {

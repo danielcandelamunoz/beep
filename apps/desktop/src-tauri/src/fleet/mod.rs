@@ -30,7 +30,6 @@ pub(crate) mod tool_updates;
 pub(crate) mod view_signal;
 pub(crate) mod work_copy;
 
-use crate::agents::uploads::UploadServer;
 use crate::error::{DesktopError, Result};
 use beep_fleet::MeshState;
 use beep_mesh::{
@@ -41,9 +40,12 @@ use beep_mesh::{
 use beep_node::files::Folders;
 #[cfg(desktop)]
 use beep_node::{link::Bound, link::peers::Peers};
-use beep_proto::watched;
+use beep_proto::{node::agent::UPLOAD_ALPN, watched};
 use copies::Copies;
-use iroh::{Endpoint, EndpointId, SecretKey, protocol::Router};
+use iroh::{
+    Endpoint, EndpointId, SecretKey,
+    protocol::{AcceptError, DynProtocolHandler, ProtocolHandler, Router, RouterBuilder},
+};
 #[cfg(desktop)]
 use mesh::Serving;
 pub(crate) use projections::ToolPush;
@@ -150,6 +152,16 @@ impl Changes {
     }
 }
 
+/// The app's upload blobs, as a router takes them.
+#[derive(Debug)]
+struct Uploading(Arc<dyn DynProtocolHandler>);
+
+impl ProtocolHandler for Uploading {
+    async fn accept(&self, connection: iroh::endpoint::Connection) -> Result<(), AcceptError> {
+        self.0.accept(connection).await
+    }
+}
+
 pub struct Fleet {
     pub(crate) me: EndpointId,
     endpoint: Endpoint,
@@ -171,7 +183,7 @@ pub struct Fleet {
     /// A phone's answer to the mesh and join protocols, held while the mesh is in use.
     observing: Mutex<Option<Router>>,
     /// Serves the files this app uploads to the nodes that fetch them.
-    uploads: Option<UploadServer>,
+    uploads: Option<Arc<dyn DynProtocolHandler>>,
     /// Since when the phone app is in the background, by the wall clock, which
     /// also runs while the phone sleeps.
     #[cfg(mobile)]
@@ -249,10 +261,18 @@ impl Fleet {
         }
     }
 
-    /// This fleet, serving the files the app uploads on its endpoint.
-    pub(crate) fn with_uploads(mut self, uploads: UploadServer) -> Self {
+    /// This fleet, serving the blobs of the files the app uploads on its endpoint.
+    pub(crate) fn with_uploads(mut self, uploads: Arc<dyn DynProtocolHandler>) -> Self {
         self.uploads = Some(uploads);
         self
+    }
+
+    /// `router` with the uploads' protocol added, when the app serves any.
+    fn accepting_uploads(&self, router: RouterBuilder) -> RouterBuilder {
+        match &self.uploads {
+            Some(uploads) => router.accept(UPLOAD_ALPN, Uploading(uploads.clone())),
+            None => router,
+        }
     }
 
     /// `serve`, then `start_services`. Takes the time it takes and is meant
@@ -274,9 +294,8 @@ impl Fleet {
     #[cfg(desktop)]
     async fn serve(&self) {
         let serving = Arc::new(Serving::spawn(
-            &self.endpoint,
+            self.accepting_uploads(beep_mesh::router(&self.endpoint)),
             &self.peers,
-            self.uploads.as_ref(),
         ));
         *self.serving.lock().unwrap_or_else(PoisonError::into_inner) = Some(serving);
         self.open().await;
@@ -574,11 +593,7 @@ impl Fleet {
     /// protocols, and follows the machines.
     #[cfg(mobile)]
     async fn observe(&self, mesh: Mesh) {
-        let router = beep_mesh::router(&self.endpoint);
-        let router = match &self.uploads {
-            Some(uploads) => uploads.add_to(router),
-            None => router,
-        };
+        let router = self.accepting_uploads(beep_mesh::router(&self.endpoint));
 
         match beep_fleet::observe(&mesh, router).await {
             Ok(router) => {

@@ -78,6 +78,12 @@ impl From<tauri::Error> for DesktopError {
     }
 }
 
+impl From<std::io::Error> for DesktopError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Other(e.into())
+    }
+}
+
 impl Serialize for DesktopError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_string())

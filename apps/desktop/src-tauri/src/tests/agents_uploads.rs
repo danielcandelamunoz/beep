@@ -1,5 +1,6 @@
 use super::*;
 use beep_mesh::transport_config;
+use beep_proto::node::agent::UPLOAD_ALPN;
 use iroh::{Endpoint, SecretKey, endpoint::presets, protocol::Router};
 use iroh_blobs::{Hash, HashAndFormat, store::mem::MemStore};
 use tempfile::TempDir;
@@ -18,9 +19,8 @@ async fn bind() -> Endpoint {
 async fn serving(dir: &TempDir, data: &[u8]) -> (Uploads, Endpoint, Router, Hash) {
     let app = bind().await;
     let uploads = Uploads::new(dir.path().to_owned());
-    let router = uploads
-        .server()
-        .add_to(Router::builder(app.clone()))
+    let router = Router::builder(app.clone())
+        .accept(UPLOAD_ALPN, uploads.server())
         .spawn();
     let tag = uploads
         .cache
@@ -75,8 +75,48 @@ async fn only_the_node_with_a_grant_fetches_only_the_granted_blob() {
     assert!(!fetched(&stranger, &app, hash).await, "another peer");
     assert!(!fetched(&node, &app, other).await, "another blob");
     assert!(fetched(&node, &app, hash).await);
-    assert_eq!(*grant.sent().borrow(), data.len() as u64);
+    assert_eq!(
+        beep_proto::watched::read(&grant.sent(), |sent| *sent),
+        data.len() as u64
+    );
 
     drop(grant);
     assert!(!fetched(&node, &app, hash).await, "the grant is gone");
+}
+
+#[test]
+fn a_node_that_cannot_fetch_gets_the_parts_only_before_it_fetched_a_byte() {
+    let refused = || Fetched::Refused("no shared folders".into());
+
+    assert!(matches!(next(refused(), 0), Next::Parts));
+    assert!(matches!(next(Fetched::Ended, 0), Next::Parts));
+    assert!(matches!(next(refused(), 1), Next::Fail(_)));
+    assert!(matches!(next(Fetched::Ended, 1), Next::Again));
+    assert!(matches!(next(Fetched::Lost, 0), Next::Again));
+    assert!(matches!(
+        next(Fetched::Written("a".into()), 0),
+        Next::Done(_)
+    ));
+}
+
+#[tokio::test]
+async fn staged_parts_must_continue_the_file() {
+    let dir = TempDir::new().expect("a temp folder");
+    let uploads = Uploads::new(dir.path().to_owned());
+    let id = Uuid::new_v4();
+
+    uploads.stage(id, 0, 6, b"abc").await.expect("first part");
+    assert!(uploads.stage(id, 4, 6, b"ef").await.is_err(), "a gap");
+    assert!(
+        uploads.stage(id, 3, 4, b"def").await.is_err(),
+        "past its size"
+    );
+    uploads.stage(id, 3, 6, b"def").await.expect("second part");
+    assert_eq!(
+        std::fs::read(uploads.staged(id)).expect("staged"),
+        b"abcdef"
+    );
+
+    uploads.cancel(id).await;
+    assert!(!uploads.staged(id).exists());
 }

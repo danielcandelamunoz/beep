@@ -1,7 +1,6 @@
 //! This Mac's side of the mesh: opening or making it, and serving the
 //! endpoint's protocols for it.
 
-use crate::agents::uploads::UploadServer;
 use beep_mesh::{Mesh, MeshError};
 use beep_node::{
     files::{
@@ -12,7 +11,7 @@ use beep_node::{
 };
 use beep_proto::node::{sync, transfer};
 use iroh::Endpoint;
-use iroh::protocol::Router;
+use iroh::protocol::{Router, RouterBuilder};
 use std::path::Path;
 use std::{env, path::PathBuf};
 use std::{
@@ -84,18 +83,9 @@ impl Drop for Settle<'_> {
 
 impl Serving {
     /// Serves the mesh, joins and session reads for moves
-    /// on `endpoint` at once, and the blobs of `uploads`. Connections for the
-    /// node's blobs and sync wait for `start_services`.
-    pub(super) fn spawn(
-        endpoint: &Endpoint,
-        peers: &Peers,
-        uploads: Option<&UploadServer>,
-    ) -> Self {
-        let router = beep_mesh::router(endpoint);
-        let router = match uploads {
-            Some(uploads) => uploads.add_to(router),
-            None => router,
-        };
+    /// on `router` at once. Connections for blobs and sync wait for
+    /// `start_services`.
+    pub(super) fn spawn(router: RouterBuilder, peers: &Peers) -> Self {
         let router = beep_node::link::mount(peers, router);
         let late = Late::default();
         Self {
