@@ -5,7 +5,11 @@ use super::{
     http::{HostCalls, TailLimits, Who},
 };
 use crate::{
-    git_items::{Caller, HostError, forks::Api, github},
+    git_items::{
+        Caller, HostError,
+        forks::{Api, Pull},
+        github,
+    },
     model::{ForgejoUrl, RepoName},
 };
 use beep_proto::{RunJob, RunLog, WorkflowRun};
@@ -108,17 +112,6 @@ pub async fn heads(
     caller: &Caller<'_>,
     target: &Target,
 ) -> Result<Vec<(u64, String)>, HostError> {
-    #[derive(serde::Deserialize)]
-    struct Head {
-        #[serde(rename = "ref")]
-        branch: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct Pull {
-        number: u64,
-        head: Head,
-    }
-
     let url = format!(
         "{}/pulls?state=open&{}",
         target.repo_url(),

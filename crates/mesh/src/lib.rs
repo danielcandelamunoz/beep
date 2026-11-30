@@ -3,7 +3,9 @@
 //! device's list and state current over iroh.
 
 mod client;
-mod clock;
+pub(crate) mod clock {
+    pub(crate) use beep_proto::now_ms;
+}
 mod devices;
 mod error;
 mod inner;
@@ -16,7 +18,11 @@ mod state;
 mod store;
 mod team;
 mod ticket;
-mod timeouts;
+mod timeouts {
+    use std::time::Duration;
+    pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+    pub const RETRY: Duration = Duration::from_secs(5);
+}
 mod wire;
 
 pub(crate) use client::CALL_TIMEOUT;

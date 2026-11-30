@@ -21,6 +21,7 @@ fn pr(number: u64, head: &str) -> OpenPr {
         number,
         title: format!("PR {number}"),
         head: head.into(),
+        ..OpenPr::default()
     }
 }
 

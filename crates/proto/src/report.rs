@@ -1,9 +1,16 @@
 //! The reports route: a desktop posts a problem report to the server, signed
 //! by its device key.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+/// Current Unix time in milliseconds, or `0` before 1970.
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
 
 pub const PATH: &str = "/v1/reports";
 

@@ -207,34 +207,26 @@ impl Sandbox {
         let console = Arc::new(Mutex::new(Console::new(manifest.id.clone())));
         let tools = Arc::new(Mutex::new(Tools::new(&manifest.tools)));
 
-        let started = Cpu::start();
-        budget.start();
         let can_place = manifest.allows(Permission::UiAdd);
         let entry = format!("./{}", manifest.entry.to_string_lossy().replace('\\', "/"));
-        let loaded = context.with(|ctx| {
-            let schedule = schedule_function(&ctx, &timers)?;
-            let (listen, unlisten) = subscribe_functions(&ctx, &subscriptions)?;
+        let api = run_script(&context, &runtime, &budget, &mut meter, |ctx| {
+            let schedule = schedule_function(ctx, &timers)?;
+            let (listen, unlisten) = subscribe_functions(ctx, &subscriptions)?;
             let check_place = Function::new(ctx.clone(), check_place)?;
-            let native = native_functions(&ctx, &store, &console, &tools)?;
-            let factory: Function = caught(&ctx, ctx.eval(PRELUDE))?;
+            let native = native_functions(ctx, &store, &console, &tools)?;
+            let factory: Function = caught(ctx, ctx.eval(PRELUDE))?;
             let api: Object = caught(
-                &ctx,
+                ctx,
                 factory.call((schedule, can_place, listen, unlisten, check_place, native)),
             )?;
-            let api = Api::save(&ctx, &api)?;
+            let api = Api::save(ctx, &api)?;
 
             // The entry and what it imports run now, before the first render.
-            let imported = caught(&ctx, Module::import(&ctx, entry))?;
-            caught(&ctx, imported.finish::<Value>())?;
+            let imported = caught(ctx, Module::import(ctx, entry))?;
+            caught(ctx, imported.finish::<Value>())?;
 
-            Ok::<_, SandboxError>(api)
-        });
-        let drained = drain_jobs(&runtime);
-        budget.stop();
-        meter.record(Instant::now(), started.spent());
-        let api = loaded?;
-        drained?;
-        check_meter(&mut meter)?;
+            Ok(api)
+        })?;
         if let Some(missing) = locked(&tools).unregistered() {
             return Err(SandboxError::Unregistered(missing));
         }
@@ -381,8 +373,7 @@ impl Sandbox {
             }
 
             let raw: RawPlacement = serde_json::from_str(json)?;
-            let slot = raw.place.slot();
-            let (enter, leave) = raw.place.transitions();
+            let (slot, position, enter, leave) = raw.place.into_parts();
             used.nodes = 0;
             let node = self.images.resolve(raw.node, &mut used)?;
             if !slot.is_interactive() && node.is_interactive() {
@@ -393,7 +384,7 @@ impl Sandbox {
                 plugin: self.id.clone(),
                 slot,
                 instance: raw.instance,
-                position: raw.place.position(),
+                position,
                 enter,
                 leave,
                 node,
@@ -415,19 +406,47 @@ impl Sandbox {
         &mut self,
         work: impl for<'js> FnOnce(&Ctx<'js>, &Api) -> Result<R, SandboxError>,
     ) -> Result<R, SandboxError> {
-        let started = Cpu::start();
-        self.budget.start();
-        let result = self.context.with(|ctx| work(&ctx, &self.api));
-        let drained = drain_jobs(&self.runtime);
-        self.budget.stop();
-        self.meter.record(Instant::now(), started.spent());
-
-        let value = result?;
-        drained?;
-        check_meter(&mut self.meter)?;
-
-        Ok(value)
+        let api = &self.api;
+        run_script(
+            &self.context,
+            &self.runtime,
+            &self.budget,
+            &mut self.meter,
+            |ctx| work(ctx, api),
+        )
     }
+}
+
+fn run_script<R>(
+    context: &Context,
+    runtime: &Runtime,
+    budget: &Budget,
+    meter: &mut Meter,
+    work: impl for<'js> FnOnce(&Ctx<'js>) -> Result<R, SandboxError>,
+) -> Result<R, SandboxError> {
+    let started = Cpu::start();
+    budget.start();
+    let result = context.with(|ctx| work(&ctx));
+    let mut drained = Ok(());
+    while runtime.is_job_pending() {
+        if runtime.execute_pending_job().is_err() {
+            drained = Err(SandboxError::Script("a promise job threw".to_owned()));
+            break;
+        }
+    }
+    budget.stop();
+    let now = Instant::now();
+    meter.record(now, started.spent());
+    let value = result?;
+    drained?;
+    let used = meter.used(now);
+    if used > meter.budget() {
+        return Err(SandboxError::OverBudget {
+            used_ms: u64::try_from(used.as_millis()).unwrap_or(u64::MAX),
+            budget_ms: u64::try_from(meter.budget().as_millis()).unwrap_or(u64::MAX),
+        });
+    }
+    Ok(value)
 }
 
 /// The native functions behind `console`, `beep.log`, `beep.store` and `beep.tool`.
@@ -528,29 +547,6 @@ fn subscribe_functions<'js>(
     ))
 }
 
-/// Fails when the plugin used more CPU time than its budget in the last minute.
-fn check_meter(meter: &mut Meter) -> Result<(), SandboxError> {
-    let used = meter.used(Instant::now());
-    if used > meter.budget() {
-        return Err(SandboxError::OverBudget {
-            used_ms: u64::try_from(used.as_millis()).unwrap_or(u64::MAX),
-            budget_ms: u64::try_from(meter.budget().as_millis()).unwrap_or(u64::MAX),
-        });
-    }
-
-    Ok(())
-}
-
-fn drain_jobs(runtime: &Runtime) -> Result<(), SandboxError> {
-    while runtime.is_job_pending() {
-        runtime
-            .execute_pending_job()
-            .map_err(|_| SandboxError::Script("a promise job threw".to_owned()))?;
-    }
-
-    Ok(())
-}
-
 fn caught<T>(ctx: &Ctx<'_>, result: rquickjs::Result<T>) -> Result<T, SandboxError> {
     result
         .catch(ctx)
@@ -589,7 +585,7 @@ impl Resolver {
 
         Ok(match raw {
             RawNode::Image {
-                src,
+                asset: src,
                 width,
                 height,
                 pixelated,
@@ -600,6 +596,7 @@ impl Resolver {
                 pixelated,
             },
             RawNode::Sprite {
+                frames: (),
                 rest,
                 width,
                 height,

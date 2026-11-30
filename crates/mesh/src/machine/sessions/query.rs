@@ -1,6 +1,6 @@
-use super::{MODELS_TIMEOUT, Reading, Sessions, ask, hinted, once};
+use super::{MODELS_TIMEOUT, Reading, Sessions, ask, hinted, once, query_reply};
 use crate::{
-    MeshError,
+    MeshError, PeerClient,
     machine::{said, unexpected},
 };
 use beep_proto::SessionId;
@@ -11,28 +11,22 @@ use beep_proto::node::agent::{
 
 /// Every agent session on the node.
 pub async fn list<S: Sessions + ?Sized>(node: &S) -> Result<Vec<SessionInfo>, MeshError> {
-    match ask(node, SessionsRequest::List {}).await? {
-        SessionsReply::Sessions { sessions } => Ok(sessions),
-        SessionsReply::Error { message } => Err(said(message)),
-        other => Err(unexpected(&other)),
-    }
+    query_reply!(ask(node, SessionsRequest::List {}).await?, SessionsReply::Sessions { sessions } => sessions)
 }
 
 /// `list` with the running reviewers that have a parent. A node from
 /// before `ListAll` closes the stream, and gives `list` instead.
 pub async fn list_all<S: Sessions + ?Sized>(node: &S) -> Result<Vec<SessionInfo>, MeshError> {
     match ask(node, SessionsRequest::ListAll {}).await {
-        Ok(SessionsReply::Sessions { sessions }) => Ok(sessions),
-        Ok(SessionsReply::Error { message }) => Err(said(message)),
-        Ok(other) => Err(unexpected(&other)),
+        Ok(reply) => query_reply!(reply, SessionsReply::Sessions { sessions } => sessions),
         Err(MeshError::Link(_)) => list(node).await,
         Err(e) => Err(e),
     }
 }
 
 /// The last `last` transcript entries of `session` and how many came before them.
-pub async fn transcript<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn transcript(
+    node: &PeerClient,
     session: &SessionId,
     last: u32,
     thoughts: bool,
@@ -43,8 +37,8 @@ pub async fn transcript<S: Sessions + ?Sized>(
 /// As `transcript`, the `last` entries before entry `before` when given. A
 /// node from before `before` answers with the last entries: an answer whose
 /// `earlier` plus entries (thoughts kept) does not end at `before` is that.
-pub async fn transcript_before<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn transcript_before(
+    node: &PeerClient,
     session: &SessionId,
     last: u32,
     thoughts: bool,
@@ -56,12 +50,7 @@ pub async fn transcript_before<S: Sessions + ?Sized>(
         thoughts,
         before,
     };
-
-    match once(node, request).await? {
-        SessionsReply::Transcript { entries, earlier } => Ok((entries, earlier)),
-        SessionsReply::Error { message } => Err(said(message)),
-        other => Err(unexpected(&other)),
-    }
+    query_reply!(once(node, request).await?, SessionsReply::Transcript { entries, earlier } => (entries, earlier))
 }
 
 /// Sessions of `agent` started outside Beep, newest first: at most `limit`,
@@ -87,8 +76,8 @@ pub async fn external<S: Sessions + ?Sized>(
 
 /// The sessions `asks` started outside Beep, each looked up once; `None`
 /// from a node from before the question, which the caller asks one by one.
-pub async fn external_named<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn external_named(
+    node: &PeerClient,
     asks: Vec<ExternalAsk>,
 ) -> Result<Option<Vec<ExternalSession>>, MeshError> {
     match once(node, SessionsRequest::ExternalNamed { sessions: asks }).await {
@@ -112,11 +101,7 @@ pub async fn in_folders<S: Sessions + ?Sized>(
 }
 
 fn external_reply(reply: SessionsReply) -> Result<Vec<ExternalSession>, MeshError> {
-    match reply {
-        SessionsReply::External { sessions } => Ok(sessions),
-        SessionsReply::Error { message } => Err(said(message)),
-        other => Err(unexpected(&other)),
-    }
+    query_reply!(reply, SessionsReply::External { sessions } => sessions)
 }
 
 /// One metadata page, or `None` when the node does not support pagination.
@@ -136,10 +121,8 @@ pub async fn in_folders_page<S: Sessions + ?Sized>(
     )
     .await
     {
-        Ok(SessionsReply::SessionPage { page }) => Ok(Some(page)),
+        Ok(reply) => query_reply!(reply, SessionsReply::SessionPage { page } => Some(page)),
         Err(MeshError::Link(_)) => Ok(None),
-        Ok(SessionsReply::Error { message }) => Err(said(message)),
-        Ok(other) => Err(unexpected(&other)),
         Err(error) => Err(error),
     }
 }
@@ -156,12 +139,7 @@ pub async fn live<S: Sessions + ?Sized>(
         Some(steer) => SessionsRequest::Steer { session, steer },
         None => SessionsRequest::Live { session },
     };
-
-    match hinted(ask(node, request).await, "for live status")? {
-        SessionsReply::Live { status } => Ok(*status),
-        SessionsReply::Error { message } => Err(said(message)),
-        other => Err(unexpected(&other)),
-    }
+    query_reply!(hinted(ask(node, request).await, "for live status")?, SessionsReply::Live { status } => *status)
 }
 
 /// The git checkouts coding agents worked in on the node, newest first.
@@ -169,14 +147,11 @@ pub async fn found_folders<S: Sessions + ?Sized>(
     node: &S,
     limit: u32,
 ) -> Result<Vec<SessionFolder>, MeshError> {
-    match hinted(
+    let reply = hinted(
         once(node, SessionsRequest::Folders { limit }).await,
         "find them",
-    )? {
-        SessionsReply::Folders { folders } => Ok(folders),
-        SessionsReply::Error { message } => Err(said(message)),
-        other => Err(unexpected(&other)),
-    }
+    )?;
+    query_reply!(reply, SessionsReply::Folders { folders } => folders)
 }
 
 /// The models `agent` can run on the node. Link failures remain errors so
@@ -185,13 +160,10 @@ pub async fn models<S: Sessions + ?Sized>(node: &S, agent: &str) -> Result<Model
     let request = SessionsRequest::Models {
         agent: agent.to_owned(),
     };
-
-    match node.sessions(request, Reading::Once, MODELS_TIMEOUT).await {
-        Ok(SessionsReply::Models { models }) => Ok(models),
-        Ok(SessionsReply::Error { message }) => Err(said(message)),
-        Ok(other) => Err(unexpected(&other)),
-        Err(e) => Err(e),
-    }
+    let reply = node
+        .sessions(request, Reading::Once, MODELS_TIMEOUT)
+        .await?;
+    query_reply!(reply, SessionsReply::Models { models } => models)
 }
 
 /// Dated session turns on the node (`since <= at < before`), newest first,

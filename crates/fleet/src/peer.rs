@@ -4,10 +4,9 @@
 use crate::error::{FleetError, Result};
 use async_trait::async_trait;
 use beep_mesh::PeerClient;
-use beep_projects::{Clip, Shell, ShellOutput, for_machine, imports::machine::FoundFolders};
+use beep_projects::{Clip, Shell, ShellOutput, for_machine};
 use beep_proto::node::{
     EnvReport,
-    agent::{SESSIONS_PROTOCOL, SessionFolder, SessionsReply, SessionsRequest},
     shell::{self, Event, Request},
     status::{self, Report},
 };
@@ -104,32 +103,6 @@ impl Shell for PeerShell {
         timeout(limit + SHELL_SLACK, run)
             .await
             .map_err(|_| anyhow::anyhow!("the machine did not finish the command"))?
-    }
-}
-
-/// A machine's coding agent sessions, for the folders they worked in.
-pub(crate) struct PeerFound {
-    client: PeerClient,
-}
-
-impl PeerFound {
-    pub(crate) fn new(client: PeerClient) -> Self {
-        Self { client }
-    }
-}
-
-#[async_trait]
-impl FoundFolders for PeerFound {
-    async fn found(&self, limit: u32) -> anyhow::Result<Vec<SessionFolder>> {
-        let reply: SessionsReply = self
-            .client
-            .call(SESSIONS_PROTOCOL, &SessionsRequest::Folders { limit })
-            .await?;
-        match reply {
-            SessionsReply::Folders { folders } => Ok(folders),
-            SessionsReply::Error { message } => anyhow::bail!(message),
-            _ => anyhow::bail!("the machine answered something else"),
-        }
     }
 }
 

@@ -148,18 +148,19 @@ pub fn draft(
 
 /// The zip of `draft`, every file redacted again: `manifest.json`, then the files.
 pub fn zip(draft: &Draft) -> Result<Vec<u8>, BundleError> {
-    let mut files = Vec::with_capacity(draft.files.len());
-
-    for file in &draft.files {
-        if !is_report_file(&file.path) {
-            return Err(BundleError::BadPath(file.path.clone()));
-        }
-
-        files.push(DraftFile {
-            path: file.path.clone(),
-            text: redact(&file.text)?,
-        });
-    }
+    let files: Vec<DraftFile> = draft
+        .files
+        .iter()
+        .map(|f| {
+            is_report_file(&f.path)
+                .then_some(())
+                .ok_or_else(|| BundleError::BadPath(f.path.clone()))?;
+            Ok(DraftFile {
+                path: f.path.clone(),
+                text: redact(&f.text)?,
+            })
+        })
+        .collect::<Result<_, BundleError>>()?;
 
     let mut manifest = draft.manifest.clone();
     manifest.text = redact(&manifest.text)?;

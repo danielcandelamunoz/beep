@@ -47,47 +47,58 @@ impl From<CallbackId> for f64 {
 }
 
 /// A declarative UI node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "lowercase",
-    rename_all_fields = "camelCase"
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
 )]
-pub enum Node {
+pub enum Tree<I = AssetRef, F = Vec<AssetRef>, R = u16, M = Motion, A = Vec<Step>> {
     Image {
         /// The page fetches the bytes once per hash.
-        asset: AssetRef,
+        #[serde(rename(deserialize = "src"))]
+        asset: I,
         width: u16,
         height: u16,
+        #[serde(default)]
         pixelated: bool,
     },
     /// Frames the page plays by itself, with no wakeups of the plugin. It
     /// shows `rest` unless a motion or a reaction is playing.
     Sprite {
         /// Each distinct frame once. `rest` and steps index into it.
-        frames: Vec<AssetRef>,
-        rest: u16,
+        #[serde(skip_deserializing)]
+        frames: F,
+        rest: R,
         width: u16,
         height: u16,
+        #[serde(default)]
         pixelated: bool,
-        motions: Vec<Motion>,
+        #[serde(default)]
+        motions: Vec<M>,
         /// Motions that play once when asked, by name.
-        reactions: BTreeMap<String, Vec<Step>>,
+        #[serde(default)]
+        reactions: BTreeMap<String, A>,
         /// The reaction to play now. The page plays it once for each new `id`.
+        #[serde(default)]
         play: Option<Play>,
     },
     Text {
         text: String,
+        #[serde(default)]
         tone: Tone,
     },
     Row {
+        #[serde(default)]
         gap: u16,
-        children: Vec<Node>,
+        children: Vec<Tree<I, F, R, M, A>>,
     },
     Button {
         /// The accessible name. It is also the content when there are no children.
         label: String,
-        children: Vec<Node>,
+        #[serde(default)]
+        children: Vec<Tree<I, F, R, M, A>>,
         on_press: CallbackId,
     },
     Toggle {
@@ -97,12 +108,19 @@ pub enum Node {
     },
     Input {
         label: String,
+        #[serde(default)]
         value: String,
+        #[serde(default)]
         placeholder: String,
+        #[serde(default)]
         on_change: Option<CallbackId>,
+        #[serde(default)]
         on_submit: Option<CallbackId>,
     },
 }
+
+pub type Node = Tree;
+pub(crate) type RawNode = Tree<String, (), String, RawMotion, RawReaction>;
 
 impl Node {
     /// Whether the node or one below it takes input.
@@ -124,21 +142,27 @@ pub struct Play {
 
 /// Frames shown in turn: each step shows its frame for `ms`, then the sprite
 /// goes back to its rest frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Motion {
-    pub steps: Vec<Step>,
-    pub repeat: Repeat,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Motion<F = u16, R = Repeat> {
+    pub steps: Vec<Step<F>>,
+    #[serde(default)]
+    pub repeat: R,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Step {
-    /// Index into the sprite's frames.
-    pub frame: u16,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step<F = u16> {
+    /// Index into the sprite's frames, or a relative path before resolution.
+    pub frame: F,
     pub ms: u32,
 }
 
+pub(crate) type RawMotion = Motion<String, RawRepeat>;
+pub(crate) type RawStep = Step<String>;
+
 /// When a motion plays, as the page reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(
     tag = "kind",
     rename_all = "lowercase",
@@ -148,6 +172,7 @@ pub enum Repeat {
     /// Again and again with no rest. The only motion of its sprite.
     Loop,
     /// Once, when the sprite appears.
+    #[default]
     Once,
     /// Once after a random delay in the range, and again after each play.
     Every { min_ms: u32, max_ms: u32 },
@@ -235,109 +260,32 @@ pub(crate) enum RawPlace {
 }
 
 impl RawPlace {
-    pub(crate) fn slot(&self) -> Slot {
+    pub(crate) fn into_parts(self) -> (Slot, Position, Transition, Transition) {
         match self {
-            RawPlace::Composer { .. } => Slot::Composer,
-            RawPlace::SessionRow { .. } => Slot::SessionRow,
-            RawPlace::SessionHeader { .. } => Slot::SessionHeader,
-        }
-    }
-
-    pub(crate) fn transitions(&self) -> (Transition, Transition) {
-        match *self {
-            RawPlace::Composer { enter, leave, .. }
-            | RawPlace::SessionRow { enter, leave }
-            | RawPlace::SessionHeader { enter, leave } => (enter, leave),
-        }
-    }
-
-    pub(crate) fn position(&self) -> Position {
-        match *self {
             RawPlace::Composer {
                 align,
                 offset,
                 sink,
-                ..
-            } => Position::Edge {
-                align,
-                offset,
-                sink,
-            },
-            RawPlace::SessionRow { .. } | RawPlace::SessionHeader { .. } => Position::Inline,
+                enter,
+                leave,
+            } => (
+                Slot::Composer,
+                Position::Edge {
+                    align,
+                    offset,
+                    sink,
+                },
+                enter,
+                leave,
+            ),
+            RawPlace::SessionRow { enter, leave } => {
+                (Slot::SessionRow, Position::Inline, enter, leave)
+            }
+            RawPlace::SessionHeader { enter, leave } => {
+                (Slot::SessionHeader, Position::Inline, enter, leave)
+            }
         }
     }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "lowercase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum RawNode {
-    Image {
-        /// Path relative to the plugin folder.
-        src: String,
-        width: u16,
-        height: u16,
-        #[serde(default)]
-        pixelated: bool,
-    },
-    Sprite {
-        /// Path of the frame shown when no motion plays.
-        rest: String,
-        width: u16,
-        height: u16,
-        #[serde(default)]
-        pixelated: bool,
-        #[serde(default)]
-        motions: Vec<RawMotion>,
-        #[serde(default)]
-        reactions: BTreeMap<String, RawReaction>,
-        #[serde(default)]
-        play: Option<Play>,
-    },
-    Text {
-        text: String,
-        #[serde(default)]
-        tone: Tone,
-    },
-    Row {
-        #[serde(default)]
-        gap: u16,
-        children: Vec<RawNode>,
-    },
-    Button {
-        label: String,
-        #[serde(default)]
-        children: Vec<RawNode>,
-        on_press: CallbackId,
-    },
-    Toggle {
-        label: String,
-        value: bool,
-        on_change: CallbackId,
-    },
-    Input {
-        label: String,
-        #[serde(default)]
-        value: String,
-        #[serde(default)]
-        placeholder: String,
-        #[serde(default)]
-        on_change: Option<CallbackId>,
-        #[serde(default)]
-        on_submit: Option<CallbackId>,
-    },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RawMotion {
-    pub steps: Vec<RawStep>,
-    #[serde(default)]
-    pub repeat: RawRepeat,
 }
 
 /// A motion that plays once, when the sprite is asked to.
@@ -345,14 +293,6 @@ pub(crate) struct RawMotion {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawReaction {
     pub steps: Vec<RawStep>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RawStep {
-    /// Path of the frame, relative to the plugin folder.
-    pub frame: String,
-    pub ms: u32,
 }
 
 /// `"loop"`, `"once"` (the default) or `{ every: { min, max } }`, in ms.

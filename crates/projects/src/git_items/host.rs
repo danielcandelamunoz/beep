@@ -15,6 +15,30 @@ pub trait Hosts: Send + Sync {
     fn client(&self) -> Result<Client>;
 
     fn calls(&self) -> &Arc<Semaphore>;
+
+    fn caller<'a>(
+        &'a self,
+        client: &'a Client,
+        host: &'a str,
+        token: &'a SecretString,
+    ) -> Caller<'a> {
+        Caller {
+            client,
+            calls: self.calls(),
+            host,
+            token,
+        }
+    }
+}
+
+impl Hosts for (Client, Arc<Semaphore>) {
+    fn client(&self) -> Result<Client> {
+        Ok(self.0.clone())
+    }
+
+    fn calls(&self) -> &Arc<Semaphore> {
+        &self.1
+    }
 }
 
 /// A repository by host and `org/repo`.

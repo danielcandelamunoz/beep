@@ -12,7 +12,7 @@ use crate::{
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use iroh::EndpointId;
-use std::{future::Future, sync::Arc};
+use std::{collections::HashMap, future::Future, sync::Arc};
 
 /// The user's machines, for reading a host through one of them.
 #[async_trait]
@@ -26,6 +26,27 @@ pub trait Machines: Send + Sync {
     /// The hosts each machine could not reach lately, kept across reads; `None` asks every time.
     fn gates(&self) -> Option<&HostGates> {
         None
+    }
+}
+
+#[async_trait]
+impl Machines
+    for (
+        HashMap<EndpointId, Arc<dyn Shell>>,
+        Vec<MachineName>,
+        Arc<HostGates>,
+    )
+{
+    fn shell(&self, machine: &EndpointId) -> Option<Arc<dyn Shell>> {
+        self.0.get(machine).cloned()
+    }
+
+    async fn names(&self) -> Vec<MachineName> {
+        self.1.clone()
+    }
+
+    fn gates(&self) -> Option<&HostGates> {
+        Some(&self.2)
     }
 }
 

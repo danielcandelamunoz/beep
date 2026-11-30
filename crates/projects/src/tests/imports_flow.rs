@@ -1,4 +1,6 @@
 use super::*;
+use anyhow::Result;
+use async_trait::async_trait;
 use std::time::Duration;
 
 use crate::ShellOutput;
@@ -60,8 +62,8 @@ struct Memory {
 
 #[async_trait]
 impl ImportStore for Memory {
-    async fn imports(&self) -> Result<Vec<ImportRow>> {
-        Ok(Vec::new())
+    fn imports(&self) -> Vec<ImportRow> {
+        Vec::new()
     }
     async fn save_import(&self, import: NewImport<'_>) -> Result<ImportRow> {
         self.saved.lock().expect("not poisoned").push((
@@ -78,44 +80,13 @@ impl ImportStore for Memory {
             fork: None,
         })
     }
-    async fn link_import(&self, _: NewImport<'_>) -> Result<bool> {
-        Ok(false)
-    }
-    async fn set_import_fork(
-        &self,
-        _: &str,
-        _: &str,
-        _: Option<&crate::model::RepoName>,
-    ) -> Result<()> {
-        Ok(())
-    }
 }
 
-struct NoHosts(Arc<Semaphore>);
-
-impl Hosts for NoHosts {
-    fn client(&self) -> Result<Client> {
-        Ok(beep_proto::https::client().build()?)
-    }
-    fn calls(&self) -> &Arc<Semaphore> {
-        &self.0
-    }
-}
-
-#[derive(Default)]
-struct Noted(Mutex<Vec<String>>);
-
-#[async_trait]
-impl Effects for Noted {
-    async fn imported(&self, machine: &str) {
-        self.0
-            .lock()
-            .expect("not poisoned")
-            .push(machine.to_owned());
-    }
-    async fn join_sync(&self, _: &[ImportedProject], _: &mut Vec<CheckoutFailure>) -> Result<()> {
-        Ok(())
-    }
+fn hosts() -> (Client, Arc<Semaphore>) {
+    (
+        beep_proto::https::client().build().expect("a client"),
+        Arc::new(Semaphore::new(1)),
+    )
 }
 
 fn machine(id: &str, projects_in: Option<&str>, taken: Vec<&'static str>) -> Machine {
@@ -137,14 +108,12 @@ fn machine(id: &str, projects_in: Option<&str>, taken: Vec<&'static str>) -> Mac
 /// Imports `acme/widget` onto `machine` under `parent`, and gives its folder.
 async fn imported_folder(machine: Machine, parent: Option<&str>) -> String {
     let store = Memory::default();
-    let hosts = NoHosts(Arc::new(Semaphore::new(1)));
-    let effects = Noted::default();
+    let hosts = hosts();
     let id = machine.id.clone();
     let machines = [machine];
     let env = Env {
         store: &store,
         hosts: &hosts,
-        effects: &effects,
         credentials: &[],
         machines: &machines,
     };
@@ -166,7 +135,6 @@ async fn imported_folder(machine: Machine, parent: Option<&str>) -> String {
         store.saved.lock().expect("not poisoned").as_slice(),
         [("acme/widget".to_owned(), id.clone(), landed.folder.clone())]
     );
-    assert_eq!(*effects.0.lock().expect("not poisoned"), [id]);
     landed.folder
 }
 
@@ -200,8 +168,7 @@ async fn an_import_goes_under_the_folder_given_and_inside_a_folder_with_files() 
 #[tokio::test]
 async fn an_explicit_target_folder_does_not_nest_org_or_divert_to_another_checkout() {
     let store = Memory::default();
-    let hosts = NoHosts(Arc::new(Semaphore::new(1)));
-    let effects = Noted::default();
+    let hosts = hosts();
     let mut box_with_other = machine("box", None, vec!["/home/me/work"]);
     box_with_other.shell = Some(Arc::new(Scripted {
         taken: vec!["/home/me/work"],
@@ -211,7 +178,6 @@ async fn an_explicit_target_folder_does_not_nest_org_or_divert_to_another_checko
     let env = Env {
         store: &store,
         hosts: &hosts,
-        effects: &effects,
         credentials: &[],
         machines: &machines,
     };
@@ -250,8 +216,7 @@ async fn an_explicit_target_folder_does_not_nest_org_or_divert_to_another_checko
 #[tokio::test]
 async fn a_new_project_goes_in_each_machines_own_folder() {
     let store = Memory::default();
-    let hosts = NoHosts(Arc::new(Semaphore::new(1)));
-    let effects = Noted::default();
+    let hosts = hosts();
     let machines = [
         machine("a", Some("~/code"), Vec::new()),
         machine("b", Some("~/code"), Vec::new()),
@@ -259,7 +224,6 @@ async fn a_new_project_goes_in_each_machines_own_folder() {
     let env = Env {
         store: &store,
         hosts: &hosts,
-        effects: &effects,
         credentials: &[],
         machines: &machines,
     };

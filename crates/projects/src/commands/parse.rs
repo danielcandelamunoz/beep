@@ -162,7 +162,7 @@ pub fn parse_open_issues(out: &str) -> Result<Vec<OpenIssue>> {
 }
 
 /// An open pull request on the host, by anyone.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpenPr {
     pub number: u64,
     pub title: String,
@@ -293,24 +293,49 @@ pub fn parse_login(out: &str) -> Result<String> {
     Ok(login)
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+pub(crate) struct RepoReply {
+    #[serde(default)]
+    permissions: Option<Permissions>,
+}
+
+/// What GitHub and Forgejo both say the token may do on a repository.
+#[derive(Debug, Default, serde::Deserialize)]
+struct Permissions {
+    #[serde(default)]
+    admin: Option<bool>,
+    #[serde(default)]
+    push: Option<bool>,
+}
+
+impl RepoReply {
+    pub(crate) fn can_push(&self) -> Option<bool> {
+        let can = self.permissions.as_ref()?;
+        match (can.push, can.admin) {
+            (None, None) => None,
+            (push, admin) => Some(push.unwrap_or(false) || admin.unwrap_or(false)),
+        }
+    }
+
+    pub(crate) fn writable(&self) -> bool {
+        self.can_push().unwrap_or(false)
+    }
+}
+
 /// Parses [`HostCommand::CanPush`]: a bare `true` or `false` from gh, the repository's JSON from
 /// teacli.
 pub fn parse_can_push(out: &str) -> Result<bool> {
     let out = out.trim();
 
-    match serde_json::from_str::<Value>(out) {
-        Ok(Value::Bool(push)) => Ok(push),
-        Ok(repo @ Value::Object(_)) => {
-            let can = repo.get("permissions");
-            let flag = |key| can.and_then(|can| can.get(key)).and_then(Value::as_bool);
-
-            match (flag("push"), flag("admin")) {
-                (None, None) => bail!("the host did not print permissions"),
-                (push, admin) => Ok(push.unwrap_or(false) || admin.unwrap_or(false)),
-            }
-        }
-        _ => bail!("the host did not print a permission"),
+    if let Ok(push) = serde_json::from_str::<bool>(out) {
+        return Ok(push);
     }
+    if let Ok(repo) = serde_json::from_str::<RepoReply>(out) {
+        return repo
+            .can_push()
+            .ok_or_else(|| anyhow!("the host did not print permissions"));
+    }
+    bail!("the host did not print a permission")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -3,15 +3,14 @@
 
 use super::{
     ImportError,
-    fork::UsedFork,
     repo::{Host, RepoRef},
 };
 pub use crate::git_items::Hosts;
 use crate::{
     credentials::Opened,
     git_items::{
-        Caller, HostError,
-        forks::Api,
+        HostError,
+        forks::{self, Api, Fork, Lookup},
         github::HOST as GITHUB,
         new_repo::{self, CreateError, Forge, NewRepo},
     },
@@ -23,8 +22,18 @@ use beep_proto::{GitHostKind, NewRepository, ProjectForge};
 use futures::future::join_all;
 use reqwest::Client;
 use secrecy::ExposeSecret;
+use std::str::FromStr;
 
 const GITHUB_API: &str = "https://api.github.com";
+
+/// The user's fork of an imported repository.
+#[derive(Debug, Clone)]
+pub struct UsedFork {
+    /// The fork, on the repository's host.
+    pub repo: RepoRef,
+    /// What the host said about it.
+    pub found: Fork,
+}
 
 /// The Forgejo servers among the user's credentials.
 pub fn forgejo_of(credentials: &[Opened]) -> Vec<ForgejoUrl> {
@@ -89,21 +98,27 @@ pub async fn find_fork(
         base,
         login,
     } = target_of(credential_of(repo, credentials)?)?;
-    let client = match hosts.client() {
-        Ok(client) => client,
+    let client = hosts.client().ok()?;
+    let host = repo.host_name();
+    let caller = hosts.caller(&client, &host, &opened.secret);
+    let upstream = RepoName::from_str(&repo.project()).ok()?;
+    let lookup = Lookup {
+        api,
+        base: &base,
+        upstream: &upstream,
+        login,
+    };
+    let found = match forks::find(&caller, &lookup).await {
+        Ok(found) => found?,
         Err(e) => {
-            log::warn!("no client to look for a fork: {e:#}");
+            log::info!("looking for a fork of {}: {e}", repo.project());
             return None;
         }
     };
-    let host = repo.host_name();
-    let caller = Caller {
-        client: &client,
-        calls: hosts.calls(),
-        host: &host,
-        token: &opened.secret,
-    };
-    super::fork::find(&caller, api, &base, login, repo).await
+    repo.sibling(&found.name)
+        .map_err(|e| log::info!("the fork {} is not a repository name: {e}", found.name))
+        .ok()
+        .map(|fork| UsedFork { repo: fork, found })
 }
 
 /// Each git host the user has a token for, with who a repository there can belong to.
@@ -152,12 +167,7 @@ async fn forge_row(
     let name = host.as_str();
     let asked = join_all(accounts.iter().map(|opened| async move {
         let target = target_of(opened).ok_or_else(|| HostError::Internal(name.to_owned()))?;
-        let caller = Caller {
-            client,
-            calls: hosts.calls(),
-            host: name,
-            token: &opened.secret,
-        };
+        let caller = hosts.caller(client, name, &opened.secret);
         let forge = Forge {
             api: target.api,
             base: &target.base,
@@ -214,12 +224,7 @@ pub async fn create_repository(
     let target = target_of(opened)
         .ok_or_else(|| ImportError::Forge(HostError::Internal(host_name.clone())))?;
     let client = hosts.client()?;
-    let caller = Caller {
-        client: &client,
-        calls: hosts.calls(),
-        host: &host_name,
-        token: &opened.secret,
-    };
+    let caller = hosts.caller(&client, &host_name, &opened.secret);
     let forge = Forge {
         api: target.api,
         base: &target.base,
@@ -268,12 +273,7 @@ pub async fn rename_repository(
     };
     let client = hosts.client()?;
     let host = repo.host_name();
-    let caller = Caller {
-        client: &client,
-        calls: hosts.calls(),
-        host: &host,
-        token: &opened.secret,
-    };
+    let caller = hosts.caller(&client, &host, &opened.secret);
     let response = caller
         .patch(
             &format!("{base}/repos/{}", repo.project()),

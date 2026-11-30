@@ -145,6 +145,28 @@ async fn once<S: Sessions + ?Sized>(
     node.sessions(request, Reading::Once, READ_TIMEOUT).await
 }
 
+macro_rules! work_reply {
+    ($reply:expr, $pat:pat => $val:expr) => {
+        match $reply {
+            $pat => Ok(NodeWork::Done($val)),
+            SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
+            other => Err(unexpected(&other)),
+        }
+    };
+}
+
+macro_rules! query_reply {
+    ($reply:expr, $pat:pat => $val:expr) => {
+        match $reply {
+            $pat => Ok($val),
+            SessionsReply::Error { message } => Err(said(message)),
+            other => Err(unexpected(&other)),
+        }
+    };
+}
+
+pub(super) use {query_reply, work_reply};
+
 /// A picture of a session's transcript, as the node gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {

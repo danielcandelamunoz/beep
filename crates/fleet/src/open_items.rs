@@ -12,12 +12,13 @@ use beep_projects::{
     issues::MachineView,
 };
 use beep_proto::{
-    GitHost, GitHostKind, GitItem, GitItemKind, GitItems, GitReview, LabeledGitItems,
-    LabeledProjectLists, ProjectPullRequest, Service,
+    GitHost, GitHostKind, GitItem, GitItemKind, GitReview, LabeledProjectLists, ProjectPullRequest,
+    Service,
 };
+#[cfg(test)]
+use beep_proto::{GitItems, LabeledGitItems};
 use serde::{Deserialize, Serialize};
 use std::{
-    cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
     sync::{Mutex, PoisonError},
     time::{Duration, Instant, UNIX_EPOCH},
@@ -56,7 +57,7 @@ impl Desk {
         repos: &HashSet<Repo>,
         limit: &Semaphore,
     ) -> Learned {
-        let answers = token_answers(&self.hosts, logins, repos).await;
+        let answers = token_answers(&self.hosts.http, logins, repos).await;
         let asked: Vec<Repo> = repos
             .iter()
             .filter(|repo| !answers.contains_key(*repo))
@@ -330,23 +331,7 @@ pub(crate) fn merge(
         }
     }
 
-    found.sort_by_key(|one| Reverse(one.item.updated_at));
-    let mut items = Vec::new();
-    let mut labels = Vec::new();
-    let mut opened_at = Vec::new();
-
-    for one in found {
-        items.push(one.item);
-        labels.push(one.labels);
-        opened_at.push(one.opened_at);
-    }
-    OpenedItems {
-        items: LabeledGitItems {
-            found: GitItems { items, hosts },
-            labels,
-        },
-        opened_at,
-    }
+    OpenedItems::from_found(hosts, found)
 }
 
 #[cfg(test)]

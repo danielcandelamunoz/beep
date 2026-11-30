@@ -1,24 +1,19 @@
 //! Importing a repository onto a machine and making a new project: picking the machine, the
-//! clone or link, and recording it. What runs around it (starting sync, looking for
-//! checkouts elsewhere) is behind [`Effects`].
+//! clone or link, and recording it.
 
 use super::{
     ImportError,
     clone::run_clone,
     folder::{self, FolderPath, look},
-    fork::UsedFork,
-    hosts::{Hosts, create_repository, find_fork, forgejo_of},
+    hosts::{Hosts, UsedFork, create_repository, find_fork, forgejo_of},
     link::link_fork,
     machine::Machine,
     place::{self, Candidate},
     preview::existing_checkout,
-    records::{ImportRow, NewImport},
+    records::{ImportRow, ImportStore, NewImport},
     repo::{RepoRef, valid_part},
-    store::ImportStore,
 };
 use crate::credentials::Opened;
-use anyhow::Result;
-use async_trait::async_trait;
 use beep_proto::{CheckoutFailure, CreateProject, CreatedProject, ImportedProject, ProjectFolder};
 use futures::{StreamExt, stream};
 
@@ -27,26 +22,10 @@ const CLONES_AT_ONCE: usize = 4;
 /// The owner of a project with no git host, as projects are named `owner/repo`.
 const LOCAL_OWNER: &str = "local";
 
-/// What runs around an import.
-#[async_trait]
-pub trait Effects: Send + Sync {
-    /// An import landed on `machine`: look for checkouts on the user's other machines.
-    async fn imported(&self, machine: &str);
-
-    /// Starts syncing the checkouts with each other; a machine that refuses is listed in
-    /// `failed` and keeps its copy.
-    async fn join_sync(
-        &self,
-        imported: &[ImportedProject],
-        failed: &mut Vec<CheckoutFailure>,
-    ) -> Result<()>;
-}
-
 /// What an import reads and writes.
 pub struct Env<'a> {
     pub store: &'a dyn ImportStore,
     pub hosts: &'a dyn Hosts,
-    pub effects: &'a dyn Effects,
     /// The user's git credentials, opened.
     pub credentials: &'a [Opened],
     /// Every machine of the user's, online or not.
@@ -185,6 +164,7 @@ pub async fn import(env: &Env<'_>, job: Import<'_>) -> Result<ImportedProject, I
         link_fork(machine, &repo, fork, &folder, token).await;
     }
 
+    let fork_name = fork.as_ref().map(|fork: &UsedFork| &fork.found.name);
     let saved = env
         .store
         .save_import(NewImport {
@@ -192,11 +172,8 @@ pub async fn import(env: &Env<'_>, job: Import<'_>) -> Result<ImportedProject, I
             endpoint: &machine.id,
             folder: &folder,
             url: &repo.web_url(),
+            fork: fork_name,
         })
-        .await?;
-    let fork_name = fork.as_ref().map(|fork: &UsedFork| &fork.found.name);
-    env.store
-        .set_import_fork(&saved.project, &machine.id, fork_name)
         .await?;
     log::info!(
         "project imported; project={} node={} cloned={cloned} fork={}",
@@ -204,7 +181,6 @@ pub async fn import(env: &Env<'_>, job: Import<'_>) -> Result<ImportedProject, I
         machine.id,
         fork.is_some()
     );
-    env.effects.imported(&machine.id).await;
     Ok(project(saved, machine.name.clone(), cloned))
 }
 
@@ -301,12 +277,6 @@ async fn clone_onto(
         }
     }
 
-    if let Err(e) = env.effects.join_sync(&imported, &mut failed).await {
-        log::warn!(
-            "new project not synced; project={} error={e:#}",
-            repo.project()
-        );
-    }
     CreatedProject {
         project: repo.project(),
         url,
@@ -339,7 +309,6 @@ async fn create_local(
     if env
         .store
         .imports()
-        .await?
         .iter()
         .any(|one| one.project.eq_ignore_ascii_case(&project_name))
     {
@@ -355,6 +324,7 @@ async fn create_local(
             endpoint: &machine.id,
             folder: &folder,
             url: "",
+            fork: None,
         })
         .await?;
     log::info!(

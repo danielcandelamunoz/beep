@@ -197,7 +197,12 @@ async fn project_history_hides_background_children_only() {
         id: "machine-a".into(),
         name: "build-box".into(),
     };
-    let sessions = project_sessions(&Node, &host, vec!["/srv/project".into()]).await;
+    let sessions = merge_owned(
+        project_history_rows(&Node, &host, vec!["/srv/project".into()])
+            .await
+            .unwrap(),
+        listed_sessions(&Node, &host, true).await.unwrap(),
+    );
     assert_eq!(
         sessions
             .iter()
@@ -222,7 +227,6 @@ async fn project_history_reads_every_metadata_page_without_transcripts() {
             _: Duration,
         ) -> Result<SessionsReply, MeshError> {
             match request {
-                SessionsRequest::ListAll {} => Ok(SessionsReply::Sessions { sessions: vec![] }),
                 SessionsRequest::InFoldersPage { limit, before, .. } => {
                     let start =
                         before.map_or(0, |cursor| cursor.id.as_ref().parse::<usize>().unwrap() + 1);
@@ -255,7 +259,9 @@ async fn project_history_reads_every_metadata_page_without_transcripts() {
         id: "machine-a".into(),
         name: "build-box".into(),
     };
-    let listed = project_sessions(&Node, &host, vec!["/srv/project".into()]).await;
+    let listed = project_history_rows(&Node, &host, vec!["/srv/project".into()])
+        .await
+        .unwrap();
     assert_eq!(listed.len(), 125);
     assert!(listed.iter().all(|s| s.status == AgentStatus::Ended {}));
     assert_eq!(listed.last().unwrap().title.as_deref(), Some("Session 124"));

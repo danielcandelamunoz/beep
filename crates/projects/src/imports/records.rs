@@ -1,8 +1,19 @@
 //! The rows a user's imports and syncs are kept as.
 
 use crate::model::RepoName;
+use anyhow::Result;
+use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use iroh::EndpointId;
+
+#[async_trait]
+pub trait ImportStore: Send + Sync {
+    /// The user's imports, by project, then machine.
+    fn imports(&self) -> Vec<ImportRow>;
+
+    /// Records an import, or moves it to its folder, making the project if new.
+    async fn save_import(&self, import: NewImport<'_>) -> Result<ImportRow>;
+}
 
 /// One project imported onto one machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +35,7 @@ pub struct NewImport<'a> {
     pub endpoint: &'a str,
     pub folder: &'a str,
     pub url: &'a str,
+    pub fork: Option<&'a RepoName>,
 }
 
 /// The innermost imported project holding `cwd` on `endpoint`, if any.

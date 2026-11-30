@@ -197,7 +197,7 @@ impl Desk {
     }
 
     fn report_from_said(&self, said: &Said) -> SpendReport {
-        let imports = crate::projects::MeshStore::new(&self.mesh).rows();
+        let imports = self.import_rows();
         let (today, week, month) = periods();
         let rows = |from: i64| rows_since(said, &imports, from);
         SpendReport {

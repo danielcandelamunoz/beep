@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use axum::body::Bytes;
@@ -16,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Extension, Router};
 use beep_proto::ApiError;
-use beep_proto::report::{MAX_BODY, PATH, Receipt, report_id};
+use beep_proto::report::{MAX_BODY, PATH, Receipt, now_ms, report_id};
 use beep_report::Manifest;
 use chrono::{DateTime, NaiveDate};
 use iroh_base::EndpointId;
@@ -240,14 +239,6 @@ fn from_cloudflare(peer: IpAddr) -> bool {
                 })
         }
     }
-}
-
-fn now_ms() -> u64 {
-    // A clock before 1970 reads as 0, and every report is then off.
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
 }
 
 /// The UTC date of `ms`.

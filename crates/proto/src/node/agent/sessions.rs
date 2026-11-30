@@ -6,7 +6,7 @@ use super::{
     SessionFolder, SessionInfo, Steer, StopReason,
 };
 use crate::SessionId;
-use iroh::{EndpointAddr, EndpointId};
+use iroh::EndpointAddr;
 use serde::{Deserialize, Serialize};
 
 /// What the caller sends on an `agents/1` stream: one request, one reply.
@@ -773,7 +773,7 @@ pub enum SessionsReply {
     },
     /// The answer to `Copies`.
     Copies {
-        copies: Vec<CopyView>,
+        copies: Vec<()>,
     },
     /// The answer to `ContinueCopy` and `DiscardCopy`.
     CopyDone {},
@@ -1098,29 +1098,6 @@ pub struct MoveProgress {
     /// Added after `edits_left`.
     pub files_copied: u64,
     pub files_total: u64,
-}
-
-/// A session of another machine that this node keeps a copy of
-/// (`SessionsRequest::Copies`), or a version of a session that lost to
-/// another machine's after both were continued.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CopyView {
-    pub agent: String,
-    /// The agent's own id for the session.
-    pub id: SessionId,
-    /// The machine that ran it (this one, for a version that lost).
-    pub from: EndpointId,
-    /// The project, by the name `sync/<name>` has.
-    pub project: String,
-    /// The folder it ran in, relative to the project's checkout.
-    pub path: String,
-    /// Unix seconds: its last activity, and when the copy was last brought
-    /// up to date.
-    pub last_activity: u64,
-    pub fetched_at: u64,
-    pub size: u64,
-    /// Set for a version that lost: when it was set aside.
-    pub lost: Option<u64>,
 }
 
 /// A live command in a coding agent session. Times are Unix seconds.

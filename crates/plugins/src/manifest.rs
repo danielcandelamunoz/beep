@@ -201,11 +201,6 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// Whether the plugin runs from the start and never idles out.
-    pub fn starts_at_launch(&self) -> bool {
-        self.activation.contains(&Activation::Startup)
-    }
-
     pub fn allows(&self, permission: Permission) -> bool {
         self.permissions.contains(&permission)
     }

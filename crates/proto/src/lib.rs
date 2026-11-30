@@ -33,4 +33,5 @@ pub use flashmind_types::{ApiKey, ReasoningLevel};
 pub use machines::*;
 pub use media::*;
 pub use projects::*;
+pub use report::now_ms;
 pub use secret::SecretText;

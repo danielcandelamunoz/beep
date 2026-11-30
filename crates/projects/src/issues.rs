@@ -34,6 +34,17 @@ pub trait ProjectStore: Send + Sync {
     async fn imports(&self) -> Result<Vec<ImportedPlace>>;
 }
 
+#[async_trait]
+impl ProjectStore for (RepoName, Vec<ImportedPlace>) {
+    fn name(&self) -> &RepoName {
+        &self.0
+    }
+
+    async fn imports(&self) -> Result<Vec<ImportedPlace>> {
+        Ok(self.1.clone())
+    }
+}
+
 /// A machine the project was imported on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedPlace {

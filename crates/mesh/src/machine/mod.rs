@@ -3,7 +3,17 @@
 //! conversions to the apps' own reply types.
 
 pub mod agent;
-pub mod agent_files;
+pub mod agent_files {
+    use super::exec;
+    use crate::{MeshError, PeerClient};
+    use std::time::Duration;
+
+    /// Whether the machine's shell is PowerShell on Windows.
+    pub async fn on_windows(client: &PeerClient) -> Result<bool, MeshError> {
+        let ran = exec(client, "echo $env:OS", Duration::from_secs(20)).await?;
+        Ok(ran.output.trim() == "Windows_NT")
+    }
+}
 pub mod auto;
 pub mod codex_login;
 mod inventory;

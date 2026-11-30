@@ -1,6 +1,6 @@
-use super::{NodeWork, READ_TIMEOUT, Reading, Sessions, once};
+use super::{NodeWork, READ_TIMEOUT, Reading, Sessions, once, work_reply};
 use crate::{
-    MeshError,
+    MeshError, PeerClient,
     machine::{said, unexpected},
 };
 use beep_proto::SessionId;
@@ -17,10 +17,7 @@ pub enum MoveState {
 }
 
 /// How the move of `session` to the node stands, as the node says.
-pub async fn move_progress<S: Sessions + ?Sized>(
-    node: &S,
-    session: &SessionId,
-) -> Result<MoveState, MeshError> {
+pub async fn move_progress(node: &PeerClient, session: &SessionId) -> Result<MoveState, MeshError> {
     let request = SessionsRequest::MoveProgress {
         session: session.clone(),
     };
@@ -50,8 +47,8 @@ pub async fn move_progress<S: Sessions + ?Sized>(
 
 /// The worktrees of the repository holding `folder` on the node; none when
 /// it is not in one. With `session`, each says whether that session made it.
-pub async fn worktrees<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn worktrees(
+    node: &PeerClient,
     folder: &str,
     session: Option<&SessionId>,
 ) -> Result<NodeWork<Vec<Worktree>>, MeshError> {
@@ -59,10 +56,5 @@ pub async fn worktrees<S: Sessions + ?Sized>(
         folder: folder.to_owned(),
         session: session.cloned(),
     };
-
-    match once(node, request).await? {
-        SessionsReply::Worktrees { worktrees } => Ok(NodeWork::Done(worktrees)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(once(node, request).await?, SessionsReply::Worktrees { worktrees } => worktrees)
 }

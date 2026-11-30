@@ -1,13 +1,12 @@
 //! Discovering and importing repositories through the machines' shells.
 
-use super::{checkouts::FALLBACK_DEFAULT, store::MeshStore};
+use super::checkouts::FALLBACK_DEFAULT;
 use crate::{desk::Desk, error::Result};
-use async_trait::async_trait;
 use beep_projects::{
     Shell,
     branches::add_worktree,
     imports::{
-        flow::{self, Effects, Env, Import, Nesting},
+        flow::{self, Env, Import, Nesting},
         found::{self, MachineFound},
         host_repos::read_hosts,
         hosts::{find_fork, forgejo_of, project_forges},
@@ -18,32 +17,14 @@ use beep_projects::{
     model::branch_name,
 };
 use beep_proto::{
-    BranchPlace, CheckoutFailure, CreateProject, CreatedProject, FoundProject, HostRepos,
-    ImportFork, ImportPreview, ImportedProject, ProjectForge,
+    BranchPlace, CreateProject, CreatedProject, FoundProject, HostRepos, ImportFork, ImportPreview,
+    ImportedProject, ProjectForge,
 };
 use iroh::EndpointId;
 use std::{collections::HashMap, sync::Arc};
 
 const MAX_IMPORT_WORKTREES: usize = 20;
 const MAX_REPOS: usize = 100;
-
-/// After an import: nothing more. `MeshStore` writes `sync/<name>` with each checkout it saves.
-struct MeshEffects;
-
-#[async_trait]
-impl Effects for MeshEffects {
-    /// The desktop does not look through the other machines on its own; the Add a project sheet
-    /// finds checkouts there when it is opened.
-    async fn imported(&self, _: &str) {}
-
-    async fn join_sync(
-        &self,
-        _: &[ImportedProject],
-        _: &mut Vec<CheckoutFailure>,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
 
 /// An import as the Add a project sheet asks for it.
 pub struct ImportJob<'a> {
@@ -68,8 +49,7 @@ impl Desk {
             .into_iter()
             .map(|stored| (stored.name, stored.record.display_name))
             .collect();
-        MeshStore::new(&self.mesh)
-            .rows()
+        self.import_rows()
             .into_iter()
             .filter_map(|row| {
                 let id: EndpointId = row.endpoint.parse().ok()?;
@@ -85,7 +65,6 @@ impl Desk {
 
     /// Clones or finds `job.repo` on its machine and records it, then adds the worktrees asked for.
     pub async fn import(&self, job: ImportJob<'_>) -> Result<ImportedProject> {
-        let store = MeshStore::new(&self.mesh);
         let (credentials, mut machines) = (self.opened(), self.machines().await);
         let placed = [job.folder, job.parent]
             .into_iter()
@@ -99,9 +78,8 @@ impl Desk {
         }
 
         let env = Env {
-            store: &store,
-            hosts: &self.hosts,
-            effects: &MeshEffects,
+            store: self,
+            hosts: &self.hosts.http,
             credentials: &credentials,
             machines: &machines,
         };
@@ -116,7 +94,7 @@ impl Desk {
             },
         )
         .await?;
-        self.add_import_worktrees(&store, &machines, &imported, job.worktrees)
+        self.add_import_worktrees(&machines, &imported, job.worktrees)
             .await;
         Ok(imported)
     }
@@ -124,7 +102,6 @@ impl Desk {
     /// One worktree that fails is logged and the import stands.
     async fn add_import_worktrees(
         &self,
-        store: &MeshStore,
         machines: &[Machine],
         imported: &ImportedProject,
         worktrees: &[BranchPlace],
@@ -145,7 +122,7 @@ impl Desk {
             let folder = if on == imported.machine_id {
                 Some(imported.folder.clone())
             } else {
-                previews::checkout_for_worktree(store, &usable, &servers, &imported.project, on)
+                previews::checkout_for_worktree(self, &usable, &servers, &imported.project, on)
                     .await
                     .unwrap_or_else(|e| {
                         log::info!("import: no checkout for a worktree; node={on}: {e}");
@@ -169,7 +146,6 @@ impl Desk {
 
     /// Makes the project `request` asks for.
     pub async fn create(&self, request: &CreateProject) -> Result<CreatedProject> {
-        let store = MeshStore::new(&self.mesh);
         let (credentials, mut machines) = (self.opened(), self.machines().await);
         let unplaced: Vec<&str> = request
             .machine_ids
@@ -185,9 +161,8 @@ impl Desk {
         self.learn_projects_in(&mut machines, Some(&unplaced)).await;
 
         let env = Env {
-            store: &store,
-            hosts: &self.hosts,
-            effects: &MeshEffects,
+            store: self,
+            hosts: &self.hosts.http,
             credentials: &credentials,
             machines: &machines,
         };
@@ -196,14 +171,14 @@ impl Desk {
 
     /// The git hosts the user has a token for, and who a repository there can belong to.
     pub async fn forges(&self) -> Result<Vec<ProjectForge>> {
-        Ok(project_forges(&self.hosts, &self.opened()).await?)
+        Ok(project_forges(&self.hosts.http, &self.opened()).await?)
     }
 
     /// Whether importing `input` would clone the user's fork of it.
     pub async fn find_fork(&self, input: &str) -> Result<ImportFork> {
         let credentials = self.opened();
         let repo = RepoRef::parse(input, &forgejo_of(&credentials))?;
-        let found = find_fork(&self.hosts, &credentials, &repo).await;
+        let found = find_fork(&self.hosts.http, &credentials, &repo).await;
         Ok(ImportFork {
             project: repo.project(),
             fork: found.as_ref().map(|fork| fork.repo.project()),
@@ -220,7 +195,7 @@ impl Desk {
             .filter(|machine| machine.shell.is_some())
             .collect();
         let servers = forgejo_of(&self.opened());
-        let imports = MeshStore::new(&self.mesh).rows();
+        let imports = self.import_rows();
         Ok(previews::preview(&usable, &imports, &servers, input).await?)
     }
 
@@ -228,7 +203,7 @@ impl Desk {
     /// grouped by repository, leaving out what the mesh already has as a project.
     pub fn group_found(&self, found: Vec<MachineFound>) -> Vec<FoundProject> {
         let servers = forgejo_of(&self.opened());
-        found::group(found, &MeshStore::new(&self.mesh).rows(), &servers)
+        found::group(found, &self.import_rows(), &servers)
     }
 
     /// The user's repositories per git host, newest update first, without those imported.
@@ -262,8 +237,8 @@ impl Desk {
                 .collect::<Vec<_>>()
         };
         let mut hosts = read_hosts(&signed_in_first(gh), &signed_in_first(tea), &servers).await;
-        let imported: Vec<String> = MeshStore::new(&self.mesh)
-            .rows()
+        let imported: Vec<String> = self
+            .import_rows()
             .into_iter()
             .map(|row| row.project.to_ascii_lowercase())
             .collect();

@@ -6,17 +6,17 @@ use crate::{
     changed::Changed,
     error::{FleetError, Result},
     machines::Machines,
-    peer::{PeerFound, PeerShell, Probe, probe},
+    peer::{PeerShell, Probe, probe},
 };
 use beep_mesh::{
     DeviceStatus, Mesh,
-    machine::{search, sessions::MoveState},
+    machine::{
+        search,
+        sessions::{MoveState, found_folders},
+    },
 };
 use beep_projects::{
-    imports::{hosts::Hosts, machine::Machine},
-    is_windows,
-    issues::HostGates,
-    repo_watch::http::HostCalls,
+    imports::machine::Machine, is_windows, issues::HostGates, repo_watch::http::HostCalls,
 };
 use beep_proto::{
     SessionId,
@@ -219,7 +219,10 @@ impl Desk {
                     machine.shell = Some(Arc::new(PeerShell::new(client.clone(), windows)));
                 }
                 if said.offers(SESSIONS_PROTOCOL) {
-                    machine.sessions = Some(Arc::new(PeerFound::new(client)));
+                    machine.sessions = Some(Arc::new(move |limit| {
+                        let client = client.clone();
+                        Box::pin(async move { Ok(found_folders(&client, limit).await?) })
+                    }));
                 }
                 machine.os = said.env.as_ref().map(|env| env.os.clone());
                 machine.home = said.env.as_ref().map(|env| env.home.clone());
@@ -249,6 +252,7 @@ pub(crate) type CheckoutSources = BTreeMap<(EndpointId, String), String>;
 pub(crate) struct DesktopHosts {
     pub(crate) client: Client,
     pub(crate) calls: Arc<Semaphore>,
+    pub(crate) http: (Client, Arc<Semaphore>),
     pub(crate) kept: Arc<HostCalls>,
     /// Each project's checkout remotes and when they were read, for the hosts its runs are on.
     remotes: Arc<Mutex<HashMap<String, KeptRemotes>>>,
@@ -277,9 +281,11 @@ impl DesktopHosts {
             .redirect(Policy::none())
             .build()
             .map_err(anyhow::Error::from)?;
+        let calls = Arc::new(Semaphore::new(MAX_CALLS));
         Ok(Self {
-            client,
-            calls: Arc::new(Semaphore::new(MAX_CALLS)),
+            client: client.clone(),
+            calls: calls.clone(),
+            http: (client, calls),
             kept: Arc::default(),
             remotes: Arc::default(),
             sources: Arc::default(),
@@ -326,16 +332,6 @@ impl DesktopHosts {
         let before = kept.clone();
         kept.extend(found.clone());
         before
-    }
-}
-
-impl Hosts for DesktopHosts {
-    fn client(&self) -> anyhow::Result<Client> {
-        Ok(self.client.clone())
-    }
-
-    fn calls(&self) -> &Arc<Semaphore> {
-        &self.calls
     }
 }
 

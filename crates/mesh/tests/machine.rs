@@ -217,7 +217,10 @@ mod listing {
     async fn project_history_uses_the_owned_sessions_actual_state() {
         use beep_mesh::{
             MeshError,
-            machine::{Sessions, listing::project_sessions},
+            machine::{
+                Sessions,
+                listing::{listed_sessions, merge_owned, project_history_rows},
+            },
         };
         use beep_proto::node::agent::{SessionInfo, SessionsReply, SessionsRequest, Status};
         use std::time::Duration;
@@ -269,7 +272,13 @@ mod listing {
             (Status::Working, AgentStatus::Working {}),
             (Status::Idle, AgentStatus::Idle {}),
         ] {
-            let listed = project_sessions(&Node(state), &host, vec!["/srv/project".into()]).await;
+            let node = Node(state);
+            let listed = merge_owned(
+                project_history_rows(&node, &host, vec!["/srv/project".into()])
+                    .await
+                    .unwrap(),
+                listed_sessions(&node, &host, true).await.unwrap(),
+            );
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].id, "owned");
             assert_eq!(listed[0].status, expected);

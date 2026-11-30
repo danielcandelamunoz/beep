@@ -2,7 +2,7 @@
 
 use super::{
     clone::{self, Link, NewRemote},
-    fork::UsedFork,
+    hosts::UsedFork,
     machine::Machine,
     preview::{FolderRemotes, parse_remotes, remotes_script, repo_remote},
     repo::{Host, RepoRef},

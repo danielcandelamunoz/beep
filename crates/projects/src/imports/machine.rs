@@ -4,16 +4,13 @@
 use super::place::Folders;
 use crate::Shell;
 use anyhow::Result;
-use async_trait::async_trait;
 use beep_proto::node::agent::SessionFolder;
+use futures::future::BoxFuture;
 use std::sync::Arc;
 
-/// A machine that can name the folders its coding agents worked in.
-#[async_trait]
-pub trait FoundFolders: Send + Sync {
-    /// At most `limit` folders, newest activity first.
-    async fn found(&self, limit: u32) -> Result<Vec<SessionFolder>>;
-}
+/// A machine's callback for the folders its coding agents worked in, newest activity first.
+pub type FoundFolders =
+    Arc<dyn Fn(u32) -> BoxFuture<'static, Result<Vec<SessionFolder>>> + Send + Sync>;
 
 /// One of the user's machines.
 #[derive(Clone)]
@@ -30,7 +27,7 @@ pub struct Machine {
     /// A shell on it, while it is online and runs commands.
     pub shell: Option<Arc<dyn Shell>>,
     /// Set when it is online and can say which folders its agents worked in.
-    pub sessions: Option<Arc<dyn FoundFolders>>,
+    pub sessions: Option<FoundFolders>,
 }
 
 impl Machine {

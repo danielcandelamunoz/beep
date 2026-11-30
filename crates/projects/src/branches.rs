@@ -1,15 +1,15 @@
 //! A project's branches with work, and giving one a worktree.
 
+pub use crate::commands::OpenPr;
 use crate::{
     NO_GIT_SH, NO_GIT_SH_TEXT, Shell, ShellOutput,
-    commands::{exclude_project_dirs, gh_account},
+    commands::{exclude_project_dirs, gh_account, parse_open_prs},
     model::MachinePath,
     quote,
     shell::tail_bytes,
 };
 use anyhow::{Result, bail};
 use beep_proto::{ProjectBranch, WorkBranch, node::agent};
-use serde::Deserialize;
 use std::str::FromStr;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -331,32 +331,18 @@ pub fn parse_branches(output: &str) -> Result<(String, Vec<ProjectBranch>)> {
     Ok((default, branches))
 }
 
-/// One of the user's open pull requests, by the branch it is from.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct OpenPr {
-    pub number: u64,
-    #[serde(default)]
-    pub title: String,
-    #[serde(rename = "headRefName")]
-    pub head: String,
-}
-
 /// Lists the user's open pull requests on GitHub `repo` with `gh`, as the owner's account.
 pub fn my_prs_command(repo: &str) -> String {
     let account = gh_account(repo);
     format!(
-        "{account}gh pr list -R {repo} --author @me --state open --limit {MAX_PRS} --json number,title,headRefName",
+        "{account}gh pr list -R {repo} --author @me --state open --limit {MAX_PRS} --json number,title,headRefName,createdAt",
         repo = quote(repo),
     )
 }
 
-fn parse_prs(out: &str) -> Result<Vec<OpenPr>> {
-    Ok(serde_json::from_str(out.trim())?)
-}
-
 /// Reads the user's open pull requests on `node`.
 pub async fn my_prs(shell: &dyn Shell, repo: &str) -> Result<Vec<OpenPr>> {
-    parse_prs(&run_script(shell, &my_prs_command(repo), READ_LIMIT).await?)
+    parse_open_prs(&run_script(shell, &my_prs_command(repo), READ_LIMIT).await?)
 }
 
 /// Branches with work (open PR, ahead of default, or with a worktree), then PRs whose branch

@@ -67,6 +67,42 @@ macro_rules! text_id {
                 self.0 == *other
             }
         }
+
+        impl From<$id> for String {
+            fn from(id: $id) -> Self {
+                id.0.into()
+            }
+        }
+
+        impl From<&$id> for String {
+            fn from(id: &$id) -> Self {
+                id.0.to_string()
+            }
+        }
+
+        impl From<&String> for $id {
+            fn from(id: &String) -> Self {
+                Self::new(id.as_str())
+            }
+        }
+
+        impl PartialEq<String> for $id {
+            fn eq(&self, other: &String) -> bool {
+                &*self.0 == other
+            }
+        }
+
+        impl PartialEq<$id> for String {
+            fn eq(&self, other: &$id) -> bool {
+                self == &*other.0
+            }
+        }
+
+        impl PartialEq<$id> for str {
+            fn eq(&self, other: &$id) -> bool {
+                self == &*other.0
+            }
+        }
     };
 }
 
@@ -108,39 +144,3 @@ text_id!(ModelId);
 pub struct SessionId(String);
 
 text_id!(SessionId);
-
-impl From<SessionId> for String {
-    fn from(id: SessionId) -> Self {
-        id.0
-    }
-}
-
-impl From<&SessionId> for String {
-    fn from(id: &SessionId) -> Self {
-        id.0.clone()
-    }
-}
-
-impl From<&String> for SessionId {
-    fn from(id: &String) -> Self {
-        Self::new(id.as_str())
-    }
-}
-
-impl PartialEq<String> for SessionId {
-    fn eq(&self, other: &String) -> bool {
-        &self.0 == other
-    }
-}
-
-impl PartialEq<SessionId> for String {
-    fn eq(&self, other: &SessionId) -> bool {
-        self == &other.0
-    }
-}
-
-impl PartialEq<SessionId> for str {
-    fn eq(&self, other: &SessionId) -> bool {
-        self == other.0
-    }
-}

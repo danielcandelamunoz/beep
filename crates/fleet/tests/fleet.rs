@@ -783,22 +783,15 @@ async fn issues_and_pull_requests_read_with_no_server() {
     // The project and its checkout, which are two keys.
     until(&f.laptop.mesh, |m| m.scan("project/").len() == 2).await;
     let laptop = desk(&f.laptop, &[(&f.build, &node)]).await;
-    let issues = laptop.issues("acme/widget").await.expect("issues read");
-    assert_eq!(issues.len(), 1);
-    assert_eq!(issues[0].number, 7);
-    assert_eq!(issues[0].labels, ["bug"]);
-    assert_eq!(issues[0].comments, 2);
-    let prs = laptop
-        .pull_requests("acme/widget")
-        .await
-        .expect("pull requests read");
-    assert_eq!(prs.len(), 1);
-    assert_eq!(prs[0].number, 9);
-    assert!(prs[0].mine);
     let lists = laptop.lists("acme/widget").await.expect("lists read");
-    assert_eq!(lists.lists.pull_requests.len(), 1);
-    assert_eq!(lists.pr_labels, [Vec::<String>::new()]);
     assert_eq!(lists.lists.issues.len(), 1);
+    assert_eq!(lists.lists.issues[0].number, 7);
+    assert_eq!(lists.lists.issues[0].labels, ["bug"]);
+    assert_eq!(lists.lists.issues[0].comments, 2);
+    assert_eq!(lists.lists.pull_requests.len(), 1);
+    assert_eq!(lists.lists.pull_requests[0].number, 9);
+    assert!(lists.lists.pull_requests[0].mine);
+    assert_eq!(lists.pr_labels, [Vec::<String>::new()]);
     assert!(lists.lists.prs_error.is_none() && lists.lists.issues_error.is_none());
     let head = laptop.pr_head("acme/widget", 9).await.expect("a head");
     assert_eq!(head.branch, "fix-save");
@@ -2478,128 +2471,18 @@ async fn a_checkout_here_is_read_without_asking_the_other_machines() {
     let (peers, _session, _) = local_project(&f, &node, Duration::ZERO).await;
     let desk = Desk::open(peers).await.expect("the desk opens");
     let work = async {
-        let issues = desk.issues("acme/widget").await.expect("issues");
-        let prs = desk
-            .pull_requests("acme/widget")
-            .await
-            .expect("pull requests");
+        let lists = desk.lists("acme/widget").await.expect("lists");
         let head = desk.pr_head("acme/widget", 9).await.expect("a head");
-        (issues.len(), prs.len(), head.branch)
+        (
+            lists.lists.issues.len(),
+            lists.lists.pull_requests.len(),
+            head.branch,
+        )
     };
     let got = timeout(Duration::from_secs(20), work)
         .await
         .expect("nothing waits on a machine that never answers");
     assert_eq!(got, (1, 1, "fix".to_owned()));
-}
-
-/// What an `unmoved/...` record says, as an account moved from a server left it.
-#[derive(serde::Serialize, serde::Deserialize)]
-enum Unmoved {
-    Credential(beep_proto::Credential),
-    HarnessEnv { agent: String, name: String },
-}
-
-impl beep_proto::node::mesh_state::StateValue for Unmoved {}
-
-/// A credential a server listed with no value, as a moved account kept it.
-fn unmoved_credential(id: &str, service: Service, last4: &str, account: Option<&str>) -> Unmoved {
-    Unmoved::Credential(beep_proto::Credential {
-        id: id.into(),
-        service,
-        last4: last4.into(),
-        account: account.map(Into::into),
-        env_var: String::new(),
-        to_machines: true,
-        created_at: SystemTime::UNIX_EPOCH,
-        unreadable: true,
-    })
-}
-
-/// Writes `records` under `unmoved/<name>`, as a move from a server did.
-async fn unmoved(mesh: &Mesh, records: Vec<(String, Unmoved)>) {
-    use beep_proto::node::mesh_state::StateValue;
-
-    for (name, record) in records {
-        mesh.set(
-            Key::Unmoved(name),
-            Some(record.to_bytes().expect("a record encodes")),
-        )
-        .await
-        .expect("the record is written");
-    }
-}
-
-/// A Forgejo token and a codex variable left to enter again.
-async fn last_four(mesh: &Mesh) {
-    unmoved(
-        mesh,
-        vec![
-            (
-                "credential/8".into(),
-                unmoved_credential(
-                    "8",
-                    Service::Forgejo {
-                        url: "http://127.0.0.1:9".parse().unwrap(),
-                    },
-                    "5521",
-                    None,
-                ),
-            ),
-            (
-                "harness/codex/OPENAI_API_KEY".into(),
-                Unmoved::HarnessEnv {
-                    agent: "codex".into(),
-                    name: "OPENAI_API_KEY".into(),
-                },
-            ),
-        ],
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_moved_credential_lists_as_one_to_enter_again_until_it_is_saved() {
-    let studio = create("Studio").await;
-    last_four(&studio.mesh).await;
-    let desk = desk(&studio, &[]).await;
-    let listed = desk.credentials();
-    // Only the Forgejo token asks to be entered again.
-    assert_eq!(listed.len(), 1);
-    assert!(listed[0].unreadable);
-    assert_eq!(listed[0].last4, "5521");
-    assert!(matches!(listed[0].service, Service::Forgejo { .. }));
-    // Entering the token again drops its record, so nodes may take the mesh's value.
-    assert_eq!(studio.mesh.scan("unmoved/credential/").len(), 1);
-    desk.save_credential(&listed[0].service, &SecretText::new("forge-token-5521"))
-        .await
-        .expect("saves");
-    assert!(studio.mesh.scan("unmoved/credential/").is_empty());
-    assert_eq!(desk.credentials().len(), 1);
-    assert!(!desk.credentials()[0].unreadable);
-    // The same for a harness variable, once it is given a value.
-    assert_eq!(studio.mesh.scan("unmoved/harness/").len(), 1);
-    let machine = studio.id.to_string();
-    desk.save_harness_settings_all(
-        &machine,
-        "codex",
-        beep_proto::HarnessSettings {
-            enabled: true,
-            program: String::new(),
-            home: String::new(),
-            args: Vec::new(),
-            env: vec![beep_proto::HarnessEnv {
-                name: "OPENAI_API_KEY".into(),
-                value: Some(SecretText::new("sk-openai-newvalue")),
-            }],
-        },
-        false,
-    )
-    .await
-    .expect("saves");
-    assert!(studio.mesh.scan("unmoved/harness/").is_empty());
-    let id = desk.credentials()[0].id.clone();
-    desk.remove_credential(&id).await.expect("removes it");
-    assert!(desk.credentials().is_empty());
 }
 
 #[tokio::test]
@@ -2686,66 +2569,6 @@ async fn a_branch_diff_of_a_mesh_project_is_read_from_its_checkout_with_no_serve
     assert_eq!(asked[0].root, folder);
     assert_eq!(asked[0].head, "feature/login");
     assert_eq!(asked[0].base, "");
-}
-
-#[tokio::test]
-async fn saving_one_github_token_releases_only_its_own_record() {
-    let f = fleet().await;
-    let api = github().await;
-    let github = |id: &str, login| {
-        (
-            format!("credential/{id}"),
-            unmoved_credential(id, Service::GitHub, "9f3a", Some(login)),
-        )
-    };
-    unmoved(
-        &f.studio.mesh,
-        vec![github("1", "octo"), github("2", "other")],
-    )
-    .await;
-    assert_eq!(f.studio.mesh.scan("unmoved/credential/").len(), 2);
-    let studio = desk(&f.studio, &[]).await.github_api(&api);
-    // The fake GitHub says every token is octo's.
-    studio
-        .save_credential(&Service::GitHub, &SecretText::new(SECRET))
-        .await
-        .expect("saved");
-    let left: Vec<String> = f
-        .studio
-        .mesh
-        .scan("unmoved/credential/")
-        .into_iter()
-        .map(|(key, _)| key.to_string())
-        .collect();
-    assert_eq!(left, ["unmoved/credential/2"]);
-}
-
-#[tokio::test]
-async fn a_harness_variable_taken_out_drops_its_record_and_one_left_blank_keeps_it() {
-    let studio = create("Studio").await;
-    last_four(&studio.mesh).await;
-    let desk = desk(&studio, &[]).await;
-    let machine = studio.id.to_string();
-    let settings = |env: Vec<beep_proto::HarnessEnv>| beep_proto::HarnessSettings {
-        enabled: true,
-        program: String::new(),
-        home: String::new(),
-        args: Vec::new(),
-        env,
-    };
-    let blank = beep_proto::HarnessEnv {
-        name: "OPENAI_API_KEY".into(),
-        value: None,
-    };
-    desk.save_harness_settings_all(&machine, "codex", settings(vec![blank]), false)
-        .await
-        .expect("saves");
-    assert_eq!(studio.mesh.scan("unmoved/harness/").len(), 1);
-    // Taken out of the list: the record goes, so the node is not held for it.
-    desk.save_harness_settings_all(&machine, "codex", settings(Vec::new()), false)
-        .await
-        .expect("saves");
-    assert!(studio.mesh.scan("unmoved/harness/").is_empty());
 }
 
 #[tokio::test]

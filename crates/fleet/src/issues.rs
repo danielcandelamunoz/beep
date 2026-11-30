@@ -7,11 +7,10 @@ use crate::{
     nearest_first,
     records::{now_ms, projects, time},
 };
-use async_trait::async_trait;
 use beep_mesh::Mesh;
 use beep_projects::issues::{
-    HostGates, ImportedPlace, MachineName, MachineView, Machines, ProjectStore, host_of_url,
-    issue_view, list_open, list_open_prs, machine_view, pull_request_head, pull_request_view,
+    HostGates, ImportedPlace, MachineName, MachineView, host_of_url, issue_view, list_open,
+    list_open_prs, machine_view, pull_request_head, pull_request_view,
 };
 use beep_projects::model::plain_path;
 use beep_projects::{
@@ -19,14 +18,18 @@ use beep_projects::{
     imports::machine::Machine,
     model::{IssueHost, RepoName},
 };
-use beep_proto::{
-    GitItemKind, LabeledProjectLists, ProjectIssue, ProjectLists, ProjectPullRequest,
-    PullRequestHead, ThreadDetail,
-};
+use beep_proto::{GitItemKind, LabeledProjectLists, ProjectLists, PullRequestHead, ThreadDetail};
 use iroh::EndpointId;
 use std::str::FromStr;
 use std::{collections::HashMap, future::Future, sync::Arc};
 use uuid::Uuid;
+
+pub(crate) type DeskProject = (RepoName, Vec<ImportedPlace>);
+pub(crate) type DeskMachines = (
+    HashMap<EndpointId, Arc<dyn Shell>>,
+    Vec<MachineName>,
+    Arc<HostGates>,
+);
 
 /// A project's id on this desktop. The apps address a project by an id, and with no server to
 /// make one it comes from the name, the same on every desktop.
@@ -54,30 +57,34 @@ impl Desk {
         name: &str,
         local_only: bool,
     ) -> Result<(DeskProject, DeskMachines, bool)> {
-        let store = DeskProject::of(&self.mesh, name)?;
+        let (store, host, own) = desk_project(&self.mesh, name)?;
         let gates = &self.hosts.gates;
-        let local_answers = store.host.as_ref().is_none_or(|host| {
+        let local_answers = host.as_ref().is_none_or(|host| {
             !gates.is_paused(self.local(), host)
                 && gates
                     .preferred(host)
                     .is_none_or(|machine| machine == self.local())
         });
+        let is_on_local = store.1[..own]
+            .iter()
+            .any(|place| place.machine == Some(self.local()));
 
         if local_only
             && local_answers
-            && store.is_on(self.local())
+            && is_on_local
             && let Some(local) = self.local_machine().await
         {
-            return Ok((store, DeskMachines::of(&[local], gates), true));
+            return Ok((store, desk_machines(&[local], gates), true));
         }
 
+        let ids: Vec<EndpointId> = store.1.iter().filter_map(|place| place.machine).collect();
         let machines: Vec<Machine> = self
-            .seen_among(&store.machine_ids())
+            .seen_among(&ids)
             .await
             .into_iter()
             .map(|seen| seen.machine)
             .collect();
-        Ok((store, DeskMachines::of(&machines, gates), false))
+        Ok((store, desk_machines(&machines, gates), false))
     }
 
     /// Runs `read` against what reading the project's host needs, asking this Mac alone when the
@@ -96,24 +103,6 @@ impl Desk {
             }
             done => done,
         }
-    }
-
-    /// The project's open issues no task tracks.
-    pub async fn issues(&self, project: &str) -> Result<Vec<ProjectIssue>> {
-        self.host_first(project, |store, machines| async move {
-            let open = list_open(&store, &machines).await?;
-            Ok(open.into_iter().map(issue_view).collect())
-        })
-        .await
-    }
-
-    /// Every open pull request of the project, newest first.
-    pub async fn pull_requests(&self, project: &str) -> Result<Vec<ProjectPullRequest>> {
-        self.host_first(project, |store, machines| async move {
-            let listed = list_open_prs(&store, &machines).await?;
-            Ok(listed.into_iter().map(pull_request_view).collect())
-        })
-        .await
     }
 
     /// The branch pull request `number` is made from.
@@ -241,131 +230,59 @@ pub fn places(mesh: &beep_mesh::Mesh, project: &str) -> Vec<(iroh::EndpointId, S
         .unwrap_or_default()
 }
 
-/// One project, for reading its issues host: its checkouts nearest first, then the other
-/// machines with a repository on the same host, the order they are asked in. The host's CLI
-/// takes the repository by name, so any machine signed in to the host can read it.
-pub(crate) struct DeskProject {
-    name: RepoName,
-    host: Option<IssueHost>,
-    places: Vec<ImportedPlace>,
-    /// How many of `places` are the project's own checkouts.
-    own: usize,
-}
+fn desk_project(mesh: &Mesh, name: &str) -> Result<(DeskProject, Option<IssueHost>, usize)> {
+    let name = RepoName::from_str(name).map_err(|e| FleetError::refused(e.to_string()))?;
+    let all = projects(mesh);
+    let stored = all
+        .iter()
+        .find(|stored| stored.name.eq_ignore_ascii_case(&name.to_string()))
+        .ok_or(FleetError::NotFound)?;
+    let host = host_of_url(&stored.record.url);
+    let name = RepoName::from_repository_url(&stored.record.url).unwrap_or(name);
+    let mut own: Vec<EndpointId> = stored.places.keys().copied().collect();
+    nearest_first(mesh, &mut own, |machine| *machine);
+    let mut others: Vec<EndpointId> = Vec::new();
 
-impl DeskProject {
-    pub(crate) fn of(mesh: &Mesh, name: &str) -> Result<Self> {
-        let name = RepoName::from_str(name).map_err(|e| FleetError::refused(e.to_string()))?;
-        let all = projects(mesh);
-        let stored = all
+    if host.is_some() {
+        for machine in all
             .iter()
-            .find(|stored| stored.name.eq_ignore_ascii_case(&name.to_string()))
-            .ok_or(FleetError::NotFound)?;
-        let host = host_of_url(&stored.record.url);
-        let name = RepoName::from_repository_url(&stored.record.url).unwrap_or(name);
-        let mut own: Vec<EndpointId> = stored.places.keys().copied().collect();
-        nearest_first(mesh, &mut own, |machine| *machine);
-        let mut others: Vec<EndpointId> = Vec::new();
-
-        if host.is_some() {
-            for machine in all
-                .iter()
-                .filter(|other| host_of_url(&other.record.url) == host)
-                .flat_map(|other| other.places.keys())
-            {
-                if !own.contains(machine) && !others.contains(machine) {
-                    others.push(*machine);
-                }
+            .filter(|other| host_of_url(&other.record.url) == host)
+            .flat_map(|other| other.places.keys())
+        {
+            if !own.contains(machine) && !others.contains(machine) {
+                others.push(*machine);
             }
-
-            nearest_first(mesh, &mut others, |machine| *machine);
         }
 
-        let places = own
-            .iter()
-            .chain(&others)
-            .map(|machine| ImportedPlace {
-                url: stored.record.url.clone(),
-                machine: Some(*machine),
-            })
-            .collect();
-        Ok(Self {
-            name,
-            host,
-            places,
-            own: own.len(),
+        nearest_first(mesh, &mut others, |machine| *machine);
+    }
+
+    let places = own
+        .iter()
+        .chain(&others)
+        .map(|machine| ImportedPlace {
+            url: stored.record.url.clone(),
+            machine: Some(*machine),
         })
-    }
-
-    /// The machines that may read the project's host.
-    pub(crate) fn machine_ids(&self) -> Vec<EndpointId> {
-        self.places
-            .iter()
-            .filter_map(|place| place.machine)
-            .collect()
-    }
-
-    /// Whether the project has a checkout on `machine`.
-    pub(crate) fn is_on(&self, machine: EndpointId) -> bool {
-        self.places[..self.own]
-            .iter()
-            .any(|place| place.machine == Some(machine))
-    }
+        .collect();
+    Ok(((name, places), host, own.len()))
 }
 
-#[async_trait]
-impl ProjectStore for DeskProject {
-    fn name(&self) -> &RepoName {
-        &self.name
-    }
+fn desk_machines(machines: &[Machine], gates: &Arc<HostGates>) -> DeskMachines {
+    let mut shells = HashMap::new();
+    let mut names = Vec::new();
 
-    async fn imports(&self) -> anyhow::Result<Vec<ImportedPlace>> {
-        Ok(self.places.clone())
-    }
-}
-
-/// The online machines' shells, for reading a host through one of them.
-pub(crate) struct DeskMachines {
-    shells: HashMap<EndpointId, Arc<dyn Shell>>,
-    names: Vec<MachineName>,
-    gates: Arc<HostGates>,
-}
-
-impl DeskMachines {
-    pub(crate) fn of(machines: &[Machine], gates: &Arc<HostGates>) -> Self {
-        let mut shells = HashMap::new();
-        let mut names = Vec::new();
-
-        for machine in machines {
-            let Ok(id) = machine.id.parse::<EndpointId>() else {
-                continue;
-            };
-            names.push(MachineName {
-                id,
-                name: machine.name.clone(),
-            });
-            if let Some(shell) = &machine.shell {
-                shells.insert(id, shell.clone());
-            }
-        }
-        Self {
-            shells,
-            names,
-            gates: gates.clone(),
+    for machine in machines {
+        let Ok(id) = machine.id.parse::<EndpointId>() else {
+            continue;
+        };
+        names.push(MachineName {
+            id,
+            name: machine.name.clone(),
+        });
+        if let Some(shell) = &machine.shell {
+            shells.insert(id, shell.clone());
         }
     }
-}
-
-#[async_trait]
-impl Machines for DeskMachines {
-    fn shell(&self, machine: &EndpointId) -> Option<Arc<dyn Shell>> {
-        self.shells.get(machine).cloned()
-    }
-
-    async fn names(&self) -> Vec<MachineName> {
-        self.names.clone()
-    }
-
-    fn gates(&self) -> Option<&HostGates> {
-        Some(&self.gates)
-    }
+    (shells, names, gates.clone())
 }

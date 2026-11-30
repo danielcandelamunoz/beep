@@ -4,11 +4,11 @@
 
 use super::Hosts;
 pub use super::host::{Repo, RepoUrlError};
-use super::{Caller, board::Login, github, host::HostError};
+use super::{board::Login, github, host::HostError};
+use crate::commands::parse::RepoReply;
 use beep_proto::Service;
 use futures::future::join_all;
 use secrecy::ExposeSecret;
-use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
@@ -18,29 +18,6 @@ use std::{
 
 /// How long an answer from the host is kept.
 const KEEP: Duration = Duration::from_secs(3600);
-
-#[derive(Debug, Deserialize)]
-struct RepoReply {
-    #[serde(default)]
-    permissions: Option<Permissions>,
-}
-
-/// What GitHub and Forgejo both say the token may do on a repository.
-#[derive(Debug, Default, Deserialize)]
-struct Permissions {
-    #[serde(default)]
-    admin: bool,
-    #[serde(default)]
-    push: bool,
-}
-
-impl RepoReply {
-    fn writable(&self) -> bool {
-        self.permissions
-            .as_ref()
-            .is_some_and(|can| can.push || can.admin)
-    }
-}
 
 struct Answer {
     /// Which tokens it was asked with, see [`fingerprint`].
@@ -118,12 +95,7 @@ async fn check(hosts: &dyn Hosts, logins: &[Login<'_>], repo: &Repo) -> Option<b
             continue;
         };
 
-        let caller = Caller {
-            client: &client,
-            calls: hosts.calls(),
-            host: &repo.host,
-            token: login.secret,
-        };
+        let caller = hosts.caller(&client, &repo.host, login.secret);
 
         match caller.get::<RepoReply>(&url).await {
             Ok(reply) if reply.writable() => {

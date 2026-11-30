@@ -8,15 +8,14 @@ use crate::{
     },
 };
 use async_trait::async_trait;
-use beep_mesh::Mesh;
 use beep_projects::{
     branches::{READ_LIMIT, run_script},
     imports::{
+        ImportStore,
         hosts::forgejo_of,
         preview::{parse_remotes, remotes_script},
         records::{ImportRow, NewImport},
-        repo::{RepoRef, renamed_remote},
-        store::ImportStore,
+        repo::{RepoRef, remote_key, renamed_remote},
     },
     model::{RepoName, plain_path},
 };
@@ -158,20 +157,9 @@ pub(super) fn row(stored: &Stored, machine: EndpointId, place: &Place) -> Import
     }
 }
 
-/// The projects as the import code reads and writes them: `project/<name>` and one
-/// `project/<name>/<machine>` per checkout in the mesh.
-pub(crate) struct MeshStore {
-    mesh: Mesh,
-}
-
-impl MeshStore {
-    pub(crate) fn new(mesh: &Mesh) -> Self {
-        Self { mesh: mesh.clone() }
-    }
-
-    pub(crate) fn rows(&self) -> Vec<ImportRow> {
-        let stored = projects(&self.mesh);
-        stored
+impl Desk {
+    pub(crate) fn import_rows(&self) -> Vec<ImportRow> {
+        projects(&self.mesh)
             .iter()
             .flat_map(|stored| {
                 stored
@@ -183,7 +171,7 @@ impl MeshStore {
     }
 
     /// Makes the project's own key if it is not there, with `url`.
-    async fn ensure(&self, name: &str, url: &str) -> anyhow::Result<()> {
+    async fn ensure_project(&self, name: &str, url: &str) -> anyhow::Result<()> {
         let key = project_key(name);
         let mut record = read::<ProjectRecord>(&self.mesh, &key).unwrap_or_default();
 
@@ -210,106 +198,43 @@ impl MeshStore {
                             .flat_map(|rename| [&rename.from, &rename.to]),
                     )
                     .any(|known| {
-                        beep_projects::imports::repo::remote_key(known).is_some_and(|known| {
-                            Some(known) == beep_projects::imports::repo::remote_key(url)
-                        })
+                        remote_key(known).is_some_and(|known| Some(known) == remote_key(url))
                     })
             })
             .or_else(|| find_project(&self.mesh, project))
             .map_or_else(|| project.to_owned(), |stored| stored.name)
     }
-
-    /// A record that is not written leaves the import standing; the next session writes it.
-    async fn sync_project(&self, name: &str) {
-        let Some(stored) = find_project(&self.mesh, name) else {
-            return;
-        };
-
-        if let Err(e) = sync_checkouts(&self.mesh, &stored).await {
-            log::warn!("{name} does not sync yet: {e}");
-        }
-    }
-
-    fn stored_row(&self, name: &str, machine: EndpointId) -> anyhow::Result<ImportRow> {
-        let stored = find_project(&self.mesh, name).ok_or_else(|| anyhow::anyhow!("not stored"))?;
-        let place = stored
-            .places
-            .get(&machine)
-            .ok_or_else(|| anyhow::anyhow!("not stored"))?;
-        Ok(row(&stored, machine, place))
-    }
 }
 
 #[async_trait]
-impl ImportStore for MeshStore {
-    async fn imports(&self) -> anyhow::Result<Vec<ImportRow>> {
-        Ok(self.rows())
+impl ImportStore for Desk {
+    fn imports(&self) -> Vec<ImportRow> {
+        self.import_rows()
     }
 
     async fn save_import(&self, import: NewImport<'_>) -> anyhow::Result<ImportRow> {
         let machine = import.endpoint.parse::<EndpointId>()?;
         let _write = WRITES.lock().await;
         let name = self.name_of_repo(import.project, import.url);
-        self.ensure(&name, import.url).await?;
+        self.ensure_project(&name, import.url).await?;
         let key = place_key(&name, machine);
         let old = read::<Place>(&self.mesh, &key);
         let place = Place {
             folder: import.folder.to_owned(),
             // Moving a checkout keeps when it was first imported.
             imported_ms: old.as_ref().map_or_else(now_ms, |old| old.imported_ms),
-            fork: old.and_then(|old| old.fork),
+            fork: import.fork.map(ToString::to_string),
         };
         write(&self.mesh, key, Some(&place)).await?;
-        self.sync_project(&name).await;
-        self.stored_row(&name, machine)
-    }
-
-    async fn link_import(&self, import: NewImport<'_>) -> anyhow::Result<bool> {
-        let machine = import.endpoint.parse::<EndpointId>()?;
-        let _write = WRITES.lock().await;
-        let name = self.name_of_repo(import.project, import.url);
-        let key = place_key(&name, machine);
-
-        if self.mesh.get(&key).is_some() {
-            return Ok(false);
+        if let Some(stored) = find_project(&self.mesh, &name) {
+            if let Err(e) = sync_checkouts(&self.mesh, &stored).await {
+                log::warn!("{name} does not sync yet: {e}");
+            }
+            if let Some(place) = stored.places.get(&machine) {
+                return Ok(row(&stored, machine, place));
+            }
         }
-
-        self.ensure(&name, import.url).await?;
-        let place = Place {
-            folder: import.folder.to_owned(),
-            imported_ms: now_ms(),
-            fork: None,
-        };
-        write(&self.mesh, key, Some(&place)).await?;
-        self.sync_project(&name).await;
-        Ok(true)
-    }
-
-    async fn set_import_fork(
-        &self,
-        project: &str,
-        endpoint: &str,
-        fork: Option<&RepoName>,
-    ) -> anyhow::Result<()> {
-        let machine = endpoint.parse::<EndpointId>()?;
-        let _write = WRITES.lock().await;
-        let key = place_key(
-            &find_project(&self.mesh, project)
-                .map_or_else(|| project.to_owned(), |stored| stored.name),
-            machine,
-        );
-        let Some(mut place) = read::<Place>(&self.mesh, &key) else {
-            return Ok(());
-        };
-        let fork = fork.map(ToString::to_string);
-
-        if place.fork == fork {
-            return Ok(());
-        }
-
-        place.fork = fork;
-        write(&self.mesh, key, Some(&place)).await?;
-        Ok(())
+        anyhow::bail!("not stored")
     }
 }
 

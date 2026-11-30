@@ -1,4 +1,6 @@
-use crate::bundle::{MachineEntry, Manifest};
+#[cfg(test)]
+use crate::bundle::MachineEntry;
+use crate::bundle::Manifest;
 use crate::redact::{RedactError, redact};
 use std::env;
 use std::fmt::Write;
@@ -41,14 +43,7 @@ pub enum IssueError {
 /// Redacts `manifest.text` itself and fails closed if it cannot.
 pub fn issue(manifest: &Manifest, reference: &str) -> Result<Issue, RedactError> {
     let text = quote_mentions(&redact(&manifest.text)?);
-    let mut body = String::new();
-
-    for line in text.lines() {
-        body.push_str("> ");
-        body.push_str(line);
-        body.push('\n');
-    }
-
+    let mut body: String = text.lines().map(|l| format!("> {l}\n")).collect();
     if body.is_empty() {
         body.push_str(">\n");
     }
@@ -57,18 +52,31 @@ pub fn issue(manifest: &Manifest, reference: &str) -> Result<Issue, RedactError>
     let short: String = sender.chars().take(SHORT_ID).collect();
     let _ = writeln!(body, "\nReference: {reference}");
     let _ = writeln!(body, "Device: {short}");
+    let app_ver = plain(&manifest.app_version);
     let _ = writeln!(
         body,
         "App: {} {}",
         plain(&manifest.app),
-        or_unknown(&plain(&manifest.app_version))
+        if app_ver.is_empty() {
+            "unknown"
+        } else {
+            &app_ver
+        }
     );
 
     if !manifest.machines.is_empty() {
         body.push_str("\nMachines:\n");
-
-        for machine in &manifest.machines {
-            let _ = writeln!(body, "- {}", machine_line(machine));
+        for m in &manifest.machines {
+            let ver = plain(&m.version);
+            let _ = writeln!(
+                body,
+                "- {}, {} {}, {}: {}",
+                m.kind,
+                plain(&m.os),
+                plain(&m.os_version),
+                if ver.is_empty() { "unknown" } else { &ver },
+                m.answer.word()
+            );
         }
     }
 
@@ -105,31 +113,12 @@ fn quote_mentions(text: &str) -> String {
     out
 }
 
-fn machine_line(m: &MachineEntry) -> String {
-    format!(
-        "{}, {} {}, {}: {}",
-        m.kind,
-        plain(&m.os),
-        plain(&m.os_version),
-        or_unknown(&plain(&m.version)),
-        m.answer.word()
-    )
-}
-
 /// Remote strings reach a public page: one line of plain characters, capped.
 fn plain(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | ' '))
         .take(FIELD_MAX)
         .collect()
-}
-
-fn or_unknown(version: &str) -> &str {
-    if version.is_empty() {
-        "unknown"
-    } else {
-        version
-    }
 }
 
 /// `gh` (`gh.exe` on Windows) in a `PATH` folder.
@@ -158,7 +147,12 @@ pub async fn gh_signed_in(gh: &Path) -> bool {
 pub async fn open_issue(gh: &Path, issue: &Issue) -> Result<String, IssueError> {
     timeout(OPEN_LIMIT, async {
         match create(gh, issue, true).await {
-            Err(IssueError::Failed(stderr)) if label_missing(&stderr) => {
+            Err(IssueError::Failed(stderr))
+                if {
+                    let s = stderr.to_lowercase();
+                    s.contains("not found") && s.contains("label")
+                } =>
+            {
                 create(gh, issue, false).await
             }
             other => other,
@@ -166,11 +160,6 @@ pub async fn open_issue(gh: &Path, issue: &Issue) -> Result<String, IssueError> 
     })
     .await
     .unwrap_or(Err(IssueError::TimedOut))
-}
-
-fn label_missing(stderr: &str) -> bool {
-    let stderr = stderr.to_lowercase();
-    stderr.contains("not found") && stderr.contains("label")
 }
 
 async fn create(gh: &Path, issue: &Issue, label: bool) -> Result<String, IssueError> {

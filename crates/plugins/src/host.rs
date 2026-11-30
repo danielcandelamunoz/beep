@@ -201,9 +201,7 @@ impl Host {
             visible,
         });
     }
-}
 
-impl Host {
     /// The folder plugins are installed in.
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -220,32 +218,30 @@ impl Host {
 
     /// Turns a plugin on or off. Its status shows the change when this returns.
     pub fn set_enabled(&self, id: &PluginId, enabled: bool) -> Result<(), ManageError> {
-        let managing = locked(&self.managing);
-        let manifest = self.installed_manifest(id)?;
-        self.managed
-            .update(id, Some(&manifest), |record| record.enabled = enabled)
-            .map_err(ManageError::io("cannot save the plugin's record"))?;
-        drop(managing);
-        self.refresh(id);
-
-        Ok(())
+        self.edit_record(id, |_, record| record.enabled = enabled)
     }
 
     /// Allows every permission the plugin's manifest asks for, and turns it on.
     /// Only the user may call this, from the page that shows what is asked.
     pub fn approve(&self, id: &PluginId) -> Result<(), ManageError> {
+        self.edit_record(id, |manifest, record| {
+            record.enabled = true;
+            record.approved = crate::managed::sorted(&manifest.permissions);
+        })
+    }
+
+    fn edit_record(
+        &self,
+        id: &PluginId,
+        edit: impl FnOnce(&Manifest, &mut Record),
+    ) -> Result<(), ManageError> {
         let managing = locked(&self.managing);
         let manifest = self.installed_manifest(id)?;
-        let approved = crate::managed::sorted(&manifest.permissions);
         self.managed
-            .update(id, Some(&manifest), |record| {
-                record.enabled = true;
-                record.approved = approved;
-            })
+            .update(id, Some(&manifest), |record| edit(&manifest, record))
             .map_err(ManageError::io("cannot save the plugin's record"))?;
         drop(managing);
         self.refresh(id);
-
         Ok(())
     }
 
@@ -326,17 +322,18 @@ impl Host {
     /// Call it after writing files into a plugin's folder.
     pub fn refresh(&self, id: &PluginId) {
         let (done, finished) = mpsc::channel();
-        let sent = self.events.send(Event::Refresh {
-            id: id.clone(),
-            done,
-        });
-        if sent.is_ok() {
+        if self
+            .events
+            .send(Event::Refresh {
+                id: id.clone(),
+                done,
+            })
+            .is_ok()
+        {
             let _ = finished.recv();
         }
     }
-}
 
-impl Host {
     /// Tells the plugins which slots are on the page now and with what context.
     /// The page sends what changed since its last batch.
     pub fn set_instances(&self, batch: InstanceBatch) -> Result<(), InstanceError> {
@@ -356,9 +353,7 @@ impl Host {
 
         Ok(())
     }
-}
 
-impl Host {
     /// Calls a tool a plugin provides, on the plugin's thread, and returns its
     /// result. The plugin must be running (a plugin that waits for its slot starts
     /// for the call) and the arguments must fit the tool's schema. A promise
@@ -695,22 +690,16 @@ impl Supervisor {
         placements: Vec<Placement>,
         assets: Vec<Asset>,
     ) {
-        let current = self.running.get(&id).map(|running| running.generation);
-        if current != Some(generation) {
-            return;
+        if self.running.get(&id).map(|r| r.generation) == Some(generation) {
+            self.shown.insert(id, Shown { placements, assets });
+            self.publish();
         }
-
-        self.shown.insert(id, Shown { placements, assets });
-        self.publish();
     }
 
     fn note_wanted(&mut self, id: PluginId, generation: u64, topics: Vec<Topic>) {
-        let Some(running) = self.running.get(&id) else {
+        let Some(running) = self.running.get(&id).filter(|r| r.generation == generation) else {
             return;
         };
-        if running.generation != generation {
-            return;
-        }
 
         // A plugin that just subscribed to a `ui.*` topic gets its latest value.
         let known = self
@@ -718,8 +707,9 @@ impl Supervisor {
             .get(&id)
             .filter(|held| held.generation == generation);
         for topic in topics.iter().filter(|topic| topic.is_local()) {
-            let is_new = known.is_none_or(|held| !held.topics.contains(topic));
-            if is_new && let Some(latest) = self.local.get(topic) {
+            if known.is_none_or(|held| !held.topics.contains(topic))
+                && let Some(latest) = self.local.get(topic)
+            {
                 running.send(latest.clone());
             }
         }
@@ -730,14 +720,11 @@ impl Supervisor {
 
     /// A plugin that failed or went over budget shows and follows nothing.
     fn note_stopped(&mut self, id: &PluginId, generation: u64, reason: String) {
-        let current = self.running.get(id).map(|running| running.generation);
-        if current != Some(generation) {
-            return;
+        if self.running.get(id).map(|r| r.generation) == Some(generation) {
+            locked(&self.published.registry).move_to(id, Lifecycle::Stopped(reason));
+            self.stop_plugin(id);
+            self.clear(id);
         }
-
-        locked(&self.published.registry).move_to(id, Lifecycle::Stopped(reason));
-        self.stop_plugin(id);
-        self.clear(id);
     }
 
     /// Drops what a plugin showed and followed.
@@ -924,20 +911,17 @@ impl Supervisor {
                     lifecycle,
                 );
                 self.reconcile_one(&id, now);
-
-                let current = locked(&self.published.registry).lifecycle(&id).cloned();
-                if !matches!(
-                    current,
-                    Some(Lifecycle::Running | Lifecycle::IdleGrace(_) | Lifecycle::Stopped(_))
-                        | None
-                ) {
+                if !self.running.contains_key(&id) {
                     self.clear(&id);
                 }
             }
             Err(error) => {
                 emit(&id, Level::Error, &format!("stopped: {error}"));
                 self.plans.remove(&id);
-                let record = self.managed.record(&id);
+                let (approved, source, enabled) = match self.managed.record(&id) {
+                    Some(r) => (r.approved, r.origin, r.enabled),
+                    None => (Vec::new(), Origin::Local, true),
+                };
                 locked(&self.published.registry).set(
                     id.clone(),
                     Info {
@@ -945,16 +929,11 @@ impl Supervisor {
                         version: semver::Version::new(0, 0, 0),
                         description: String::new(),
                         permissions: Vec::new(),
-                        approved: record
-                            .as_ref()
-                            .map(|record| record.approved.clone())
-                            .unwrap_or_default(),
-                        source: record
-                            .as_ref()
-                            .map_or(Origin::Local, |record| record.origin.clone()),
+                        approved,
+                        source,
                         tools: Vec::new(),
                         style: Style::new(),
-                        enabled: record.is_none_or(|record| record.enabled),
+                        enabled,
                     },
                     Lifecycle::Stopped(error.to_string()),
                 );
@@ -979,10 +958,8 @@ impl Supervisor {
         let lifecycle = locked(&self.published.registry).lifecycle(id).cloned();
 
         match lifecycle {
-            Some(Lifecycle::Waiting) => {
-                if triggered(activation, &self.instances, &self.local) {
-                    self.start_plugin(id);
-                }
+            Some(Lifecycle::Waiting) if triggered(activation, &self.instances, &self.local) => {
+                self.start_plugin(id);
             }
             Some(Lifecycle::Running)
                 if idles(activation) && !holds(activation, &self.instances) =>
@@ -998,14 +975,7 @@ impl Supervisor {
                 locked(&self.published.registry).move_to(id, Lifecycle::Waiting);
                 self.clear(id);
             }
-            Some(
-                Lifecycle::Running
-                | Lifecycle::IdleGrace(_)
-                | Lifecycle::Stopped(_)
-                | Lifecycle::Disabled
-                | Lifecycle::NeedsApproval(_),
-            )
-            | None => {}
+            _ => {}
         }
     }
 

@@ -181,19 +181,15 @@ async fn machine(machines: Arc<Machines>, mesh: Mesh, id: EndpointId, out: mpsc:
 /// The name of the project whose checkout on `machine` holds `cwd`, such as `org/web`, the
 /// deepest when checkouts nest.
 pub fn project_at(mesh: &Mesh, machine: EndpointId, cwd: &str) -> Option<String> {
-    let cwd = normal(cwd);
-    if cwd.is_empty() {
-        return None;
-    }
-
-    projects(mesh)
-        .into_iter()
-        .filter_map(|stored| {
-            let folder = normal(&stored.places.get(&machine)?.folder);
-            (!folder.is_empty() && within(&cwd, &folder)).then_some((folder.len(), stored.name))
-        })
-        .max_by_key(|(depth, _)| *depth)
-        .map(|(_, name)| name)
+    let all = projects(mesh);
+    let places = all.iter().filter_map(|stored| {
+        Some((
+            stored.name.as_str(),
+            "",
+            stored.places.get(&machine)?.folder.as_str(),
+        ))
+    });
+    project_holding("", cwd, None, places).map(str::to_owned)
 }
 
 /// The project among `places` (`(project, machine_id, folder)`) whose checkout on `machine`

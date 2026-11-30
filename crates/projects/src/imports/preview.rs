@@ -4,9 +4,8 @@ use super::{
     ImportError,
     machine::Machine,
     place,
-    records::{ImportRow, NewImport},
+    records::{ImportRow, ImportStore, NewImport},
     repo::{Host, RepoRef},
-    store::ImportStore,
 };
 use crate::{
     branches::{READ_LIMIT, branches_with_work, my_prs, read_branches, run_script},
@@ -98,7 +97,7 @@ async fn candidates_on(
     candidates.extend(place::checkout_folder(machine.folders(), repo));
 
     if let Some(sessions) = &machine.sessions {
-        match timeout(FOUND_LIMIT, sessions.found(FOUND_FOLDERS)).await {
+        match timeout(FOUND_LIMIT, sessions(FOUND_FOLDERS)).await {
             Ok(Ok(found)) => {
                 let names: Vec<String> = [Some(repo), fork]
                     .into_iter()
@@ -280,7 +279,7 @@ pub async fn checkout_for_worktree(
 ) -> Result<Option<String>, ImportError> {
     let repo = RepoRef::parse(input, servers)?;
     let project = repo.project();
-    let imports = store.imports().await?;
+    let imports = store.imports();
 
     if let Some(row) = imports
         .iter()
@@ -296,11 +295,12 @@ pub async fn checkout_for_worktree(
         return Ok(None);
     };
     store
-        .link_import(NewImport {
+        .save_import(NewImport {
             project: &project,
             endpoint,
             folder: &found.folder,
             url: &repo.web_url(),
+            fork: None,
         })
         .await?;
     Ok(Some(found.folder))

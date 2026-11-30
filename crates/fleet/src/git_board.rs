@@ -313,7 +313,7 @@ impl Desk {
                 async move {
                     let answer = match self.unreached(login) {
                         Some(answer) => Some(answer),
-                        None => ask(&self.hosts, client, login).await,
+                        None => ask(&self.hosts.http, client, login).await,
                     };
                     Step::Host { index, answer }
                 }

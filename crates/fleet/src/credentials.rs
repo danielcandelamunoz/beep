@@ -12,7 +12,6 @@ use crate::{
     desk::Desk,
     error::{FleetError, Result},
     peer::probe,
-    records::{UNMOVED_CREDENTIAL, Unmoved, unmoved_credential},
     records::{WRITES, now_ms, time},
 };
 use beep_mesh::{DeviceStatus, Key};
@@ -249,70 +248,7 @@ impl Desk {
             });
         }
 
-        out.extend(self.unmoved(&out));
         out
-    }
-
-    /// Credentials an account move found on its server with no value to bring: shown as ones to
-    /// enter again, until one is saved for the same service.
-    fn unmoved(&self, listed: &[Credential]) -> Vec<Credential> {
-        let saved = self.saved();
-        let held: Vec<&Service> = saved.iter().map(|saved| &saved.service).collect();
-        let logins: Vec<&str> = saved
-            .iter()
-            .filter_map(|saved| Some(saved.github.as_ref()?.login.as_str()))
-            .collect();
-        let mut kept: Vec<Credential> = self
-            .unmoved_credentials()
-            .into_iter()
-            .map(|(_, credential)| credential)
-            .filter(|credential| {
-                if credential.service == Service::GitHub {
-                    // One record per account: it waits for its own token.
-                    return !credential
-                        .account
-                        .as_deref()
-                        .map_or(!logins.is_empty(), |login| {
-                            logins.iter().any(|saved| saved.eq_ignore_ascii_case(login))
-                        });
-                }
-
-                !held.contains(&&credential.service)
-            })
-            .filter(|credential| !listed.iter().any(|row| row.id == credential.id))
-            .collect();
-        kept.sort_by(|a, b| a.id.cmp(&b.id));
-        kept
-    }
-
-    /// The records of credentials the account move left to enter again.
-    fn unmoved_credentials(&self) -> Vec<(Key, Credential)> {
-        crate::records::scan::<Unmoved>(&self.mesh, UNMOVED_CREDENTIAL)
-            .into_iter()
-            .filter_map(|(key, record)| match record {
-                Unmoved::Credential(credential) => Some((key, credential)),
-                Unmoved::HarnessEnv { .. } => None,
-            })
-            .collect()
-    }
-
-    /// Drops the record of the credential just saved for `service`, so nodes may take the mesh's
-    /// value. GitHub has several accounts, so only the record of `login` goes, or one that does
-    /// not say whose it is; the others wait for their own token.
-    async fn settle_unmoved(&self, service: &Service, login: Option<&str>) -> Result<()> {
-        for (key, credential) in self.unmoved_credentials() {
-            let same = credential.service == *service;
-            let whose = match (login, credential.account.as_deref()) {
-                (Some(saved), Some(record)) => saved.eq_ignore_ascii_case(record),
-                _ => true,
-            };
-
-            if same && whose {
-                self.mesh.set(key, None).await?;
-            }
-        }
-
-        Ok(())
     }
 
     /// Checks `secret` with its host and saves it. A GitHub token is saved as the account it signs
@@ -360,7 +296,6 @@ impl Desk {
         }
 
         crate::records::write(&self.mesh, key(&id), Some(&value)).await?;
-        self.settle_unmoved(service, None).await?;
         Ok(Credential {
             id,
             service: service.clone(),
@@ -403,7 +338,6 @@ impl Desk {
             kept.push((saved.id, saved.secret, account));
         }
 
-        let saved_login = login.clone();
         kept.push((
             id.clone(),
             secret.clone(),
@@ -414,8 +348,6 @@ impl Desk {
             },
         ));
         self.write_github(kept).await?;
-        self.settle_unmoved(&Service::GitHub, Some(&saved_login))
-            .await?;
         self.github_accounts()
             .into_iter()
             .find(|a| a.id == id)
@@ -550,15 +482,7 @@ impl Desk {
         let _write = WRITES.lock().await;
         let saved = self.saved();
         let Some(removed) = saved.iter().find(|saved| saved.id == id) else {
-            // One an account move left to enter again.
-            let record = unmoved_credential(id);
-
-            if self.mesh.get(&record).is_none() {
-                return Err(FleetError::NotFound);
-            }
-
-            self.mesh.set(record, None).await?;
-            return Ok(());
+            return Err(FleetError::NotFound);
         };
 
         if removed.github.is_none() {

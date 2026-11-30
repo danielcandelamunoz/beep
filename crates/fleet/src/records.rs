@@ -8,10 +8,7 @@ use crate::error::Result;
 pub(crate) use beep_mesh::values::{decode, read, scan};
 use beep_mesh::{Key, Mesh};
 pub(crate) use beep_proto::node::mesh_state::Place;
-use beep_proto::{
-    Credential,
-    node::mesh_state::{ProjectSyncSettings, StateValue, SyncSpec},
-};
+use beep_proto::node::mesh_state::{ProjectSyncSettings, StateValue, SyncSpec};
 use chrono::{DateTime, Utc};
 use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
@@ -28,29 +25,6 @@ pub(crate) static WRITES: AsyncMutex<()> = AsyncMutex::const_new(());
 /// `project/<org/repo>/<machine>`, so two desktops that import it on different machines never
 /// overwrite each other.
 pub use beep_proto::node::mesh_state::ProjectRecord;
-
-/// What an `unmoved/...` record says: a value an account moved from a server held that the mesh
-/// has none of. Settings lists it to enter again, and a node counts it as the mesh holding that
-/// family.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) enum Unmoved {
-    /// A credential, shown with its last four characters.
-    Credential(Credential),
-    /// The name of an env var of a harness, never its value.
-    HarnessEnv { agent: String, name: String },
-}
-
-impl StateValue for Unmoved {}
-
-pub(crate) const UNMOVED_CREDENTIAL: &str = "unmoved/credential/";
-
-pub(crate) fn unmoved_credential(id: &str) -> Key {
-    Key::Unmoved(format!("credential/{id}"))
-}
-
-pub(crate) fn unmoved_env(agent: &str, name: &str) -> Key {
-    Key::Unmoved(format!("harness/{agent}/{name}"))
-}
 
 /// `group/<id>`: folders the sidebar lists projects under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,15 +171,7 @@ pub(crate) async fn write<T: StateValue>(mesh: &Mesh, key: Key, value: Option<&T
     Ok(())
 }
 
-pub(crate) fn now_ms() -> u64 {
-    u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis(),
-    )
-    .unwrap_or(u64::MAX)
-}
+pub(crate) use beep_proto::now_ms;
 
 pub(crate) fn at(ms: u64) -> DateTime<Utc> {
     i64::try_from(ms)

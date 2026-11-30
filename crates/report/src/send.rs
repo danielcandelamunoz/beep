@@ -2,12 +2,13 @@
 
 use beep_proto::ApiError;
 use beep_proto::report::{
-    DEFAULT_SERVER, KEY_HEADER, PATH, Receipt, SIGNATURE_HEADER, TIME_HEADER, signed_message,
+    DEFAULT_SERVER, KEY_HEADER, PATH, Receipt, SIGNATURE_HEADER, TIME_HEADER, now_ms,
+    signed_message,
 };
 use iroh::SecretKey;
 use reqwest::header::CONTENT_TYPE;
 use std::env::{self, VarError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use thiserror::Error;
 use url::{ParseError, Url};
 
@@ -50,11 +51,7 @@ pub fn server_url() -> Result<Url, SendError> {
 
 /// Posts `body` to `base` + `/v1/reports`, signed by `key`.
 pub async fn send(base: &Url, body: Vec<u8>, key: &SecretKey) -> Result<Receipt, SendError> {
-    // A clock before 1970 signs time 0, which the server refuses as off.
-    let at_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0);
+    let at_ms = now_ms();
     let signature = key.sign(&signed_message(&body, at_ms));
     let url = format!("{}{PATH}", base.as_str().trim_end_matches('/'));
     let reply = beep_proto::https::client()

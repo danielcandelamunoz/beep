@@ -18,7 +18,7 @@ use futures::future::join_all;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::time::timeout;
 
@@ -31,8 +31,6 @@ const EXTERNAL_LIMIT: u32 = 20;
 const CONVERSATIONS_LIMIT: u32 = 100;
 /// The page size used when asking each machine for project history.
 pub const MAX_PROJECT_SESSIONS: usize = 50;
-/// A node slower than this to list a project's sessions is logged.
-const SLOW_NODE: Duration = Duration::from_secs(1);
 
 /// A session Beep runs, and the session that started it when an agent did.
 #[derive(Debug, Clone)]
@@ -43,20 +41,7 @@ pub struct Linked {
     pub reviewer: bool,
 }
 
-/// `beep_sessions`, with who started each: what an app needs to nest a
-/// child under its parent.
-/// With `reviewers`, also the running reviewers that have a parent.
-pub async fn linked_sessions<S: Sessions + ?Sized>(
-    node: &S,
-    host: &Host,
-    reviewers: bool,
-) -> Vec<Linked> {
-    listed_sessions(node, host, reviewers)
-        .await
-        .unwrap_or_default()
-}
-
-/// `linked_sessions`, or `None` when the node's list failed, so a caller that
+/// `beep_sessions`, with who started each, or `None` when the node's list failed, so a caller that
 /// keeps what it listed before can tell a failure from a machine with none.
 pub async fn listed_sessions<S: Sessions + ?Sized>(
     node: &S,
@@ -177,29 +162,6 @@ async fn outside<S: Sessions + ?Sized>(node: &S, host: &Host, agent: &str) -> Ve
             Vec::new()
         }
     }
-}
-
-/// The sessions coding agents ran in `folders` on one node, as a project lists them.
-pub async fn project_sessions<S: Sessions + ?Sized>(
-    node: &S,
-    host: &Host,
-    folders: Vec<String>,
-) -> Vec<MachineSession> {
-    let started = Instant::now();
-    let (past, owned) = tokio::join!(
-        project_history_rows(node, host, folders),
-        linked_sessions(node, host, true),
-    );
-
-    if started.elapsed() >= SLOW_NODE {
-        tracing::info!(
-            "project sessions listed slowly; node={} ms={}",
-            host.id,
-            started.elapsed().as_millis()
-        );
-    }
-
-    merge_owned(past.unwrap_or_default(), owned)
 }
 
 /// What a node's history holds of the sessions that ran in `folders`, as past sessions: the

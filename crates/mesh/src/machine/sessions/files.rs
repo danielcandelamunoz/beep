@@ -1,21 +1,20 @@
 use super::{
     IMAGE_TIMEOUT, NodeFile, NodeShare, NodeWork, Picture, READ_TIMEOUT, Reading, SHARE_TIMEOUT,
-    Sessions, WorkRead, WorkWrite, ask, hinted, once,
+    Sessions, WorkRead, WorkWrite, ask, hinted, once, work_reply,
 };
 use crate::{MeshError, PeerClient, machine::unexpected};
 use beep_proto::{
-    CustomAgent, ListWorkTree, WorkFolder, WorkTree,
-    node::agent::{LspDefinitions, RelPath, SESSIONS_PROTOCOL, SessionsReply, SessionsRequest},
-};
-use beep_proto::{
-    SessionId,
-    node::{LinkRx, LinkTx},
+    CustomAgent, ListWorkTree, SessionId, WorkFolder, WorkTree,
+    node::{
+        LinkRx, LinkTx,
+        agent::{LspDefinitions, RelPath, SESSIONS_PROTOCOL, SessionsReply, SessionsRequest},
+    },
 };
 use std::time::Duration;
 
 /// The picture `key` of `session`'s transcript; `None` when the node no longer has it.
-pub async fn image<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn image(
+    node: &PeerClient,
     session: &SessionId,
     key: &str,
 ) -> Result<Option<Picture>, MeshError> {
@@ -29,8 +28,8 @@ pub async fn image<S: Sessions + ?Sized>(
 /// `image` made small on the node, so only the thumbnail crosses the
 /// network. A node from before thumbnails closes the stream: the caller
 /// then asks for the whole picture.
-pub async fn thumb<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn thumb(
+    node: &PeerClient,
     session: &SessionId,
     key: &str,
 ) -> Result<Option<Picture>, MeshError> {
@@ -41,8 +40,8 @@ pub async fn thumb<S: Sessions + ?Sized>(
     picture(node, request).await
 }
 
-async fn picture<S: Sessions + ?Sized>(
-    node: &S,
+async fn picture(
+    node: &PeerClient,
     request: SessionsRequest,
 ) -> Result<Option<Picture>, MeshError> {
     match node.sessions(request, Reading::Once, IMAGE_TIMEOUT).await? {
@@ -53,11 +52,7 @@ async fn picture<S: Sessions + ?Sized>(
 }
 
 /// Part of the media file `path` on the node, from `offset`.
-pub async fn media<S: Sessions + ?Sized>(
-    node: &S,
-    path: &str,
-    offset: u64,
-) -> Result<NodeFile, MeshError> {
+pub async fn media(node: &PeerClient, path: &str, offset: u64) -> Result<NodeFile, MeshError> {
     let request = SessionsRequest::File {
         path: path.to_owned(),
         offset,
@@ -68,7 +63,7 @@ pub async fn media<S: Sessions + ?Sized>(
 /// Lets this device fetch the media file `path` on the node over
 /// iroh-blobs for a few minutes. The node hashes it first, which for a
 /// large file takes longer than an ordinary read.
-pub async fn share<S: Sessions + ?Sized>(node: &S, path: &str) -> Result<NodeShare, MeshError> {
+pub async fn share(node: &PeerClient, path: &str) -> Result<NodeShare, MeshError> {
     let request = SessionsRequest::Share {
         path: path.to_owned(),
     };
@@ -82,10 +77,7 @@ pub async fn share<S: Sessions + ?Sized>(node: &S, path: &str) -> Result<NodeSha
 }
 
 /// Part of a file inside a session folder on the node.
-pub async fn read_file<S: Sessions + ?Sized>(
-    node: &S,
-    read: WorkRead<'_>,
-) -> Result<NodeFile, MeshError> {
+pub async fn read_file(node: &PeerClient, read: WorkRead<'_>) -> Result<NodeFile, MeshError> {
     let request = SessionsRequest::ReadFile {
         root: read.root.to_owned(),
         path: read.path.to_owned(),
@@ -106,8 +98,8 @@ fn file_reply(reply: SessionsReply) -> Result<NodeFile, MeshError> {
 
 /// Whether each of `paths` is on the node, in order; `None` from a node
 /// from before the question.
-pub async fn present<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn present(
+    node: &PeerClient,
     paths: Vec<String>,
 ) -> Result<Option<Vec<bool>>, MeshError> {
     match once(node, SessionsRequest::Present { paths }).await? {
@@ -120,8 +112,8 @@ pub async fn present<S: Sessions + ?Sized>(
 /// The BLAKE3 hash of each of `paths` inside the session folder `root` on
 /// the node, in order, `None` for one it does not have; `None` in all from a
 /// node from before the question, or one that refused it.
-pub async fn hashes<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn hashes(
+    node: &PeerClient,
     root: &str,
     paths: Vec<String>,
 ) -> Result<Option<Vec<Option<[u8; 32]>>>, MeshError> {
@@ -143,8 +135,8 @@ pub async fn hashes<S: Sessions + ?Sized>(
 }
 
 /// The folder `path` inside the session folder `root` on the node.
-pub async fn folder<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn folder(
+    node: &PeerClient,
     root: &str,
     path: &str,
     ignored: bool,
@@ -155,18 +147,13 @@ pub async fn folder<S: Sessions + ?Sized>(
         ignored,
         depth: 0,
     };
-
-    match ask(node, request).await? {
-        SessionsReply::Folder { folder } => Ok(NodeWork::Done(folder)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(ask(node, request).await?, SessionsReply::Folder { folder } => folder)
 }
 
 /// The folder `ask.path` inside `ask.root` and those under it, `ask.depth`
 /// levels in all; `ask.path` alone from a node from before trees.
-pub async fn tree<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn tree(
+    node: &PeerClient,
     list: &ListWorkTree,
     reading: Reading,
 ) -> Result<NodeWork<WorkTree>, MeshError> {
@@ -189,8 +176,8 @@ pub async fn tree<S: Sessions + ?Sized>(
 }
 
 /// Writes one part of a file into a session folder on the node; gives the path it went to.
-pub async fn write_file<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn write_file(
+    node: &PeerClient,
     write: WorkWrite,
 ) -> Result<NodeWork<String>, MeshError> {
     let request = SessionsRequest::WriteFile {
@@ -200,17 +187,12 @@ pub async fn write_file<S: Sessions + ?Sized>(
         size: write.size,
         data: write.data,
     };
-
-    match once(node, request).await? {
-        SessionsReply::Written { path } => Ok(NodeWork::Done(path)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(once(node, request).await?, SessionsReply::Written { path } => path)
 }
 
 /// Writes a session attachment into the host cache. The returned path is absolute.
-pub async fn upload_file<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn upload_file(
+    node: &PeerClient,
     agent: String,
     session: SessionId,
     write: WorkWrite,
@@ -224,13 +206,7 @@ pub async fn upload_file<S: Sessions + ?Sized>(
         size: write.size,
         data: write.data,
     };
-    let reply = once(node, request).await?;
-
-    match reply {
-        SessionsReply::Written { path } => Ok(NodeWork::Done(path)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(once(node, request).await?, SessionsReply::Written { path } => path)
 }
 
 /// Asks the node to fetch the blob the device serves, as the
@@ -246,8 +222,8 @@ pub async fn fetch_upload(
 }
 
 /// Edits files once. Mutations are never retried after a lost reply.
-pub async fn edit_files<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn edit_files(
+    node: &PeerClient,
     root: String,
     action: beep_proto::node::agent::FileAction,
 ) -> Result<NodeWork<()>, MeshError> {
@@ -260,43 +236,28 @@ pub async fn edit_files<S: Sessions + ?Sized>(
         .await,
         "to edit files",
     )?;
-
-    match reply {
-        SessionsReply::FilesEdited {} => Ok(NodeWork::Done(())),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(reply, SessionsReply::FilesEdited {} => ())
 }
 
 /// Removes an upload that was taken off a draft.
-pub async fn discard_draft_attachment<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn discard_draft_attachment(
+    node: &PeerClient,
     draft: SessionId,
     path: String,
 ) -> Result<NodeWork<()>, MeshError> {
     let request = SessionsRequest::DiscardDraftAttachment { draft, path };
-
-    match once(node, request).await? {
-        SessionsReply::FilesEdited {} => Ok(NodeWork::Done(())),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(once(node, request).await?, SessionsReply::FilesEdited {} => ())
 }
 
 /// The custom agents the harnesses define for `folder` on the node and in its home.
-pub async fn custom_agents<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn custom_agents(
+    node: &PeerClient,
     folder: &str,
 ) -> Result<NodeWork<Vec<CustomAgent>>, MeshError> {
     let request = SessionsRequest::CustomAgents {
         folder: folder.to_owned(),
     };
-
-    match once(node, request).await? {
-        SessionsReply::CustomAgents { agents } => Ok(NodeWork::Done(agents)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(once(node, request).await?, SessionsReply::CustomAgents { agents } => agents)
 }
 
 /// How long an LSP definition lookup may wait, including cold server startup.
@@ -304,8 +265,8 @@ const LSP_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// Looks up the definition at 0-based `line` and UTF-16 `column` of `path`
 /// inside `root` on the node.
-pub async fn lsp_definition<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn lsp_definition(
+    node: &PeerClient,
     root: String,
     path: RelPath,
     line: u32,
@@ -323,10 +284,5 @@ pub async fn lsp_definition<S: Sessions + ?Sized>(
         node.sessions(request, Reading::Once, LSP_TIMEOUT).await,
         "look up code definitions",
     )?;
-
-    match reply {
-        SessionsReply::LspLocations { result } => Ok(NodeWork::Done(result)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(reply, SessionsReply::LspLocations { result } => result)
 }

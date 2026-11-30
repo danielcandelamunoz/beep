@@ -94,7 +94,6 @@ fn activation_defaults_to_startup() {
     let manifest = Manifest::parse(VALID).unwrap();
 
     assert_eq!(manifest.activation, [Activation::Startup]);
-    assert!(manifest.starts_at_launch());
 }
 
 #[test]
@@ -113,7 +112,6 @@ fn activation_names_slots_and_local_topics() {
             Activation::Topic(Topic::local("ui.composer").unwrap())
         ]
     );
-    assert!(!manifest.starts_at_launch());
     assert_eq!(manifest.activation[1].to_string(), "topic:ui.composer");
 }
 

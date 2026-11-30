@@ -2,7 +2,7 @@
 //! argument is quoted.
 
 mod host;
-mod parse;
+pub(crate) mod parse;
 pub use host::HostCommand;
 pub(crate) use host::{GH_ISSUES, GH_OPEN_LIMIT, GH_PRS};
 pub(crate) use parse::pages;

@@ -1,7 +1,7 @@
 //! Asking every git host a user has a token for at once, and putting the answers together.
 
 use super::Hosts;
-use super::{Caller, HostError, forgejo, github, host::Found};
+use super::{HostError, forgejo, github, host::Found};
 use beep_proto::Service;
 use beep_proto::{GitHost, GitHostKind, GitItem, GitItems, GitReview, LabeledGitItems};
 use reqwest::Client;
@@ -32,12 +32,7 @@ pub async fn ask(hosts: &dyn Hosts, client: &Client, login: &Login<'_>) -> Optio
         Service::Forgejo { url } => (url.host(), GitHostKind::Forgejo {}),
         Service::ApiKey { provider: _ } | Service::Agent { agent: _ } => return None,
     };
-    let caller = Caller {
-        client,
-        calls: hosts.calls(),
-        host: &host,
-        token: login.secret,
-    };
+    let caller = hosts.caller(client, &host, login.secret);
     let result = match login.service {
         Service::Forgejo { url } => forgejo::items(&caller, url.as_ref()).await,
         _ => github::items(&caller).await,
@@ -57,6 +52,29 @@ pub async fn ask(hosts: &dyn Hosts, client: &Client, login: &Login<'_>) -> Optio
 pub struct Answer {
     pub host: GitHost,
     pub result: Result<Vec<Found>, HostError>,
+}
+
+impl OpenedItems {
+    /// Sorts `found` newest activity first and splits out the label and opening-time columns.
+    pub fn from_found(hosts: Vec<GitHost>, mut found: Vec<Found>) -> Self {
+        found.sort_by_key(|one| Reverse(one.item.updated_at));
+        let mut items = Vec::with_capacity(found.len());
+        let mut labels = Vec::with_capacity(found.len());
+        let mut opened_at = Vec::with_capacity(found.len());
+
+        for one in found {
+            items.push(one.item);
+            labels.push(one.labels);
+            opened_at.push(one.opened_at);
+        }
+        Self {
+            items: LabeledGitItems {
+                found: GitItems { items, hosts },
+                labels,
+            },
+            opened_at,
+        }
+    }
 }
 
 /// Every host's error and their items deduplicated, newest activity first.
@@ -91,23 +109,7 @@ pub fn combine(answers: Vec<Answer>) -> OpenedItems {
         hosts.push(host);
     }
 
-    found.sort_by_key(|one| Reverse(one.item.updated_at));
-    let mut items = Vec::new();
-    let mut labels = Vec::new();
-    let mut opened_at = Vec::new();
-
-    for one in found {
-        items.push(one.item);
-        labels.push(one.labels);
-        opened_at.push(one.opened_at);
-    }
-    OpenedItems {
-        items: LabeledGitItems {
-            found: GitItems { items, hosts },
-            labels,
-        },
-        opened_at,
-    }
+    OpenedItems::from_found(hosts, found)
 }
 
 /// Adds what `other` says about the same item to `item`.

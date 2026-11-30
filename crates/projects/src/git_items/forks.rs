@@ -72,16 +72,18 @@ struct Named {
 }
 
 #[derive(Debug, Deserialize)]
-struct Pull {
+pub(crate) struct Pull {
+    #[serde(default)]
+    pub(crate) number: u64,
     #[serde(default)]
     user: Option<Account>,
-    head: Head,
+    pub(crate) head: Head,
 }
 
 #[derive(Debug, Deserialize)]
-struct Head {
+pub(crate) struct Head {
     #[serde(rename = "ref")]
-    branch: String,
+    pub(crate) branch: String,
     /// `None` once the fork the branch was on is deleted.
     #[serde(default)]
     repo: Option<Named>,

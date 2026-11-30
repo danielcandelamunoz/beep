@@ -193,16 +193,10 @@ async fn ask(client: &PeerClient, since: u64, max_bytes: Option<u32>, share: &mu
         }
         Ok(Ok((_, _, Some(Reply::Failed { reason })))) => return Answer::Failed { reason },
         Ok(Ok((_, _, other))) => {
-            return Answer::Failed {
-                reason: format!("an answer this version cannot read: {other:?}"),
-            };
+            return failed(format!("an answer this version cannot read: {other:?}"));
         }
         Ok(Err(MeshError::Declined { .. })) => return older(client, share).await,
-        Ok(Err(e)) => {
-            return Answer::Failed {
-                reason: format!("{e:#}"),
-            };
-        }
+        Ok(Err(e)) => return failed(format!("{e:#}")),
         Err(_) => return Answer::Silent,
     };
 
@@ -211,21 +205,17 @@ async fn ask(client: &PeerClient, since: u64, max_bytes: Option<u32>, share: &mu
             Ok(Ok(Some(Reply::Log { text }))) => share.log.push_str(&text),
             Ok(Ok(None)) => return Answer::Answered,
             Ok(Ok(Some(other))) => {
-                return Answer::Failed {
-                    reason: format!("an answer this version cannot read: {other:?}"),
-                };
+                return failed(format!("an answer this version cannot read: {other:?}"));
             }
-            Ok(Err(e)) => {
-                return Answer::Failed {
-                    reason: format!("its log stopped arriving: {e:#}"),
-                };
-            }
-            Err(_) => {
-                return Answer::Failed {
-                    reason: "its log stopped arriving".into(),
-                };
-            }
+            Ok(Err(e)) => return failed(format!("its log stopped arriving: {e:#}")),
+            Err(_) => return failed("its log stopped arriving"),
         }
+    }
+}
+
+fn failed(reason: impl Into<String>) -> Answer {
+    Answer::Failed {
+        reason: reason.into(),
     }
 }
 

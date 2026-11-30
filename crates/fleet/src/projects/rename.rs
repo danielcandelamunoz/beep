@@ -196,7 +196,7 @@ impl Desk {
         }
         let credentials = self.opened();
         let renamed = rename_repository(
-            &self.hosts,
+            &self.hosts.http,
             &credentials,
             &plan.repo,
             &plan.name,

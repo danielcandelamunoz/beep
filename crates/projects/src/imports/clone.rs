@@ -6,7 +6,7 @@
 
 use super::{
     ImportError,
-    fork::UsedFork,
+    hosts::UsedFork,
     repo::{Host, RepoRef},
 };
 use crate::{Shell, quote, shell::tail_bytes};

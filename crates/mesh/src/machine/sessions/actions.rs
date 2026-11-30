@@ -1,9 +1,9 @@
 use super::{
     DIFF_TIMEOUT, NodeWork, READ_TIMEOUT, REPORT_TIMEOUT, REVIEW_TIMEOUT, Reading, Sessions,
-    UPDATE_TIMEOUT, ask, hinted, once,
+    UPDATE_TIMEOUT, ask, hinted, once, work_reply,
 };
 use crate::{
-    MeshError,
+    MeshError, PeerClient,
     machine::{said, unexpected},
 };
 use beep_proto::SessionId;
@@ -17,59 +17,39 @@ use beep_proto::{
 
 /// The commands and skills the running session `session` offers on the
 /// node; none when it is not running or the agent reports none.
-pub async fn commands<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn commands(
+    node: &PeerClient,
     session: &SessionId,
 ) -> Result<NodeWork<Vec<AgentCommand>>, MeshError> {
     let request = SessionsRequest::Commands {
         session: session.clone(),
     };
-
-    match once(node, request).await? {
-        SessionsReply::Commands { commands } => Ok(NodeWork::Done(commands)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(once(node, request).await?, SessionsReply::Commands { commands } => commands)
 }
 
 /// Starts a temporary reviewer on the node as `order` says; it refuses one
 /// over the limits, or an agent it does not have.
-pub async fn start_review<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn start_review(
+    node: &PeerClient,
     order: ReviewOrder,
 ) -> Result<NodeWork<ReviewRun>, MeshError> {
     let request = SessionsRequest::StartReview { order };
-
-    match hinted(
+    let reply = hinted(
         node.sessions(request, Reading::Once, REVIEW_TIMEOUT).await,
         "review",
-    )? {
-        SessionsReply::Review { run } => Ok(NodeWork::Done(run)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    )?;
+    work_reply!(reply, SessionsReply::Review { run } => run)
 }
 
 /// How the review `id` on the node stands.
-pub async fn review<S: Sessions + ?Sized>(
-    node: &S,
-    id: &SessionId,
-) -> Result<NodeWork<ReviewRun>, MeshError> {
+pub async fn review(node: &PeerClient, id: &SessionId) -> Result<NodeWork<ReviewRun>, MeshError> {
     let request = SessionsRequest::Review { id: id.clone() };
-
-    match ask(node, request).await? {
-        SessionsReply::Review { run } => Ok(NodeWork::Done(run)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    work_reply!(ask(node, request).await?, SessionsReply::Review { run } => run)
 }
 
 /// The reviews of the session `session`'s work on the node, oldest first;
 /// none from a node from before reviews.
-pub async fn reviews<S: Sessions + ?Sized>(
-    node: &S,
-    session: &SessionId,
-) -> Result<Vec<ReviewRun>, MeshError> {
+pub async fn reviews(node: &PeerClient, session: &SessionId) -> Result<Vec<ReviewRun>, MeshError> {
     let request = SessionsRequest::Reviews {
         session: session.clone(),
     };
@@ -83,8 +63,8 @@ pub async fn reviews<S: Sessions + ?Sized>(
 
 /// Deletes the ended session `session` of `agent` from the node; it refuses
 /// one that runs, and a harness it cannot edit.
-pub async fn delete_session<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn delete_session(
+    node: &PeerClient,
     agent: &str,
     session: &SessionId,
 ) -> Result<NodeWork<()>, MeshError> {
@@ -92,31 +72,20 @@ pub async fn delete_session<S: Sessions + ?Sized>(
         agent: agent.to_owned(),
         session: session.clone(),
     };
-
-    match hinted(once(node, request).await, "delete sessions")? {
-        SessionsReply::Deleted {} => Ok(NodeWork::Done(())),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    let reply = hinted(once(node, request).await, "delete sessions")?;
+    work_reply!(reply, SessionsReply::Deleted {} => ())
 }
 
 /// What changed in the checkout `ask.root` on the node.
-pub async fn diff<S: Sessions + ?Sized>(
-    node: &S,
-    ask_for: DiffAsk,
-) -> Result<NodeWork<WorkDiff>, MeshError> {
-    match node
+pub async fn diff(node: &PeerClient, ask_for: DiffAsk) -> Result<NodeWork<WorkDiff>, MeshError> {
+    let reply = node
         .sessions(
             SessionsRequest::Diff { ask: ask_for },
             Reading::Followed,
             DIFF_TIMEOUT,
         )
-        .await?
-    {
-        SessionsReply::Diff { diff } => Ok(NodeWork::Done(diff)),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+        .await?;
+    work_reply!(reply, SessionsReply::Diff { diff } => diff)
 }
 
 /// What the node finds of each harness; `None` from a node too old to say.
@@ -147,7 +116,7 @@ pub async fn update_harness<S: Sessions + ?Sized>(
 
 /// Installs the ACP adapters the node's agents lack now; `false` from a
 /// node too old to.
-pub async fn install_adapters<S: Sessions + ?Sized>(node: &S) -> Result<bool, MeshError> {
+pub async fn install_adapters(node: &PeerClient) -> Result<bool, MeshError> {
     match node
         .sessions(
             SessionsRequest::InstallAdapters {},
@@ -189,13 +158,13 @@ fn harness_reply(
 }
 
 /// Moves a closed session to another working folder.
-pub async fn relocate_session<S: Sessions + ?Sized>(
-    node: &S,
+pub async fn relocate_session(
+    node: &PeerClient,
     agent: &str,
     session: &SessionId,
     folder: &str,
 ) -> Result<NodeWork<()>, MeshError> {
-    match hinted(
+    let reply = hinted(
         ask(
             node,
             SessionsRequest::RelocateSession {
@@ -206,9 +175,6 @@ pub async fn relocate_session<S: Sessions + ?Sized>(
         )
         .await,
         "move sessions between projects",
-    )? {
-        SessionsReply::Deleted {} => Ok(NodeWork::Done(())),
-        SessionsReply::Error { message } => Ok(NodeWork::Refused(message)),
-        other => Err(unexpected(&other)),
-    }
+    )?;
+    work_reply!(reply, SessionsReply::Deleted {} => ())
 }

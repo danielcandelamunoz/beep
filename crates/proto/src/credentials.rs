@@ -8,7 +8,7 @@ use url::Url;
 
 /// What a credential signs in to. The apps read it as `{"kind": "github"}`,
 /// `{"kind": "forgejo", "url": ...}`, `{"kind": "api_key", "provider": ...}` or
-/// `{"kind": "agent", "agent": ...}`; the mesh keeps it as `[op, field]` (`wire`).
+/// `{"kind": "agent", "agent": ...}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Service {
@@ -38,81 +38,25 @@ impl Service {
     }
 }
 
-wire_structs! {
-    /// A credential as the apps list it, without its secret.
-    pub struct Credential {
-        pub id: String,
-        #[serde(with = "wire")]
-        pub service: Service,
-        /// The secret's last four characters.
-        pub last4: String,
-        /// Who the token signs in as, such as a GitHub login. `None` for API
-        /// keys, and for a Forgejo server the server could not reach to check.
-        pub account: Option<String>,
-        /// The env var the machines get it as, such as `GH_TOKEN`. Empty for
-        /// Forgejo, whose tokens go into teacli's config instead.
-        pub env_var: String,
-        /// Whether the caller's machines get it.
-        pub to_machines: bool,
-        pub created_at: SystemTime,
-        /// Beep can no longer open it; the user has to enter it again.
-        /// Machines do not get it.
-        pub unreadable: bool,
-    }
-}
-
-/// A [`Service`] in the mesh: `[op]` or `[op, text]`, as released apps wrote it.
-mod wire {
-    use super::*;
-    use serde::de::Error as _;
-
-    pub fn serialize<S: Serializer>(service: &Service, s: S) -> Result<S::Ok, S::Error> {
-        match service {
-            Service::GitHub => (0u8,).serialize(s),
-            Service::Forgejo { url } => (1u8, url.as_ref()).serialize(s),
-            Service::ApiKey { provider } => (2u8, provider.to_string()).serialize(s),
-            Service::Agent { agent } => (3u8, agent.as_ref()).serialize(s),
-        }
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Service, D::Error> {
-        let (op, text): (u8, Option<String>) = Wire::deserialize(d)?.into();
-        let text = || {
-            text.clone()
-                .ok_or_else(|| D::Error::custom("missing field"))
-        };
-
-        match op {
-            0 => Ok(Service::GitHub),
-            1 => Ok(Service::Forgejo {
-                url: text()?.parse().map_err(D::Error::custom)?,
-            }),
-            2 => Ok(Service::ApiKey {
-                provider: text()?.parse().map_err(D::Error::custom)?,
-            }),
-            3 => Ok(Service::Agent {
-                agent: text()?.parse().map_err(D::Error::custom)?,
-            }),
-            other => Err(D::Error::custom(format!("unknown service {other}"))),
-        }
-    }
-
-    /// `[op]` or `[op, text]`.
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Wire {
-        Bare((u8,)),
-        WithText(u8, String),
-    }
-
-    impl From<Wire> for (u8, Option<String>) {
-        fn from(wire: Wire) -> Self {
-            match wire {
-                Wire::Bare((op,)) => (op, None),
-                Wire::WithText(op, text) => (op, Some(text)),
-            }
-        }
-    }
+/// A credential as the apps list it, without its secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Credential {
+    pub id: String,
+    pub service: Service,
+    /// The secret's last four characters.
+    pub last4: String,
+    /// Who the token signs in as, such as a GitHub login. `None` for API
+    /// keys, and for a Forgejo server the server could not reach to check.
+    pub account: Option<String>,
+    /// The env var the machines get it as, such as `GH_TOKEN`. Empty for
+    /// Forgejo, whose tokens go into teacli's config instead.
+    pub env_var: String,
+    /// Whether the caller's machines get it.
+    pub to_machines: bool,
+    pub created_at: SystemTime,
+    /// Beep can no longer open it; the user has to enter it again.
+    /// Machines do not get it.
+    pub unreadable: bool,
 }
 
 /// Why text is not a Forgejo URL, for the user.
