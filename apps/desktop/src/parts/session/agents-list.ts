@@ -173,9 +173,11 @@ export function agentBack(closed = false) {
   if (up) return openSession(up, { back: AG.back });
   if (!closed && S.view === "agent" && leavePane()) return;
   if (!closed && (S.view === "agent" || S.view === "agentnew") && PANE && stepOut()) return;
-  // A project's own window goes back to its project, never to the list of every session.
+  // A project's own window goes back to its project and the tile it left, never to the list
+  // of every session.
   const alone = PANE ? aloneProject() : null;
-  if (alone) return goBack({ view: "projects", arg: { project: alone } }, !closed);
+  const back = typeof AG.back === "object" && AG.back.view === "projects" && AG.back.arg?.project === alone ? AG.back : null;
+  if (alone) return goBack(back ?? { view: "projects", arg: { project: alone } }, !closed);
   if (typeof AG.back === "object" && AG.back.view && PANE) return goBack(AG.back, !closed);
   if ((S.view === "agent" || S.view === "agentnew") && AG.back === "agents") return renderAgents();
   if ((S.view === "agent" || S.view === "agentnew") && AG.back === "waiting") return renderWaiting();
