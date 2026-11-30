@@ -47,6 +47,23 @@ For copy-ready TSX and CSS templates, read
   into nested badges, `.dgchip` pills, and button labels inside `extra` or
   `children`. Target `.dtoggle > span:first-child` or a dedicated slot class,
   and put `flex: none; white-space: nowrap` on compact triggers and pills.
+- **Motion, tactile press, and hover hygiene.**
+  - Use `skins.css` motion tokens (`--ease-out`, `--ease-in-out`, `--dur-press`,
+    `--dur-pop`, `--dur-move`), keeping UI transitions under 300ms and never
+    using `ease-in`. Never animate frequent or shortcut-triggered overlays.
+  - Give buttons and compact triggers `scale: .97` on `:active` / `[data-pressed]`
+    (under `prefers-reduced-motion: no-preference`). Start popovers from
+    `scale: .95` (`pop-in`) with `transform-origin: var(--trigger-anchor-point, top left)`
+    so they scale from their trigger, and keep modal sheets centered (`sheet-in`).
+    Measure unscaled `offsetWidth` / `offsetHeight` when clamping JS-placed menus.
+  - Animate only `transform`, `scale`, and `opacity` (use `scaleX` for progress
+    bars, never `width`). Register drag-resized custom properties with
+    `@property { inherits: false }` and skip React state updates until drag end.
+  - Wrap every `:hover` and `[data-hovered]` rule in
+    `@media (hover: hover) and (pointer: fine)` so taps never stick on touch
+    screens, while keeping `:focus-visible`, `[data-focused]`, and
+    `[aria-expanded="true"]` unscoped. Under `prefers-reduced-motion: reduce`,
+    drop spatial travel and loops while keeping short opacity and color fades.
 - **Promote shared controls to `apps/desktop/src/ui/kit.tsx`.** Reuse `Button`,
   `Switch`, `Checkbox`, `Chip`, `ChipToggle`, `Spinner`, `ProgressBar`,
   `Section`, `SectionHead`, `SheetHead`, `LineRow`, `EmptyPanel`, and

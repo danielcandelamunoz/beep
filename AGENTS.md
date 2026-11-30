@@ -169,9 +169,25 @@ can differ from the browser baseline.
   text clear of strokes. Keep sidebar and top haze still and clear of cards.
   Other scenes paint once per launch, move while visible and stay finished
   and still with Reduce Motion.
-- Limit motion to short navigation transitions, spinners and paintings.
-  Pause spinners in hidden windows. For empty states, offer one next action.
-  Omit empty sections that have no action.
+- Limit motion to short navigation transitions, tactile feedback, spinners and
+  paintings. Use `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`) for entering
+  and exiting UI, `--ease-in-out` (`cubic-bezier(0.77, 0, 0.175, 1)`) only when
+  on-screen items move or morph positions, and `--dur-press` / `--dur-pop` /
+  `--dur-move` under 300ms. Never use `ease-in` on UI.
+- Never animate frequent or keyboard-triggered overlays (`⌘K` palette,
+  `Alt+Tab` switcher, `⌘/` shortcuts). Use `scale: .97` on `:active` buttons,
+  open popovers from `scale: .95` anchored to their trigger's
+  `transform-origin`, and keep modals centered.
+- Animate only `transform`, `scale` and `opacity`. Register parent resize CSS
+  properties with `@property { inherits: false }` and avoid per-frame React
+  state updates during drags. Make drag and swipe gestures interruptible,
+  ignore extra touch points, and accept flick velocity (`> 0.11` px/ms).
+- Wrap `:hover` and `[data-hovered]` rules in
+  `@media (hover: hover) and (pointer: fine)` while keeping `:focus-visible`
+  and expanded states unscoped. Under `prefers-reduced-motion: reduce`, cut
+  spatial travel and infinite loops while keeping opacity and color fades.
+  Pause animations in hidden windows (`:root[data-hidden]`). For empty states,
+  offer one next action and omit empty sections that have no action.
 
 ## Changelog and releases
 

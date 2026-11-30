@@ -2,6 +2,7 @@
 // the sidebar, and long-press for the menus the desktop opens on right-click. The CSS is
 // mobile.css, scoped to `body.mobile`; this file sets the class and draws the bars.
 import { isMobile, onPhone } from "../../ui/platform.ts";
+import { EASE_OUT } from "../../ui/motion.ts";
 import { invoke } from "../../ui/tauri.ts";
 import { MobileTabs, MobileBack, MobileSettings, HideKeyboard } from "./mobile-view.tsx";
 import { placeWindowParts, removeWindowPart, showWindowParts } from "../../parts/center/window-root.tsx";
@@ -117,48 +118,108 @@ function longPress() {
   }, true);
 }
 
-/// How near the left edge a swipe back starts, and how far right it must go to count.
-const EDGE_PX = 24, BACK_PX = 80;
+/// How near the left edge a swipe back starts, how far or fast right it must go to count, and
+/// the minimum drag distance for a flick.
+const EDGE_PX = 24, BACK_PX = 80, FLICK_VX = 0.11, FLICK_MIN_PX = 20;
+
+function currentShift(page: HTMLElement): number {
+  const tr = getComputedStyle(page).transform;
+  if (!tr || tr === "none") return 0;
+  if (typeof DOMMatrixReadOnly === "function") return Math.max(0, new DOMMatrixReadOnly(tr).m41);
+  const m = /matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*([-\d.]+)/.exec(tr) ?? /translateX\(\s*([-\d.]+)/.exec(tr);
+  return m ? Math.max(0, Number(m[1]) || 0) : 0;
+}
 
 /// A swipe right from the left edge goes back, as the Back button does. The page follows the
-/// finger on its own layer; a swipe that turns vertical or stops short springs back.
-function swipeBack() {
-  let start: { x: number; y: number } | null = null, dragging = false;
+/// primary finger on its own layer, ignores extra touches, accepts flick velocity, and can be
+/// caught mid-settle.
+export function swipeBack() {
+  let start: { id: number; x: number; y: number; baseX: number } | null = null;
+  let dragging = false, lastX = 0, lastAt = 0, vx = 0, dx = 0;
+  let stopSettle: (() => void) | null = null;
   const main = () => document.querySelector<HTMLElement>(".cc-main");
+  const findTouch = (list: TouchList, id: number) => {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return null;
+  };
   const reset = (animate: boolean) => {
     const page = main();
+    stopSettle?.();
     start = null;
     dragging = false;
+    vx = 0;
+    dx = 0;
     if (!page) return;
-    page.style.transition = animate ? "transform .18s ease-out" : "";
-    page.style.transform = "";
-    if (animate) page.addEventListener("transitionend", () => { page.style.transition = ""; page.style.willChange = ""; }, { once: true });
-    else page.style.willChange = "";
+    if (animate) {
+      const done = () => {
+        page.removeEventListener("transitionend", done);
+        if (stopSettle === done) stopSettle = null;
+        page.style.transition = "";
+        page.style.willChange = "";
+      };
+      stopSettle = done;
+      page.addEventListener("transitionend", done);
+      page.style.transition = `transform 180ms ${EASE_OUT}`;
+      page.style.transform = "";
+    } else {
+      page.style.transition = "";
+      page.style.transform = "";
+      page.style.willChange = "";
+    }
   };
 
   document.addEventListener("touchstart", e => {
-    const t = e.touches[0];
-    start = e.touches.length === 1 && t.clientX <= EDGE_PX && document.body.classList.contains("mobile") && backTo(at()) !== null
-      ? { x: t.clientX, y: t.clientY } : null;
+    if (start || e.touches.length !== 1 || !document.body.classList.contains("mobile") || backTo(at()) === null) return;
+    const t = e.touches[0], page = main();
+    const baseX = stopSettle && page ? currentShift(page) : 0;
+    if (t.clientX > EDGE_PX + baseX) return;
+    stopSettle?.();
+    start = { id: t.identifier, x: t.clientX, y: t.clientY, baseX };
+    lastX = t.clientX;
+    lastAt = e.timeStamp;
+    vx = 0;
+    dx = baseX;
+    if (baseX > 1 && page) {
+      dragging = true;
+      page.style.transition = "";
+      page.style.willChange = "transform";
+      page.style.transform = `translateX(${baseX}px)`;
+    }
   }, { passive: true });
   document.addEventListener("touchmove", e => {
     if (!start) return;
-    const t = e.touches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
-    if (!dragging && Math.abs(dy) > Math.max(10, dx)) { reset(false); return; }
-    if (dx < 10 && !dragging) return;
+    const t = findTouch(e.touches, start.id);
+    if (!t) return;
+    const raw = start.baseX + t.clientX - start.x, dy = t.clientY - start.y;
+    if (!dragging && Math.abs(dy) > Math.max(10, raw)) { reset(false); return; }
+    if (raw < 10 && !dragging) return;
     const page = main();
     if (!page) return;
+    const dt = e.timeStamp - lastAt;
+    if (dt > 0) vx = (t.clientX - lastX) / dt;
+    lastX = t.clientX;
+    lastAt = e.timeStamp;
     dragging = true;
+    const max = page.clientWidth || innerWidth;
+    dx = raw <= 0 ? 0 : raw <= max ? raw : max + (raw - max) * 0.25;
     page.style.willChange = "transform";
-    page.style.transform = `translateX(${Math.max(0, dx)}px)`;
+    page.style.transform = `translateX(${dx}px)`;
   }, { passive: true });
   document.addEventListener("touchend", e => {
     if (!start) return;
-    const went = dragging && (e.changedTouches[0]?.clientX ?? 0) - start.x >= BACK_PX;
+    const t = findTouch(e.changedTouches, start.id);
+    if (!t) return;
+    const endVx = e.timeStamp - lastAt > 80 ? 0 : vx;
+    const finalDx = Math.max(dx, start.baseX + t.clientX - start.x);
+    const went = dragging && ((finalDx >= BACK_PX && endVx >= -0.05) || (finalDx >= FLICK_MIN_PX && endVx > FLICK_VX));
     reset(!went);
     if (went) back();
   }, { passive: true });
-  document.addEventListener("touchcancel", () => { if (start) reset(true); }, { passive: true });
+  document.addEventListener("touchcancel", e => {
+    if (start && findTouch(e.changedTouches, start.id)) reset(true);
+  }, { passive: true });
 }
 
 const TEXT_FIELD = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], [contenteditable=true]";

@@ -19,11 +19,14 @@ export function FilesMenu({ items, local, x, y, action, close, menuRef }: FilesM
   useLayoutEffect(() => {
     const el = menuRef.current, parent = el?.parentElement;
     if (!el || !parent) return;
-    const box = parent.getBoundingClientRect(), height = Math.min(el.offsetHeight, parent.clientHeight);
+    const box = parent.getBoundingClientRect(), w = el.offsetWidth, height = Math.min(el.offsetHeight, parent.clientHeight);
+    const left = Math.max(0, Math.min(x - box.left, box.width - w - 4));
+    const top = Math.max(0, Math.min(y - box.top, box.height - height - 4));
     setPlace({
       maxHeight: parent.clientHeight,
-      left: Math.max(0, Math.min(x - box.left, box.width - el.offsetWidth - 4)),
-      top: Math.max(0, Math.min(y - box.top, box.height - height - 4)),
+      left,
+      top,
+      transformOrigin: `${Math.max(0, Math.min(w, x - box.left - left))}px ${Math.max(0, Math.min(height, y - box.top - top))}px`,
     });
   }, []);
 

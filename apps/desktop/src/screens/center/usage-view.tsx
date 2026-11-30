@@ -129,7 +129,7 @@ export function UsageWidget({ view, open, period, allProjects, filter, narrow, t
   useLayoutEffect(() => {
     const el = pop.current;
     if (!el) return;
-    const r = el.getBoundingClientRect(), gap = 8, left = r.left - place.shift, right = r.right - place.shift;
+    const r = el.getBoundingClientRect(), gap = 8, right = r.right - place.shift, left = right - el.offsetWidth;
     const shift = right > innerWidth - gap ? innerWidth - gap - right : left < gap ? gap - left : 0;
     const maxHeight = Math.max(160, innerHeight - r.top - gap);
     if (shift !== place.shift || maxHeight !== place.maxHeight) setPlace({ shift, maxHeight });

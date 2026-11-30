@@ -16,9 +16,10 @@ export function MenuBox({ at, close, escape, children }: { at: { x: number; y: n
     if (!box) return;
 
     const fit = () => {
-      const r = box.getBoundingClientRect();
-      const left = Math.max(4, Math.min(at.x, innerWidth - r.width - 4)), top = Math.max(4, Math.min(at.y, innerHeight - r.height - 4));
-      setPlace(was => was.left === left && was.top === top ? was : { left, top });
+      const w = box.offsetWidth, h = box.offsetHeight;
+      const left = Math.max(4, Math.min(at.x, innerWidth - w - 4)), top = Math.max(4, Math.min(at.y, innerHeight - h - 4));
+      const origin = `${Math.max(0, Math.min(w, at.x - left))}px ${Math.max(0, Math.min(h, at.y - top))}px`;
+      setPlace(was => was.left === left && was.top === top && was.transformOrigin === origin ? was : { left, top, transformOrigin: origin });
     };
     fit();
 

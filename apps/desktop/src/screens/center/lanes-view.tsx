@@ -7,7 +7,7 @@ import { Icon } from "../../ui/icons.tsx";
 import { AgentButton, type AgentButtonItem } from "../../parts/review/feedback-view.tsx";
 import { Button, LineRow, onRowKey } from "../../ui/kit.tsx";
 import { openMenu, type MenuAction } from "../../ui/menu.tsx";
-import { heroCard, motionAllowed, movePlaying, setHeroCard, withMove } from "../../ui/motion.ts";
+import { EASE_IN_OUT, heroCard, motionAllowed, movePlaying, setHeroCard, withMove } from "../../ui/motion.ts";
 import { isMobile, onPhone } from "../../ui/platform.ts";
 import { invoke } from "../../ui/tauri.ts";
 import type { AgentQuestion } from "../../stores/agents/running-state.ts";
@@ -265,7 +265,7 @@ function useTravel(cards: readonly BoardCard[]) {
     const moved = new Set(cards.filter(card => was.has(card.key) && was.get(card.key) !== card.lane).map(card => card.key));
     for (const [key, { dx, dy }] of travelled(before, after.found)) {
       if (!moved.has(key)) continue;
-      after.nodes.get(key)?.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 300, easing: "cubic-bezier(.2, 0, 0, 1)" });
+      after.nodes.get(key)?.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 240, easing: EASE_IN_OUT });
     }
   });
 

@@ -1,5 +1,9 @@
 /* The bar. Colors, corners, type and label style come from the skin (skins.css). */
 @import url("skins.css");
+@property --side-w { syntax: "<length>"; inherits: false; initial-value: 300px }
+@property --asst-w { syntax: "<length>"; inherits: false; initial-value: 300px }
+@property --dv-tree-width { syntax: "<length>"; inherits: false; initial-value: 250px }
+@property --drag-size { syntax: "*"; inherits: false }
 * { box-sizing: border-box }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden }
 body { font-family: var(--body); color: var(--fg); -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: default }
@@ -46,7 +50,6 @@ button { font: inherit; color: inherit; cursor: default }
   font-size: 11.5px; color: var(--muted) }
 .dhints span { display: inline-flex; align-items: center; gap: 6px }
 .dhints .win { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: default }
-.dhints .win:hover { color: var(--fg) }
 .dhints .st { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; font: inherit; color: var(--fg) }
 kbd { font-family: var(--body); font-size: 11px; line-height: 16px; min-width: 18px; text-align: center; padding: 0 5px; border-radius: var(--radius-sm); background: var(--elev);
   border: 1px solid var(--border); color: var(--fg); display: inline-flex; align-items: center; gap: 2px; justify-content: center }
@@ -56,7 +59,7 @@ kbd { font-family: var(--body); font-size: 11px; line-height: 16px; min-width: 1
 .ddot.dial { background: transparent; box-shadow: inset 0 0 0 1.5px var(--dim) }
 .dchat.wait .t, .dchat.wait .w { opacity: .55 }
 /* Shows only once a read takes longer than a moment, so a quick answer never flashes it. One-shot, no loop. */
-.dlate { animation: dlate .15s ease-out .8s backwards }
+.dlate { animation: dlate .15s var(--ease-out) .8s backwards }
 @keyframes dlate { from { opacity: 0 } }
 
 /* Progress indicators use a calm Neural Spark dot-matrix (ui/kit.tsx): `dspin`
@@ -74,13 +77,13 @@ kbd { font-family: var(--body); font-size: 11px; line-height: 16px; min-width: 1
 .dmx rect { fill: var(--accent); opacity: .15 }
 .dmx rect.lit { opacity: .85 }
 .dmx rect.mid { opacity: .4 }
-/* Stepped at 10 fps on its own layer so SVG cells never repaint the enclosing pane at 120 Hz. */
-.dmx rect.hi { animation: dspark 2.4s steps(24) infinite; animation-delay: calc(var(--mx-t, 0ms) + var(--p, 0ms)) }
-.dmx rect.lo { animation: dspark-lo 2.4s steps(24) infinite; animation-delay: calc(var(--mx-t, 0ms) + var(--p, 0ms)) }
+/* Stepped on its own layer so SVG cells never repaint the enclosing pane at 120 Hz. */
+.dmx rect.hi { animation: dspark 1.6s steps(20) infinite; animation-delay: calc(var(--mx-t, 0ms) + var(--p, 0ms)) }
+.dmx rect.lo { animation: dspark-lo 1.6s steps(20) infinite; animation-delay: calc(var(--mx-t, 0ms) + var(--p, 0ms)) }
 @keyframes dspark { 0% { opacity: .15 } 8% { opacity: 1 } 24% { opacity: .55 } 46% { opacity: .2 } 100% { opacity: .15 } }
 @keyframes dspark-lo { 0% { opacity: .15 } 10% { opacity: .48 } 32% { opacity: .22 } 100% { opacity: .15 } }
 /* Hidden windows and concealed panels keep nothing moving (ui/active.ts sets data-hidden). */
-:is(:root[data-hidden], [inert], .cwin.rail-on:not(.side-over) > .cc-side, .cwin:not(.rail-on) > .cc-rail) :is(.dmx rect, .dthink.live .lb) { animation-play-state: paused }
+:is(:root[data-hidden], [inert], .cwin.rail-on:not(.side-over) > .cc-side, .cwin:not(.rail-on) > .cc-rail) :is(.dmx rect, .dthink.live .lb, .dict-dots i, .dict-status .dot) { animation-play-state: paused }
 /* A Mermaid block not yet drawn announces itself to chat/diagrams.ts as it shows. */
 /* Found even with Reduce motion on, which removes every other animation. */
 pre:not([data-diagram]) > code.language-mermaid { animation: diagram-found 1ms !important }
@@ -90,8 +93,11 @@ pre:not([data-diagram]) > code.language-mermaid { animation: diagram-found 1ms !
 
 .dbtn[hidden] { display: none }
 .dbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 11px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--elev);
-  color: var(--fg); font-size: 12.5px; font-weight: 500 }
-.dbtn:hover { border-color: var(--border-hi) }
+  color: var(--fg); font-size: 12.5px; font-weight: 500; transition: scale var(--dur-press) var(--ease-out), border-color var(--dur-press) var(--ease-out), background-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out) }
+@media (hover: hover) and (pointer: fine) {
+  .dhints .win:hover { color: var(--fg) }
+  .dbtn:hover { border-color: var(--border-hi) }
+}
 .dbody math { font-size: 1.1em }
 .dbody math[display="block"] { font-size: 1.3em; margin: 16px 0; padding: 2px 0; overflow-x: auto }
 .dbtn.pri { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 600 }
@@ -129,21 +135,33 @@ pre:not([data-diagram]) > code.language-mermaid { animation: diagram-found 1ms !
 .dwin { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 22px 24px 24px }
 .dwin h4 { margin: 0; font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -0.02em; text-wrap: balance }
 .dbtn.quiet { border-color: transparent; background: none; color: var(--muted) }
-.dbtn.quiet:hover { color: var(--fg); border-color: var(--border) }
+@media (hover: hover) and (pointer: fine) { .dbtn.quiet:hover { color: var(--fg); border-color: var(--border) } }
 .dbtn.quiet.warn { color: var(--err) }
 .dtag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--elev); color: var(--muted) }
 .dwin p { margin: 0; color: var(--muted); font-size: 13px; line-height: 19px; max-width: 40ch }
 .code { font-family: var(--mono); font-size: 15px; letter-spacing: .12em; color: var(--fg) }
 .wait { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg); padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border) }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+@keyframes pop-in { from { opacity: 0; scale: .95 } }
+@keyframes sheet-in { from { opacity: 0; scale: .97 } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.dropdown-popover, .dict-popover, .cc-menu, .agctx, .agc-pick, .agc-menu, .us-pop, .nt-pop, .agwtm) { animation: pop-in var(--dur-pop) var(--ease-out) }
+  .tlg-pop { animation: pop-in var(--dur-press) var(--ease-out) }
+  .dbtn:not(:disabled):active, .agc-send:not(:disabled):active, .chat-find button:not(:disabled):active, .md blockquote + .dquote-copy:active { scale: .97 }
+}
+/* Cut spatial travel and infinite loops under Reduce Motion while keeping opacity and color fades. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.dropdown-popover, .dict-popover, .cc-menu, .agctx, .agc-pick, .agc-menu, .us-pop, .nt-pop, .agwtm, .tlg-pop) { animation: dover var(--dur-press) var(--ease-out) }
+  :is(.dmx rect, .dthink.live .lb, .agc-word, .agc-pick.steps .agc-list, .dict-dots i, .dict-status .dot) { animation: none !important }
+  :is(.cc-menu-sw::after, .dswitch::after, .dtrun .bd, .dtrun .cv, .dthink .bd, .dthink .cv, .dcoderen.mf .mf-car, .dcoderturn button.hd svg, .agpload i, .agupbar > span) { transition: none !important }
+}
 
 .dhead { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border) }
 .dhead .tt { flex: 1; min-width: 0; display: grid; line-height: 19px; border: 0; background: transparent; color: inherit; text-align: left; padding: 0 }
 .dhead .tt b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .dhead .tt small { font-size: 12px; color: var(--muted) }
 .agproj { padding: 0; border: 0; background: none; color: var(--fg); font: inherit; cursor: default }
-.agproj:hover { text-decoration: underline }
+@media (hover: hover) and (pointer: fine) { .agproj:hover { text-decoration: underline } }
 .dhead .aglocation { display: flex; align-items: baseline; gap: 4px; min-width: 0 }
 .aglocation .agfolder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .aglocation .agproj { color: inherit }
@@ -158,15 +176,15 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dhead .aguse:empty { display: none }
 .dhead .agedit { flex: none; display: flex; gap: 2px }
 .dhead .agedit:empty { display: none }
-.cc-menu { position: fixed; z-index: 40; min-width: 180px; width: max-content; max-width: min(360px, calc(100vw - 8px)); padding: 4px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--elev); box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 50%, transparent); display: grid }
+.cc-menu { position: fixed; z-index: 40; min-width: 180px; width: max-content; max-width: min(360px, calc(100vw - 8px)); padding: 4px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--elev); box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 50%, transparent); display: grid; transform-origin: top left }
 .cc-menu-head { display: grid; gap: 1px; padding: 5px 10px 6px; margin-bottom: 3px; border-bottom: 1px solid var(--border) }
 .cc-menu-head > .lbl { padding: 0; font-size: 12px; font-weight: 500; color: var(--fg); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu-head > small { font-family: var(--mono); font-size: 10.5px; color: var(--dim); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu :is(button, [role="menuitem"], [role="menuitemcheckbox"]) { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 5.5px 10px; border-radius: var(--radius-sm); font-size: 12.5px; color: var(--fg); cursor: default }
-.cc-menu :is(button, [role="menuitem"], [role="menuitemcheckbox"]):hover, .cc-menu :is(button, [role="menuitem"], [role="menuitemcheckbox"]):focus-visible { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+.cc-menu :is(button, [role="menuitem"], [role="menuitemcheckbox"]):focus-visible { background: color-mix(in srgb, var(--fg) 8%, transparent) }
 .cc-menu :is(button, [role="menuitem"]).warn { color: var(--err) }
 .cc-menu :is(button, [role="menuitem"]).sub { padding-left: 26px; font-size: 12px; color: var(--muted) }
-.cc-menu :is(button, [role="menuitem"]).sub:hover, .cc-menu :is(button, [role="menuitem"]).sub:focus-visible { color: var(--fg) }
+.cc-menu :is(button, [role="menuitem"]).sub:focus-visible { color: var(--fg) }
 .cc-menu [role="menu"] { display: grid; outline: none }
 .cc-menu [role="menu"] section { display: grid }
 .cc-menu [aria-disabled="true"] { opacity: .5 }
@@ -174,16 +192,22 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .cc-menu .lbl { padding: 4px 10px 3px; font-size: 11px; color: var(--dim); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu section > .lbl { padding: 6px 10px 3px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
 .cc-menu-ic { width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--muted) }
-.cc-menu :is([role="menuitem"], [role="menuitemcheckbox"]):is(:hover, :focus-visible) .cc-menu-ic { color: var(--fg) }
+.cc-menu :is([role="menuitem"], [role="menuitemcheckbox"]):focus-visible .cc-menu-ic { color: var(--fg) }
 .cc-menu .warn .cc-menu-ic { color: var(--err) }
 .cc-menu-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu-end { margin-left: auto; padding-left: 10px; display: inline-flex; align-items: center; gap: 6px; flex: none }
 .cc-menu-detail { font-family: var(--mono); font-size: 11px; color: var(--dim) }
 .cc-menu-tag { padding: 1px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--fg) 7%, transparent); font-family: var(--mono); font-size: 10.5px; line-height: 15px; color: var(--muted) }
-.cc-menu [role="menuitem"]:is(:hover, :focus-visible) .cc-menu-tag { color: var(--fg) }
+.cc-menu [role="menuitem"]:focus-visible .cc-menu-tag { color: var(--fg) }
+@media (hover: hover) and (pointer: fine) {
+  .cc-menu :is(button, [role="menuitem"], [role="menuitemcheckbox"]):hover { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+  .cc-menu :is(button, [role="menuitem"]).sub:hover,
+  .cc-menu :is([role="menuitem"], [role="menuitemcheckbox"]):hover .cc-menu-ic,
+  .cc-menu [role="menuitem"]:hover .cc-menu-tag { color: var(--fg) }
+}
 .cc-menu-chev { display: grid; place-items: center; color: var(--dim) }
-.cc-menu-sw { width: 24px; height: 14px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 16%, transparent); position: relative; flex: none; transition: background .15s var(--ease) }
-.cc-menu-sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s var(--ease), background .15s var(--ease) }
+.cc-menu-sw { width: 24px; height: 14px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 16%, transparent); position: relative; flex: none; transition: background .15s var(--ease-out) }
+.cc-menu-sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s var(--ease-out), background .15s var(--ease-out) }
 .cc-menu [role="menuitemcheckbox"][aria-checked="true"] .cc-menu-sw { background: var(--accent) }
 .cc-menu [role="menuitemcheckbox"][aria-checked="true"] .cc-menu-sw::after { transform: translateX(10px); background: var(--on-accent) }
 .dform { display: grid; gap: 12px; padding: 12px 18px 16px }
@@ -193,8 +217,8 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dfield.err .f { border-color: var(--err) } .dfield.err > span { color: var(--err) }
 .dfield .f.mono { font-family: var(--mono); letter-spacing: .12em; font-size: 15px }
 /* Pictures the user sent, under the message, as in the desktop mock. */
-.dswitch { width: 30px; height: 18px; border-radius: var(--radius-sm); background: var(--border); position: relative; border: 0; padding: 0; flex: none }
-.dswitch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform .2s var(--ease) }
+.dswitch { width: 30px; height: 18px; border-radius: var(--radius-sm); background: var(--border); position: relative; border: 0; padding: 0; flex: none; transition: background var(--dur-press) var(--ease-out) }
+.dswitch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform var(--dur-pop) var(--ease-out) }
 .dswitch[aria-checked="true"] { background: var(--accent) }
 .dswitch[aria-checked="true"]::after { transform: translateX(12px) }
 .dchat .acts { display: flex; gap: 4px; flex: none }
@@ -208,7 +232,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dfield input.mono { font-family: var(--mono); letter-spacing: .12em; font-size: 15px; text-transform: var(--label-case) }
 .dfield .note { font-size: 12px; color: var(--muted) } .dfield .note.why { color: var(--fg) } .dfield .note.why:empty { display: none } .dfield.err .note { color: var(--err) }
 .dform .row { display: flex; gap: 8px; align-items: center; justify-content: flex-end }
-.dtoggle { display: flex; gap: 12px; align-items: center; transition: background-color .4s }
+.dtoggle { display: flex; gap: 12px; align-items: center; transition: background-color var(--dur-move) var(--ease-out) }
 .dtoggle.pointed { background: var(--ctl-fill-hi); box-shadow: 0 0 0 6px var(--ctl-fill-hi); border-radius: var(--radius-sm) }
 .dtoggle > span:first-child { flex: 1; min-width: 0; display: grid; line-height: 19px }
 .dtoggle > span + span { display: inline-flex; gap: 8px; align-items: center; flex: none }
@@ -235,7 +259,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dfield input[type="time"], .dfield input[type="date"] { color-scheme: dark }
 
 /* Over the whole bar: the shortcut sheet and the picture viewer. */
-.dover { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: var(--deep); animation: dover .16s var(--ease) }
+.dover { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: var(--deep); animation: dover var(--dur-pop) var(--ease-out) }
 @keyframes dover { from { opacity: 0 } }
 .dover .vt { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border) }
 .dover .vt small { font-size: 12px; color: var(--muted) }
@@ -264,7 +288,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 
 /* Background work: a strip above the field while agents or jobs run; it opens to list them. */
 .dcopy { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 3px 6px; border-radius: var(--radius-sm) }
-.dcopy:hover { color: var(--fg); background: var(--elev) }
+@media (hover: hover) and (pointer: fine) { .dcopy:hover { color: var(--fg); background: var(--elev) } }
 .dcopy svg { flex: none }
 
 .dmono { font-family: var(--mono) }
@@ -357,8 +381,8 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agshell:is(.resizing, .tabdrag) .agpviews { pointer-events: none }
 #agbody { padding: 12px 20px 12px }
 .agdiv { flex: none; width: 7px; margin: 0 -3px; cursor: col-resize; position: relative; z-index: 2; outline: 0 }
-.agdiv::after { content: ""; position: absolute; inset: 0 3px; background: var(--border); transition: background .15s }
-.agdiv:hover::after, .agdiv:focus-visible::after, .agdiv.active::after { background: var(--accent) }
+.agdiv::after { content: ""; position: absolute; inset: 0 3px; background: var(--border); transition: background var(--dur-press) var(--ease-out) }
+.agdiv:focus-visible::after, .agdiv.active::after { background: var(--accent) }
 :is(.agmain, .agright) > .agdiv { width: auto; height: 7px; margin: -3px 0; cursor: row-resize }
 :is(.agmain, .agright) > .agdiv::after { inset: 3px 0 }
 .agdiv[hidden], .agright[hidden], .agpane[hidden], .agpstrip[hidden] { display: none }
@@ -375,10 +399,9 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agtab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono) }
 .agtab small { color: var(--dim) }
 .agtab em { display: grid; opacity: 0; padding: 2px; border-radius: var(--radius-sm) } .agtab em svg { width: 10px; height: 10px }
-.agtab:hover em, .agtab.on em { opacity: .7 } .agtab em:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 8%, transparent) }
-.agtab:hover { color: var(--fg) } .agtab.on { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg) }
+.agtab.on em { opacity: .7 }
+.agtab.on { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg) }
 .agpbtn { all: unset; cursor: default; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-sm); color: var(--muted) }
-.agpbtn:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg) }
 .agshell.narrow :is([data-pact="dock"], [data-pact="split"], [data-pact="merge"]) { display: none }
 /* A tab dragged to an edge, pane half or tab strip docks there; the zone or mark shows where. */
 .agshell.tabdrag { user-select: none; cursor: grabbing }
@@ -397,11 +420,9 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agpview.agagents { overflow: auto; padding: 6px 8px }
 .agpview.subs .dsubrow { grid-template-columns: 16px minmax(0, 1fr) 16px }
 .dsubrow .x { display: grid; place-items: center; height: 20px; color: var(--muted); font-style: normal; visibility: hidden }
-.dsubrow:hover .x { visibility: visible }
-.dsubrow .x:hover { color: var(--fg) }
+@media (hover: none), (pointer: coarse) { .dsubrow .x { visibility: visible } }
 .dsubrow.stoppable, .agpview.subs .dsubrow.stoppable { grid-template-columns: 16px minmax(0, 1fr) auto }
 .dsubrow .kstop { align-self: center; font-style: normal; font-size: 12px; line-height: 18px; padding: 0 8px; color: var(--muted); border: 1px solid var(--border); border-radius: var(--radius-sm) }
-.dsubrow .kstop:hover { color: var(--fg) }
 .agpstage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: grid; place-items: center; background: var(--deep) }
 .agpstage.img { display: block; cursor: grab; touch-action: none } .agpstage.img.drag { cursor: grabbing }
 .agpstage.img img { position: absolute; left: 0; top: 0; transform: translate3d(var(--x, 0), var(--y, 0), 0) scale(var(--scale, 1)); transform-origin: 0 0; max-width: none; image-rendering: auto; user-select: none; -webkit-user-drag: none }
@@ -415,7 +436,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agpmsg { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 20px; font-size: 13px; color: var(--muted); text-align: center }
 .agpmsg.derr { color: var(--hot) }
 .agpload { flex-basis: 100%; height: 3px; max-width: 220px; border-radius: 2px; background: var(--border); overflow: hidden }
-.agpload i { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .2s var(--ease) }
+.agpload i { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-move) var(--ease-out) }
 .agpmsg small { font: 11px var(--mono); color: var(--dim) }
 .agpacts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted) }
 .agpacts .dbtn { padding: 2px 10px; min-height: 0; font-size: 12px } .agpacts .dbtn.on { border-color: var(--accent) }
@@ -427,7 +448,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dcoderen.agent .agwarn { color: var(--warn) }
 .agpane:focus { outline: 0 }
 .agpstrip { all: unset; cursor: default; flex: none; width: 30px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0; border-left: 1px solid var(--border); color: var(--muted); font-size: 11.5px }
-.agpstrip span { writing-mode: vertical-rl } .agpstrip small { color: var(--dim) } .agpstrip:hover { color: var(--fg) }
+.agpstrip span { writing-mode: vertical-rl } .agpstrip small { color: var(--dim) }
 :is(.agmain, .agright) > .agpstrip { width: auto; flex-direction: row; justify-content: center; padding: 6px 0; border-left: 0; border-top: 1px solid var(--border) }
 :is(.agmain, .agright) > .agpstrip.tabs { justify-content: flex-start; gap: 2px; padding: 4px 6px; overflow-x: auto; scrollbar-width: none }
 /* The folded right pane keeps its tabs down its strip, read sideways. */
@@ -445,17 +466,17 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agtrows { position: relative } .agtrows > .agtr { position: absolute; top: 0; left: 0; right: 0 }
 .agtree.dropping { outline: 1px dashed var(--accent); outline-offset: -4px }
 .agtr { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px calc(8px + var(--d) * 16px); border-radius: var(--radius-sm); font: 12px var(--mono); color: var(--fg); cursor: default; user-select: none }
-.agtr:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) } .agtr.on { background: color-mix(in srgb, var(--fg) 9%, transparent) }
+.agtr.on { background: color-mix(in srgb, var(--fg) 9%, transparent) }
 .agtr.drop { background: color-mix(in srgb, var(--ok) 14%, transparent); box-shadow: inset 0 0 0 1px var(--accent) }
 .agtr.ign { opacity: .5 } .agtr svg { flex: none; color: var(--muted) }
-.agtr.note { cursor: default; color: var(--dim); font-family: inherit; font-size: 11.5px } .agtr.note:hover { background: none } .agtr.note.derr { color: var(--hot) }
+.agtr.note { cursor: default; color: var(--dim); font-family: inherit; font-size: 11.5px } .agtr.note.derr { color: var(--hot) }
 .agtr .tw { width: 10px; display: grid; place-items: center } .agtr .tw.open svg { transform: rotate(90deg) }
 .agtr .tw .dspin { width: 8px; height: 8px }
 .agtr .gm { font-size: 10.5px; font-weight: 600 }
 .gm.modified { color: var(--warn) } .gm.added { color: var(--accent) } .gm.untracked { color: #6FA8DC } .gm.conflicted { color: var(--hot) }
-.agctx { position: absolute; z-index: 5; min-width: 180px; padding: 4px; border-radius: var(--radius-sm); background: var(--elev, var(--elev)); border: 1px solid var(--border); box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 40%, transparent) }
+.agctx { position: absolute; z-index: 5; min-width: 180px; padding: 4px; border-radius: var(--radius-sm); background: var(--elev, var(--elev)); border: 1px solid var(--border); box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 40%, transparent); transform-origin: top left }
 .agctx :is(button, [role="menuitem"]) { all: unset; display: block; box-sizing: border-box; width: 100%; cursor: default; padding: 5px 10px; border-radius: var(--radius-sm); font-size: 12px; color: var(--fg) }
-.agctx :is(button, [role="menuitem"]):hover, .agctx :is(button, [role="menuitem"]):focus { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+.agctx :is(button, [role="menuitem"]):focus { background: color-mix(in srgb, var(--fg) 8%, transparent) }
 .agctx :is(hr, [role="separator"]) { border: 0; border-top: 1px solid var(--border); margin: 4px 2px }
 /* The Artifacts tab: what the agent published or wrote, newest first, then the picked one rendered. */
 .agtab[data-mtab="artifacts"] { flex: none }
@@ -464,7 +485,18 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agartlist .agpmsg { padding: 12px }
 .agpview.arts.folded .agartlist { flex: 1; max-height: none; border-bottom: 0 }
 .agart { all: unset; cursor: default; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--radius-sm) }
-.agart:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) } .agart.on { background: color-mix(in srgb, var(--fg) 9%, transparent) }
+.agart.on { background: color-mix(in srgb, var(--fg) 9%, transparent) }
+@media (hover: hover) and (pointer: fine) {
+  .agdiv:hover::after { background: var(--accent) }
+  .agtab:hover em { opacity: .7 }
+  .agtab em:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 8%, transparent) }
+  .agtab:hover, .dsubrow .x:hover, .dsubrow .kstop:hover, .agpstrip:hover { color: var(--fg) }
+  .agpbtn:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg) }
+  .dsubrow:hover .x { visibility: visible }
+  .agtr:hover:not(.on), .agart:hover:not(.on) { background: color-mix(in srgb, var(--fg) 5%, transparent) }
+  .agtr.note:hover { background: none }
+  .agctx :is(button, [role="menuitem"]):hover { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+}
 .agart .k { flex: none; width: 62px; text-align: center; padding: 1px 0; border-radius: var(--radius-sm); font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); color: var(--muted) }
 .agart .k.html { color: var(--warn) } .agart .k.md { color: #6FA8DC } .agart .k.svg { color: var(--accent) }
 .agart .t { flex: 1; min-width: 0; display: grid }
@@ -508,7 +540,8 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agment { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 3px 4px 3px 8px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--link) 12%, transparent); border: 1px solid color-mix(in srgb, var(--link) 30%, transparent); font: 11.5px var(--mono); color: var(--fg) }
 .agment .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
 .agment small { color: var(--muted) } :is(.agment, .ag-att .att) .dspin { width: 9px; height: 9px; flex: none }
-.agment button { border: 0; background: transparent; color: var(--muted); padding: 2px; display: grid; cursor: default } .agment button:hover { color: var(--fg) }
+.agment button { border: 0; background: transparent; color: var(--muted); padding: 2px; display: grid; cursor: default }
+@media (hover: hover) and (pointer: fine) { .agment button:hover { color: var(--fg) } }
 .agupask { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
 .agupask .dbtn { padding: 2px 10px; min-height: 0; font-size: 12px }
 #agfield.dropping { box-shadow: 0 0 0 1px var(--accent) }
@@ -521,10 +554,10 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .pluginsprite img[data-on] { visibility: visible }
 .pluginmotion { display: flex; align-items: center }
 @media (prefers-reduced-motion: no-preference) {
-  .pluginmotion[data-enter="fade"] { animation: plugin-fade-in 150ms ease-out }
-  .pluginmotion[data-enter="rise"] { animation: plugin-rise-in 150ms ease-out }
-  .pluginmotion[data-leaving][data-leave="fade"] { animation: plugin-fade-out 150ms ease-in forwards }
-  .pluginmotion[data-leaving][data-leave="rise"] { animation: plugin-rise-out 150ms ease-in forwards }
+  .pluginmotion[data-enter="fade"] { animation: plugin-fade-in 150ms var(--ease-out) }
+  .pluginmotion[data-enter="rise"] { animation: plugin-rise-in 150ms var(--ease-out) }
+  .pluginmotion[data-leaving][data-leave="fade"] { animation: plugin-fade-out 150ms var(--ease-out) forwards }
+  .pluginmotion[data-leaving][data-leave="rise"] { animation: plugin-rise-out 150ms var(--ease-out) forwards }
 }
 @keyframes plugin-fade-in { from { opacity: 0 } }
 @keyframes plugin-rise-in { from { opacity: 0; transform: translateY(8px) } }
@@ -551,7 +584,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 /* A step's media files, as buttons that open them in the pane. */
 .dcoderen.tool .dmedia { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px }
 .dcoderen.tool .dmedia button { all: unset; cursor: default; display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border); font: 11.5px var(--mono); color: var(--muted) }
-.dcoderen.tool .dmedia button:hover { color: var(--fg); border-color: var(--border-hi) } .dcoderen.tool .dmedia svg { width: 12px; height: 12px }
+.dcoderen.tool .dmedia svg { width: 12px; height: 12px }
 .dagmain { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
 .dagmain.partial { margin-top: auto }
 .dagmain > :is(.dcoderlog, .dcoder, .dmuted, .derr) { width: 100%; max-width: 800px; margin-inline: auto }
@@ -559,8 +592,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dsubgrp > .h b { color: var(--fg); font-weight: 600 }
 .dsubgrp { display: grid; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); white-space: normal }
 .dsubrow { all: unset; cursor: default; display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm) }
-.dchat.kid { margin-left: calc(var(--depth, 1) * 22px); width: calc(100% - var(--depth, 1) * 22px); border-left: 1px solid var(--border); border-radius: 0 var(--radius-sm) var(--radius-sm) 0 }
-.dsubrow:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) }
+.dchat.kid { margin-left: calc(var(--depth, 1) * 22px); width: calc(100% - var(--depth, 1) * 22px); border-left: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 }
 .dsubrow .mk { height: 20px; display: grid; place-items: center } .dsubrow .mk .dspin { width: 11px; height: 11px }
 :is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res { padding: 0 8px 6px 32px; white-space: pre-wrap; overflow-wrap: anywhere }
 .dsubrow .t { display: grid; min-width: 0; line-height: 20px }
@@ -569,18 +601,16 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dsubrow .t b .kind { margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: 500 11px/16px var(--mono, monospace); color: var(--muted) }
 .dsubprompt { display: grid; min-width: 0 }
 .dsubprompt .prompt-toggle { justify-self: start; display: flex; align-items: center; gap: 4px; margin: 0 0 4px 32px; padding: 0; background: none; border: 0; color: var(--muted); font: inherit; cursor: default }
-.dsubprompt .prompt-toggle:hover { color: var(--fg) }
 .dsubprompt .prompt-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .dsubprompt .prompt-toggle svg { width: 12px; height: 12px }
 .dsubprompt .prompt-toggle[aria-expanded="true"] svg { transform: rotate(90deg) }
 .dsubprompt pre { margin: 4px 8px 8px 32px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/20px var(--mono); color: var(--muted); -webkit-user-select: text; user-select: text }
 .dcrumb { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: 16px; white-space: nowrap }
-.dcrumb button:not(.dbtn) { all: unset; cursor: default; overflow: hidden; text-overflow: ellipsis } .dcrumb button:not(.dbtn):hover { color: var(--fg) }
+.dcrumb button:not(.dbtn) { all: unset; cursor: default; overflow: hidden; text-overflow: ellipsis }
 .dcrumb button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .dcrumb b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis } .dcrumb .sp { flex: 1 }
 /* A call as one row: kind icon, verb, target, what the right side says, status. Opened, its body under it. */
 .dcoderen.tool.row { grid-template-columns: 16px auto minmax(0, 1fr) auto 16px; column-gap: 8px; align-items: center; margin-inline: -6px; padding: 1px 6px; border-radius: var(--radius-sm) }
-.dcoderen.tool.row[data-at]:hover { background: color-mix(in srgb, var(--fg) 4%, transparent) }
 .dcoderen.tool.row .ki { display: grid; place-items: center; height: 20px; color: var(--dim) }
 .dcoderen.tool.row .vb { color: var(--fg); font-size: 12.5px; white-space: nowrap }
 .dcoderen.tool.row .rm { display: flex; gap: 6px; font: 11px/20px var(--mono); color: var(--dim); white-space: nowrap }
@@ -600,17 +630,16 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dtrun { display: grid; margin-inline: -6px }
 .dtrun + .dcoderen.tool, .dcoderen.tool + .dtrun, .dtrun + .dtrun { margin-top: -9px }
 .dtrun > button { all: unset; cursor: default; display: grid; grid-template-columns: 16px auto minmax(0, 1fr) 16px; column-gap: 8px; align-items: center; padding: 1px 6px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 20px; color: var(--fg) }
-.dtrun > button:hover { background: color-mix(in srgb, var(--fg) 4%, transparent) }
 .dtrun > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
 .dtrun .ki { display: grid; place-items: center; color: var(--dim) }
 .dtrun .sm, .dthink .ln { min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.dtrun .cv { display: grid; place-items: center; color: var(--dim); transition: transform .2s var(--ease) }
+.dtrun .cv { display: grid; place-items: center; color: var(--dim); transition: transform var(--dur-move) var(--ease-out) }
 .dtrun .cv svg { width: 12px; height: 12px }
 .dtrun.open .cv { transform: rotate(90deg) }
-.dtrun .bd, .dthink .bd { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .22s ease, opacity .22s ease }
+.dtrun .bd, .dthink .bd { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--dur-move) var(--ease-out), opacity var(--dur-move) var(--ease-out) }
 .dtrun.open .bd { grid-template-rows: 1fr; opacity: 1 }
 .dtrun .bd > div { overflow: hidden; min-height: 0 }
-.dtrun:not(.open) .bd, .dthink:not(.open) .bd { visibility: hidden; transition: grid-template-rows .22s ease, opacity .22s ease, visibility 0s .22s }
+.dtrun:not(.open) .bd, .dthink:not(.open) .bd { visibility: hidden; transition: grid-template-rows var(--dur-move) var(--ease-out), opacity var(--dur-move) var(--ease-out), visibility 0s var(--dur-move) }
 .dtrun .in { display: flex; flex-direction: column; margin: 2px 0 2px 13px; padding-left: 8px; border-left: 1px solid var(--border) }
 .dtrun .in .dcoderen.tool + .dcoderen.tool { margin-top: 0 }
 @media (prefers-reduced-motion: reduce) { .dtrun .bd, .dtrun .cv { transition: none } }
@@ -627,23 +656,20 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
   cursor: pointer;
 }
 .dagjump[hidden] { display: none }
-.dagjump:hover { text-decoration: underline }
 .dagjump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 /* The conversation's scrollbar: the view's place and a tick at each message the user sent. */
 .agbodyw { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column }
 .agrail { position: absolute; top: 4px; bottom: 4px; right: 3px; width: 12px; z-index: 3; cursor: default }
 .agrail.off { visibility: hidden; pointer-events: none }
 .agrail .th { position: absolute; left: 3px; right: 3px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 16%, transparent) }
-.agrail:hover .th { background: color-mix(in srgb, var(--fg) 28%, transparent) }
 .agrail .tk { all: unset; position: absolute; left: 0; right: 0; height: 2px; border-radius: 1px; background: var(--accent); opacity: .75; cursor: default }
-.agrail .tk:hover, .agrail .tk:focus-visible { opacity: 1; height: 4px; margin-top: -1px }
+.agrail .tk:focus-visible { opacity: 1; height: 4px; margin-top: -1px }
 .agpeek { position: absolute; right: 18px; width: max-content; max-width: min(420px, 70vw); transform: translateY(-50%); padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elev); box-shadow: 0 6px 20px rgb(0 0 0 / .28); font-size: 12.5px; line-height: 18px; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; pointer-events: none }
 /* Code blocks in replies, with a copy button; tables. */
 .dcoderen.agent.md pre.dcode { position: relative; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); overflow: hidden }
 .dcoderen.agent.md pre.dcode > code { display: block; overflow-x: auto; scrollbar-width: none; white-space: pre; overflow-wrap: normal }
-.dcoderen.agent.md pre.dcode .dcopy { all: unset; position: absolute; top: 5px; right: 6px; padding: 0 7px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--elev); font: 11px/18px var(--body); color: var(--muted); cursor: default; opacity: 0; transition: opacity .15s }
-.dcoderen.agent.md pre.dcode:hover .dcopy, .dcoderen.agent.md pre.dcode .dcopy:focus-visible { opacity: 1 }
-.dcoderen.agent.md pre.dcode .dcopy:hover { color: var(--fg) }
+.dcoderen.agent.md pre.dcode .dcopy { all: unset; position: absolute; top: 5px; right: 6px; padding: 0 7px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--elev); font: 11px/18px var(--body); color: var(--muted); cursor: default; opacity: 0; transition: opacity var(--dur-press) var(--ease-out) }
+.dcoderen.agent.md pre.dcode .dcopy:focus-visible { opacity: 1 }
 .dcoderen.agent.md table { border-collapse: collapse; font-size: 13px; margin: 6px 0; display: block; overflow-x: auto; max-width: 100% }
 .dcoderen.agent.md :is(th, td) { padding: 4px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: normal }
 /* Cells break between words, not inside them or inside code: a wide table scrolls instead. */
@@ -657,7 +683,17 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 /* A thought: one line, "Thinking" with a sweep while it arrives, "Thought for 12s" once done; a click opens its text. */
 .dthink { display: grid; min-width: 0 }
 .dthink > button { all: unset; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 1px 0; font-size: 12.5px; color: var(--muted); cursor: default }
-.dthink > button:hover { color: var(--fg) } .dthink > button:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: var(--radius-sm) }
+.dthink > button:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: var(--radius-sm) }
+@media (hover: hover) and (pointer: fine) {
+  .dcoderen.tool .dmedia button:hover { color: var(--fg); border-color: var(--border-hi) }
+  .dsubrow:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) }
+  .dsubprompt .prompt-toggle:hover, .dcrumb button:not(.dbtn):hover, .dcoderen.agent.md pre.dcode .dcopy:hover, .dthink > button:hover { color: var(--fg) }
+  .dcoderen.tool.row[data-at]:hover, .dtrun > button:hover { background: color-mix(in srgb, var(--fg) 4%, transparent) }
+  .dagjump:hover { text-decoration: underline }
+  .agrail:hover .th { background: color-mix(in srgb, var(--fg) 28%, transparent) }
+  .agrail .tk:hover { opacity: 1; height: 4px; margin-top: -1px }
+  .dcoderen.agent.md pre.dcode:hover .dcopy { opacity: 1 }
+}
 .dthink .lb { flex: none; font-size: 12.5px; color: var(--muted) }
 /* One light passes over the whole dim line, however long it is, in 15 frames a
    second: it reads as a sweep and repaints a quarter as often. */
@@ -666,7 +702,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dlive { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 4px 0; font-size: 12.5px }
 .dlive .since { flex: none; color: var(--dim); font-variant-numeric: tabular-nums }
 .dlive .lb { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.dthink .cv { display: grid; flex: none; color: var(--dim); transition: transform .2s var(--ease, ease) }
+.dthink .cv { display: grid; flex: none; color: var(--dim); transition: transform var(--dur-move) var(--ease-out) }
 .dthink .cv svg { width: 12px; height: 12px }
 .dthink.open .cv { transform: rotate(90deg) }
 .dthink.open .bd { grid-template-rows: 1fr; opacity: 1 }
@@ -688,7 +724,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .ag-queue .it:not(.steer, .out) { border-top: 1px solid var(--border) }
 .ag-queue .lbl { font-size: 11px } .ag-queue .from .lbl { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted) }
 .ag-queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted) }
-.ag-queue button { all: unset; cursor: default; display: inline-flex; font-size: 12px; color: var(--muted) } .ag-queue button:hover { color: var(--fg) }
+.ag-queue button { all: unset; cursor: default; display: inline-flex; font-size: 12px; color: var(--muted) }
 .ag-queue button svg { width: 12px; height: 12px }
 .ag-queue .it.done { opacity: .7 } .ag-queue .it.done .lbl::before { content: "\2713  " }
 .ag-queue .it { min-width: 0 }
@@ -713,7 +749,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 :is(.dcoderen.agent, .dcoderen.agent > .reply-body) > .pics img.pic:not([src]) { width: 240px }
 .dcoderen.agent a.imgl { font-family: var(--mono); font-size: 12.5px; color: var(--accent); text-decoration: underline; cursor: pointer }
 .dcoderen code.fref { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px }
-.dcoderen code.fref:hover, .dcoderen code.fref:focus-visible { color: var(--accent) }
+.dcoderen code.fref:focus-visible { color: var(--accent) }
 .dcoderen.tool .pics .pic, .dfoldpics .pic { height: 44px; max-height: 44px; width: auto; border-radius: var(--radius-sm); opacity: .6 }
 .dcoderen.tool .pics img.pic:not([src]), .dfoldpics img.pic:not([src]) { width: 66px }
 .dfoldpics { margin-top: -6px; padding-left: 24px }
@@ -734,8 +770,12 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dcoderen.sessioncard { display: grid; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); white-space: normal }
 .sessioncard .kh { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 16px; color: var(--muted); text-align: left }
 .sessioncard button.kh { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 16px; color: var(--muted); text-align: left; cursor: default; border-radius: var(--radius) }
-.sessioncard button.kh:hover { background: var(--elev) }
 .sessioncard button.kh:active { background: var(--surface) }
+@media (hover: hover) and (pointer: fine) {
+  .ag-queue button:hover { color: var(--fg) }
+  .dcoderen code.fref:hover { color: var(--accent) }
+  .sessioncard button.kh:hover { background: var(--elev) }
+}
 .sessioncard button.kh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .sessioncard .kh > .dcoderav { width: 24px; height: 24px; border-radius: var(--radius-sm); flex: none }
 .sessioncard .kh > svg { flex: none }
@@ -800,38 +840,34 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dbody .dcoderen.tool.failed .out { border-color: color-mix(in srgb, var(--err) 35%, transparent) }
 .dcoderen.tool .more { grid-column: 2 / -1; font-size: 11.5px; line-height: 18px; padding-top: 2px; color: var(--dim) }
 .dcoderen.tool .pics { grid-column: 2 / -1 }
-.dcoderen.tool[data-at] { cursor: default } .dcoderen.tool[data-at]:hover .more { color: var(--fg) }
+.dcoderen.tool[data-at] { cursor: default }
 .dcoderen.other { font: 11.5px/18px var(--mono); color: var(--dim) }
 .dcoderen.compacted { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; line-height: 16px; margin: 16px 0 }
 .dcoderen.compacted::after { content: ""; height: 1px; flex: 1; background: var(--border) }
 .dcoderen.dcontinued { font-family: var(--mono); font-size: 11px }
-.dcoderen.dcontinued button { all: unset; cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .dcoderen.dcontinued button:hover { color: var(--fg) }
+.dcoderen.dcontinued button { all: unset; cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .dcoderen.dcontinued button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 /* The files a turn made: one name, or a folded row that opens to them by kind. */
 .dcoderen.mf { white-space: normal; margin: 6px 0 10px }
 .dcoderen.mf .mf-head { all: unset; cursor: default; display: inline-flex; align-items: baseline; gap: 6px; color: var(--muted) }
-.dcoderen.mf .mf-head:hover { color: var(--fg) }
 .dcoderen.mf .mf-head small { font-size: 12px; opacity: .75 }
-.dcoderen.mf .mf-car { width: 10px; display: inline-block; transition: transform .12s }
+.dcoderen.mf .mf-car { width: 10px; display: inline-block; transition: transform var(--dur-press) var(--ease-out) }
 .dcoderen.mf.open .mf-car { transform: rotate(90deg) }
 .dcoderen.mf .mf-grp { display: none; margin: 8px 0 0 16px }
 .dcoderen.mf.open .mf-grp { display: block }
 .dcoderen.mf .mf-grp > small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 4px }
 .dcoderen.mf .mf-chips { display: flex; flex-wrap: wrap; gap: 4px }
 .dcoderen.mf .mf-chip { all: unset; cursor: default; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font: 11.5px var(--mono); color: var(--fg) }
-.dcoderen.mf .mf-chip:hover { background: color-mix(in srgb, var(--fg) 6%, transparent) }
 .dcoderen.mf .mf-name { all: unset; cursor: default; font-family: var(--mono); color: var(--fg); text-decoration: underline dotted var(--dim); text-underline-offset: 3px }
-.dcoderen.mf .mf-name:hover { text-decoration-color: var(--fg) }
 .dcoderturn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border) }
 /* The running turn's clock stays in view as its steps scroll. */
 .dcoderturn .hd { all: unset; display: inline-flex; min-width: 0; align-items: center; gap: 6px; font-size: 13px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums }
-.dcoderturn button.hd { cursor: default } .dcoderturn button.hd:hover { color: var(--fg) }
-.dcoderturn button.hd svg { transition: transform .15s var(--ease) } .dcoderturn button.hd.open svg { transform: rotate(90deg) }
+.dcoderturn button.hd { cursor: default }
+.dcoderturn button.hd svg { transition: transform .15s var(--ease-out) } .dcoderturn button.hd.open svg { transform: rotate(90deg) }
 .dcoderturn .when { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums }
 .dprogress-collapse { all: unset; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius-sm); color: var(--muted); cursor: default }
 .dprogress-collapse svg { transform: rotate(-90deg) }
-.dprogress-collapse:hover { color: var(--fg); background: var(--elev) }
-.dprogress-collapse:active { transform: scale(.98) }
+@media (prefers-reduced-motion: no-preference) { .dprogress-collapse:active { scale: .97 } }
 .dprogress-collapse:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 /* Images waiting to go to a coding agent, and those sent, as in the mock. */
 .ag-att { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 12px; align-items: center }
@@ -839,10 +875,14 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .ag-att .att img { display: block; width: 36px; height: 26px; border-radius: var(--radius-sm); object-fit: cover; flex: none }
 .ag-att .att .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .ag-att .att button { position: absolute; right: 5px; border: 0; background: transparent; color: var(--muted); padding: 2px; display: grid }
-.ag-att .att button:hover { color: var(--fg) }
 .ag-att .att .preview { position: static; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: zoom-in }
-.ag-att .att .preview:hover { color: var(--fg) }
 .ag-att .att button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm) }
+@media (hover: hover) and (pointer: fine) {
+  .dcoderen.tool[data-at]:hover .more, .dcoderen.dcontinued button:hover, .dcoderen.mf .mf-head:hover, .dcoderturn button.hd:hover, .ag-att .att button:hover, .ag-att .att .preview:hover { color: var(--fg) }
+  .dcoderen.mf .mf-chip:hover { background: color-mix(in srgb, var(--fg) 6%, transparent) }
+  .dcoderen.mf .mf-name:hover { text-decoration-color: var(--fg) }
+  .dprogress-collapse:hover { color: var(--fg); background: var(--elev) }
+}
 .dcoderen .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; white-space: normal }
 .dcoderen .pic { display: block; max-width: 160px; max-height: 110px; border-radius: var(--radius-sm); border: 1px solid var(--border); object-fit: cover; cursor: zoom-in }
 .dcoderen .pic.none { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; color: var(--muted); background: var(--surface) }
@@ -864,7 +904,6 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .cc-pjc .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; cursor: default; white-space: nowrap; max-width: 100% }
 .cc-pjc .pill[hidden] { display: none }
 .cc-pjc .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
-.cc-pjc .pill:hover { background: color-mix(in srgb, var(--fg) 6%, transparent) }
 .cc-pjc .pill[disabled] { color: var(--dim); cursor: default; background: transparent }
 .cc-pjc .pill small { color: var(--muted); font-size: 12px }
 .cc-pjc .pill .cc-ag { display: grid; place-items: center; border: 1px solid var(--border); background: var(--elev); width: 18px; height: 18px; border-radius: var(--radius-sm); font-size: 8.5px; flex: none }
@@ -883,7 +922,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 
 /* Harness picker and start menus. */
 .agc-pill { all: unset; cursor: default; display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--fg); min-width: 0; white-space: nowrap }
-.agc-pill:hover, .agc-pill[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 6%, transparent) }
+.agc-pill[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 6%, transparent) }
 .agc-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
 .agc-pill[disabled], .agc-menu button[disabled] { color: var(--dim); cursor: default; background: transparent }
 .agc-pill small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis }
@@ -902,10 +941,10 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agc-note { display: flex; gap: 8px; align-items: center; padding: 0 6px; font-size: 12.5px; color: var(--muted) }
 .agc-help { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; font-size: 13px }
 .agc-help ol { margin: 0; padding-left: 18px; color: var(--muted); display: grid; gap: 3px }
-.agc-pick { position: fixed; top: 0; left: 0; z-index: 30; width: min(700px, calc(100vw - 16px)); box-sizing: border-box; display: grid; grid-template-columns: 146px minmax(0, 1fr) 184px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); box-shadow: 0 18px 50px color-mix(in srgb, var(--shade) 50%, transparent); --pick-h: 340px; max-height: var(--pick-h); overflow: hidden auto; scrollbar-width: thin }
+.agc-pick { position: fixed; top: 0; left: 0; z-index: 30; width: min(700px, calc(100vw - 16px)); box-sizing: border-box; display: grid; grid-template-columns: 146px minmax(0, 1fr) 184px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); box-shadow: 0 18px 50px color-mix(in srgb, var(--shade) 50%, transparent); --pick-h: 340px; max-height: var(--pick-h); overflow: hidden auto; scrollbar-width: thin; transform-origin: bottom right }
 /* The picker under an agent button asks one step at a time; each slides in under its heading. */
 .agc-pick.steps { width: min(340px, calc(100vw - 16px)); display: flex; flex-direction: column; overflow: hidden }
-.agc-pick.steps .agc-list { flex: 1; min-height: 0; padding: 4px 0 6px; animation: agc-step .16s ease-out }
+.agc-pick.steps .agc-list { flex: 1; min-height: 0; padding: 4px 0 6px; animation: agc-step var(--dur-pop) var(--ease-out) }
 .agc-pick.steps .agc-think { border-left: 0; padding: 0; min-height: 0; max-height: none }
 .agc-pick.steps .agc-find { padding-top: 4px }
 .agc-list button:not(.dswitch):disabled { opacity: .45 }
@@ -916,10 +955,8 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agc-stephead small, .agc-stephead > span { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .agc-stephead > span { color: var(--dim) }
 .agc-back { all: unset; cursor: default; display: grid; place-items: center; width: 22px; height: 22px; margin-left: -6px; border-radius: var(--radius-sm); color: var(--muted) }
-.agc-back:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg) }
 .agc-rail { display: grid; align-content: start; gap: 3px; padding: 10px 6px; border-right: 1px solid var(--border); box-sizing: border-box; max-height: calc(var(--pick-h) - 2px); overflow-y: auto; scrollbar-width: none }
 .agc-rail button { all: unset; box-sizing: border-box; cursor: default; height: 32px; padding: 0 8px; border-radius: var(--radius-sm); display: flex; align-items: center; gap: 8px; position: relative; font-size: 12.5px; color: var(--muted); min-width: 0 }
-.agc-rail button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg) }
 .agc-rail button[aria-pressed="true"] { background: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); box-shadow: inset 2px 0 0 var(--accent) }
 .agc-rail button[disabled] { opacity: .35; cursor: default }
 .agc-rail .cc-ag { width: 20px; height: 20px; font-size: 9px; border: 0; background: none; flex: none }
@@ -942,21 +979,29 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agc-think { border-left: 1px solid var(--border); padding: 14px 0 10px; display: grid; align-content: start; box-sizing: border-box; max-height: calc(var(--pick-h) - 2px); overflow-y: auto; scrollbar-width: thin }
 .agc-think h5 { margin: 0 16px 8px; font-size: 12px; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; gap: 6px }
 .agc-think [data-age] { all: unset; cursor: default; display: flex; justify-content: space-between; align-items: center; min-height: 22px; margin: 0 6px; padding: 6px 10px; border-radius: var(--radius-sm); font-size: 13px }
-:is(.agc-list [data-agretry], .agc-think [data-age]):hover, .agc-pick.steps :is([data-agmachine], [data-agh]):not(:disabled):is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 4%, transparent) }
+.agc-pick.steps :is([data-agmachine], [data-agh]):not(:disabled):focus-visible { background: color-mix(in srgb, var(--fg) 4%, transparent) }
 .agc-think [data-age].on { background: color-mix(in srgb, var(--accent) 14%, transparent) }
 .agc-think [data-age] svg { color: var(--accent) }
-.agc-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 8; min-width: 240px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto; padding: 4px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); box-shadow: 0 14px 40px color-mix(in srgb, var(--shade) 45%, transparent) }
-.agc-menu.base { left: auto; right: 0 }
+.agc-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 8; min-width: 240px; max-width: calc(100vw - 32px); max-height: 320px; overflow-y: auto; padding: 4px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); box-shadow: 0 14px 40px color-mix(in srgb, var(--shade) 45%, transparent); transform-origin: top left }
+.agc-menu.base { left: auto; right: 0; transform-origin: top right }
 .agc-menu button { all: unset; box-sizing: border-box; cursor: default; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 7px 12px; font-size: 13px; color: var(--fg) }
 .agc-menu button > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.agc-menu button:hover { background: color-mix(in srgb, var(--fg) 4%, transparent) }
 .agc-menu button small { color: var(--muted); font-size: 11.5px }
 .agc-menu button.on { background: color-mix(in srgb, var(--accent) 14%, transparent) }
+@media (hover: hover) and (pointer: fine) {
+  .cc-pjc .pill:hover:not(:disabled), .agc-pill:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, transparent) }
+  .agc-back:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg) }
+  .agc-rail button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg) }
+  :is(.agc-list [data-agretry], .agc-think [data-age]):hover,
+  .agc-pick.steps :is([data-agmachine], [data-agh]):not(:disabled):hover,
+  .agc-menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, transparent) }
+}
 .agc-menu .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
 .agc-menu .dot.off { background: var(--dim) }
 .agc-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0 }
 /* Placed by its pill over the page (placeMenu), so no box clips it. */
 .agc-menu.float { position: fixed; z-index: 40; right: auto; bottom: auto; overscroll-behavior: contain }
+.agc-menu.float.up { transform-origin: bottom left }
 /* The machine menu's harness column lines up across rows. */
 .agc-menu.cols { display: grid; grid-template-columns: 22px auto minmax(0, 1fr); column-gap: 8px }
 .agc-menu.cols > button { grid-column: 1 / -1; grid-template-columns: subgrid }
@@ -1050,7 +1095,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dskins > div { display: flex; flex-wrap: wrap; gap: 6px }
 .dskin { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 13px; cursor: default }
 .dskin i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--muted) 50%, transparent) }
-.dskin:hover { color: var(--fg) }
+@media (hover: hover) and (pointer: fine) { .dskin:hover { color: var(--fg) } }
 .dskin[aria-pressed="true"] { background: var(--elev); color: var(--fg); border-color: var(--accent) }
 .dskin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 
@@ -1144,10 +1189,9 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .ag-workline { display: none }
 /* Background commands are one line; their rows and Stop buttons are in the Running tab. */
 .ag-tasks, .ag-plan { display: inline-flex; align-items: center; gap: 8px; margin: 6px 16px 0; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: inherit; font-size: 12px; color: var(--muted); cursor: default }
-.ag-tasks:hover, .ag-plan:hover, .ag-steps button.it:hover { color: var(--fg) }
 /* A page a running server shows, above the field and first among its row's ports. */
 .ag-page button, .agrunningrow .t .ports a.page { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; text-decoration: none }
-.ag-page button:hover, .ag-page button:focus-visible { text-decoration: underline }
+.ag-page button:focus-visible { text-decoration: underline }
 /* The plan is one line above the field, which opens to its steps; a step opens to its subagents. */
 .ag-plan > span:not(.ddot, .drun, .dspin) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
 .ag-plan b { margin-left: 8px; font-weight: 400; color: var(--fg) }
@@ -1163,17 +1207,17 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agwtw[hidden] { display: none }
 .agwt { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 6px; max-width: 150px }
 .agwt code { font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.agwtm { position: absolute; top: calc(100% + 4px); right: 0; z-index: 9; width: 250px; padding: 4px; display: grid; gap: 1px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--elev); box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 40%, transparent) }
+.agwtm { position: absolute; top: calc(100% + 4px); right: 0; z-index: 9; width: 250px; padding: 4px; display: grid; gap: 1px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--elev); box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 40%, transparent); transform-origin: top right }
 .agwtm button { all: unset; cursor: default; position: relative; display: grid; gap: 1px; padding: 5px 8px; border-radius: var(--radius-sm); font-size: 12.5px; color: var(--fg) }
-.agwtm button:hover, .agwtm button:focus-visible { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+.agwtm button:focus-visible { background: color-mix(in srgb, var(--fg) 8%, transparent) }
 .agwtm button[aria-checked="true"]::after { content: "\2713"; position: absolute; right: 8px; top: 6px; color: var(--muted) }
 .agwtm code { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .agwtm small { color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .agwtm hr { border: 0; border-top: 1px solid var(--border); margin: 3px 0 }
-.cm-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 264px; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--elev); box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 35%, transparent); font-size: 13px; line-height: 18px; scrollbar-width: thin }
+.cm-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 264px; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--elev); box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 35%, transparent); font-size: 13px; line-height: 18px; scrollbar-width: thin; transform-origin: bottom left }
 .cm-menu[hidden] { display: none }
 .cm-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: var(--radius); cursor: default; min-width: 0 }
-.cm-row.on, .cm-row:hover { background: color-mix(in srgb, var(--accent) 16%, transparent) }
+.cm-row.on { background: color-mix(in srgb, var(--accent) 16%, transparent) }
 .cm-row .n { flex: none; color: var(--fg); font-weight: 500 }
 .cm-row .d { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .cm-row small { flex: none; color: var(--dim); font-size: 11.5px }
@@ -1181,13 +1225,12 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 /* Moving a session to another machine: the machine menu in the head, the steps above the composer. */
 .dhead { position: relative }
 .mvb { all: unset; cursor: default; display: inline-flex; align-items: center; gap: 4px; padding: 0 5px; margin-left: -5px; border-radius: var(--radius-sm); font-size: 12px; color: var(--muted) }
-.mvb:hover:not(:disabled), .mvb[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg) }
+.mvb[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg) }
 .mvb:disabled { cursor: default }
 .mvb svg { opacity: .7 }
 .mvm { left: 50px; right: auto; top: calc(100% - 8px); width: 300px }
 .mvm .mvh { padding: 4px 8px 3px; font-size: 11px; color: var(--dim) }
 .mvm button[disabled] { opacity: .45; cursor: default }
-.mvm button[disabled]:hover { background: none }
 .mvm b { font-weight: 500 }
 #agmovebox { position: relative }
 .mvwarning { position: absolute; bottom: 0; left: 16px; right: 16px; z-index: 3; padding: 10px 12px; background: var(--elev); border: 1px solid var(--border); border-radius: var(--radius); color: var(--fg); font-size: 12px }
@@ -1216,7 +1259,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agrunningrow .t small.child { padding-left: 1ch; color: var(--muted) }
 .agrunningrow .t .ports { display: flex; flex-wrap: wrap; gap: 0 10px; font: 11px var(--mono) }
 .agrunningrow .t .ports a { color: var(--muted); text-decoration: none }
-.agrunningrow .t .ports a:hover, .agrunningrow .t .ports a:focus-visible { color: var(--fg); text-decoration: underline }
+.agrunningrow .t .ports a:focus-visible { color: var(--fg); text-decoration: underline }
 .agrunningrow .r { display: flex; gap: 6px; align-items: center }
 .agrunningrow .dbtn { padding: 2px 10px; min-height: 0; font-size: 12px }
 /* The Device tab (#648): picker head, the screen fitted with its aspect, the button row. */
@@ -1243,7 +1286,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .agkeys .dhints span.lo { display: inline-flex }
 .agkeys details > summary { position: absolute; right: 16px; top: 2px; cursor: default; color: var(--dim); font-size: 11px; list-style: none }
 .agkeys details > summary::-webkit-details-marker { display: none }
-.agkeys details > summary:hover, .agkeys details > summary:focus-visible { color: var(--fg) }
+.agkeys details > summary:focus-visible { color: var(--fg) }
 .agkeys details[open] > summary { font-size: 0 }
 .agkeys details[open] > summary::after { content: "Show less"; font-size: 11px }
 .agkeys-list { max-height: 220px; overflow: auto; padding: 8px 16px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 16px; color: var(--dim); font-size: 11px }
@@ -1272,11 +1315,11 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .cc-pjc.centered > .choices .pill { color: var(--muted); font-size: 12.5px }
 .cc-pjc.centered > .choices .pill small { color: var(--dim); font-size: 11.5px }
 .cc-pjc.centered .pill .cc-ag { width: 22px; height: 22px; border-radius: var(--radius-sm) }
-.agc-send { all: unset; cursor: default; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); flex: none }
+.agc-send { all: unset; cursor: default; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); flex: none; transition: scale var(--dur-press) var(--ease-out) }
 .agc-send[disabled] { background: var(--elev); color: var(--dim); cursor: default }
 .agc-send:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px }
-.agc-word { display: inline-block; animation: session-word 700ms cubic-bezier(.22,1,.36,1) both; animation-delay: calc(var(--word) * 80ms) }
-@keyframes session-word { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: translateY(0) } }
+.agc-word { display: inline-block; animation: session-word 260ms var(--ease-out) both; animation-delay: calc(var(--word) * 35ms) }
+@keyframes session-word { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: translateY(0) } }
 @media (max-width: 850px) { .cc-pjc.centered .agc-intro h3 { font-size: 36px; line-height: 40px } }
 .shown > .agc-word { animation: none }
 @media (prefers-reduced-motion: reduce) { .agc-word { animation: none } }
@@ -1297,11 +1340,9 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 /* Project prompt stash. */
 .prompt-stash-slot { position: absolute; right: 98px; top: 2px; color: var(--dim); font-size: 11px; line-height: 16px }
 .prompt-stash-count { all: unset; cursor: default }
-.prompt-stash-count:hover, .prompt-stash-count:focus-visible { color: var(--fg) }
-.prompt-stash-count:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.prompt-stash-count:focus-visible { color: var(--fg); outline: 2px solid var(--accent); outline-offset: 3px }
 .agkeys:has(.prompt-stash-count) .dhints.slim { padding-right: 164px }
 .agkeys-list section > button { all: unset; display: flex; gap: 6px; align-items: center; cursor: default }
-.agkeys-list section > button:hover { color: var(--fg) }
 .agkeys-list section > button:focus-visible { outline: 2px solid var(--accent) }
 .prompt-stash-panel { position: fixed; z-index: 2000; overflow: auto; box-sizing: border-box; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; line-height: 16px }
 .prompt-stash-panel header { display: flex; justify-content: space-between; align-items: center; padding: 16px }
@@ -1314,7 +1355,6 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .prompt-stash-files { display: flex; flex-wrap: wrap; gap: 8px; color: var(--dim); overflow-wrap: anywhere }
 .prompt-stash-panel footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px }
 .prompt-stash-panel button { background: none; border: 0; border-radius: var(--radius-sm); color: var(--dim); font: inherit; padding: 4px 8px; cursor: default }
-.prompt-stash-panel button:hover { background: var(--elev); color: var(--fg) }
 .prompt-stash-panel button:focus-visible { outline: 2px solid var(--accent) }
 .prompt-stash-panel button:disabled { opacity: .4; cursor: default }
 .prompt-stash-note { padding: 8px 16px; color: var(--dim); font-size: 12px; line-height: 16px }
@@ -1331,9 +1371,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .chat-find input{flex:1;min-width:0;background:transparent;border:0;padding:0;color:inherit;font:inherit;font-size:12px;line-height:16px;outline:none}
 .chat-find:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .chat-find output{font-size:12px;line-height:16px;white-space:nowrap;color:var(--dim, #aaa)}
-.chat-find button{display:grid;place-items:center;flex-shrink:0;width:24px;height:24px;padding:4px;border:0;border-radius:4px;background:transparent;color:inherit;cursor: default}
-.chat-find button:hover{background:var(--hover, #414141)}
-.chat-find button:active{transform:scale(.98)}
+.chat-find button{display:grid;place-items:center;flex-shrink:0;width:24px;height:24px;padding:4px;border:0;border-radius:4px;background:transparent;color:inherit;cursor: default;transition:scale var(--dur-press) var(--ease-out)}
 .chat-find button:focus-visible{outline:2px solid var(--accent)}
 .chat-find button:disabled{opacity:.35;cursor:default}
 .chat-find .chat-find-regex{font:14px/16px monospace}
@@ -1357,29 +1395,25 @@ mark.chat-match.current{background:#f0c14b;color:#181818}
 
 /* Compact checkbox, retaining native input semantics and keyboard support. */
 .dcheck { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; flex: none; display: inline-grid; place-content: center; padding: 0; margin: 0; border: 1px solid var(--dim); border-radius: 2px; background: var(--deep); color: #fff; cursor: default; vertical-align: middle }
-.dcheck:hover:not(:disabled) { border-color: var(--fg) }
 .dcheck:checked, .dcheck:indeterminate { background: var(--accent); border-color: var(--accent) }
 .dcheck:checked::after { content: ""; width: 3px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg) }
 .dcheck:indeterminate::after { content: ""; width: 6px; height: 2px; background: currentColor; transform: none; border: 0 }
 .dcheck:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .dcheck:disabled { opacity: .45; cursor: default }
 
-.md blockquote + .dquote-copy { background: transparent; border: 0; box-shadow: none; display: flex; margin: 8px 0 16px; padding: 8px; cursor: default }
+.md blockquote + .dquote-copy { background: transparent; border: 0; box-shadow: none; display: flex; margin: 8px 0 16px; padding: 8px; cursor: default; transition: scale var(--dur-press) var(--ease-out) }
 .md blockquote + .dquote-copy:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
-.md blockquote + .dquote-copy:active { transform: scale(.98) }
-
-.md blockquote + .dquote-copy:hover, .md blockquote + .dquote-copy:active { background: transparent; box-shadow: none }
+.md blockquote + .dquote-copy:active { background: transparent; box-shadow: none }
 /* Float the copy button beside the timestamp so both have room even on a one-line reply. */
 .dcoderen.agent > .reply-copy { float: right; min-height: 0; height: 21px; margin-inline-start: 8px; padding: 0 4px; opacity: 0; pointer-events: none }
-.dcoderen.agent:hover > .reply-copy, .dcoderen.agent > .reply-copy:focus-visible { opacity: 1; pointer-events: auto }
-@media (hover: none) { .dcoderen.agent > .reply-copy { opacity: 1; pointer-events: auto } }
+.dcoderen.agent > .reply-copy:focus-visible { opacity: 1; pointer-events: auto }
+@media (hover: none), (pointer: coarse) { .dcoderen.agent > .reply-copy { opacity: 1; pointer-events: auto } }
 /* A reply and its trailing quote may still grow while streaming. */
 .agturn > div:has(+ div > .dlive.live) > .dcoderen.agent > .reply-copy,
 .agturn > div:has(+ div > .dlive.live) > .dcoderen.agent > .reply-body > .dquote-copy:last-child { display: none }
 
 /* The folded group of ended coding agent sessions. */
 .dagfold { display: flex; width: 100%; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 10px 6px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--dim); font-size: 12px; font-weight: 600; text-align: left; cursor: default }
-.dagfold:hover { color: var(--fg) }
 .dagfold .chev { width: 10px; display: inline-grid; place-items: center }
 .dagfold .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums }
 .dchat.gone .t span { color: var(--muted) }
@@ -1392,10 +1426,26 @@ mark.chat-match.current{background:#f0c14b;color:#181818}
 .dropdown-trigger > svg:last-child { width: 12px; height: 12px }
 .dropdown-trigger[data-pressed] { background: var(--elev); color: var(--fg) }
 .dropdown-trigger[data-focus-visible] { outline: 2px solid var(--accent); outline-offset: 2px }
-.dropdown-popover { z-index: 60; min-width: 190px; max-width: calc(100vw - 16px); padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elev); color: var(--fg); box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 35%, transparent); font: 12.5px var(--body) }
+.dropdown-popover { z-index: 60; min-width: 190px; max-width: calc(100vw - 16px); padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elev); color: var(--fg); box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 35%, transparent); font: 12.5px var(--body); transform-origin: var(--trigger-anchor-point, top left) }
+.dropdown-popover[data-placement="bottom end"] { transform-origin: var(--trigger-anchor-point, top right) }
+.dropdown-popover[data-placement^="top"] { transform-origin: var(--trigger-anchor-point, bottom left) }
 .dropdown-menu { outline: none; max-height: inherit; overflow: auto }
 .dropdown-option { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 6px 9px; border-radius: var(--radius-sm); outline: none; cursor: default }
-.dropdown-option[data-focused], .dropdown-option[data-hovered] { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+.dropdown-option[data-focused] { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+@media (hover: hover) and (pointer: fine) {
+  .ag-tasks:hover, .ag-plan:hover, .ag-steps button.it:hover, .agkeys details > summary:hover, .prompt-stash-count:hover, .agkeys-list section > button:hover, .dagfold:hover { color: var(--fg) }
+  .ag-page button:hover { text-decoration: underline }
+  .agwtm button:hover, .dropdown-option[data-hovered] { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+  .cm-row:hover { background: color-mix(in srgb, var(--accent) 16%, transparent) }
+  .mvb:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg) }
+  .mvm button[disabled]:hover { background: none }
+  .agrunningrow .t .ports a:hover { color: var(--fg); text-decoration: underline }
+  .prompt-stash-panel button:hover:not(:disabled) { background: var(--elev); color: var(--fg) }
+  .chat-find button:hover:not(:disabled) { background: var(--hover, #414141) }
+  .dcheck:hover:not(:disabled) { border-color: var(--fg) }
+  .md blockquote + .dquote-copy:hover { background: transparent; box-shadow: none }
+  .dcoderen.agent:hover > .reply-copy { opacity: 1; pointer-events: auto }
+}
 .dropdown-check { display: grid; place-items: center; width: 14px; flex: none; visibility: hidden; color: var(--accent) }
 .dropdown-option[data-selected] .dropdown-check { visibility: visible }
 .dropdown-option[data-selected] { font-weight: 500 }
@@ -1419,7 +1469,7 @@ mark.chat-match.current{background:#f0c14b;color:#181818}
 .attachment-count { white-space: nowrap; flex: none; font-size: 12px }
 #agfield { position: relative }
 .agupbar { position: absolute; left: 0; right: 0; top: 0; height: 3px; overflow: hidden; border-radius: var(--radius) var(--radius) 0 0; background: var(--ctl-fill) }
-.agupbar > span { display: block; height: 100%; background: var(--accent); transition: width .2s }
+.agupbar > span { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-move) var(--ease-out) }
 .attachment-window { position: relative; width: min(800px, calc(100vw - 32px)); max-height: 85dvh; display: flex; flex-direction: column; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--fg); outline: none }
 /* A picture opened from the window covers the app, not the window, which is as short as its list. */
 .attachment-window > .dviewer { position: fixed }

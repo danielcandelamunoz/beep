@@ -5,6 +5,9 @@
 
 import { isTouchDevice } from "./platform.ts";
 
+export const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+export const EASE_IN_OUT = "cubic-bezier(0.77, 0, 0.175, 1)";
+
 export type Move = "open" | "back" | "next";
 
 let playing: Move | null = null;
@@ -92,6 +95,9 @@ export function trackpadSwipe(pages: SwipePages) {
     rest = setTimeout(settle, REST_MS);
     const page = main();
     if (!page || !motionAllowed()) return;
+    for (const a of page.getAnimations()) {
+      if (a.effect instanceof KeyframeEffect && a.effect.target === page) a.cancel();
+    }
     dx = to === "back" ? travel : -travel;
     const { transform, clipPath } = shifted(dx);
     Object.assign(page.style, { willChange: "transform", transform, clipPath });
@@ -102,7 +108,7 @@ export function trackpadSwipe(pages: SwipePages) {
     phase = "idle";
     const page = main();
     if (!page || dx === 0) return;
-    page.animate([shifted(dx), shifted(0)], { duration: 180, easing: "cubic-bezier(.2, .8, .2, 1)" });
+    page.animate([shifted(dx), shifted(0)], { duration: 180, easing: EASE_OUT });
     still(page);
   }
 
@@ -121,7 +127,7 @@ export function trackpadSwipe(pages: SwipePages) {
     };
     if (!page || !motionAllowed()) return step();
 
-    const out = page.animate([{ ...shifted(dx), opacity: 1 }, { ...shifted(to === "back" ? SWIPE_PX + 60 : -SWIPE_PX - 60), opacity: 0 }], { duration: 90, easing: "ease-in", fill: "forwards" });
+    const out = page.animate([{ ...shifted(dx), opacity: 1 }, { ...shifted(to === "back" ? SWIPE_PX + 60 : -SWIPE_PX - 60), opacity: 0 }], { duration: 110, easing: EASE_OUT, fill: "forwards" });
     still(page);
     const land = () => {
       step();
@@ -245,7 +251,7 @@ function untilInput(stop: () => void, on: boolean) {
 
 /// Lights `el` in the accent for a moment, where a jump landed.
 function light(el: HTMLElement | null, ms: number) {
-  el?.animate([{ backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)" }, { backgroundColor: "transparent" }], { duration: ms, easing: "ease-out" });
+  el?.animate([{ backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)" }, { backgroundColor: "transparent" }], { duration: ms, easing: EASE_OUT });
 }
 
 /// The scrollers that can hold a board, and the board items they stop at. An item belongs

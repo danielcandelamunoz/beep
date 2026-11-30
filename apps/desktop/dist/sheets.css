@@ -1,6 +1,11 @@
 /* Sheets over the window: Add a machine, Add and Import a project, New project, groups, confirmations, Report a problem. */
-.am-scrim { position: fixed; inset: 0; z-index: 35; overflow-y: auto; background: color-mix(in srgb, var(--shade) 45%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; padding: 90px 0 24px; animation: dover .15s var(--ease) }
-.am-sheet { width: 560px; max-width: calc(100% - 40px); padding: 18px 20px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); box-shadow: 0 20px 60px color-mix(in srgb, var(--shade) 50%, transparent); color: var(--fg) }
+.am-scrim { position: fixed; inset: 0; z-index: 35; overflow-y: auto; background: color-mix(in srgb, var(--shade) 45%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; padding: 90px 0 24px; animation: dover var(--dur-pop) var(--ease-out) }
+/* Shortcut-triggered overlays snap open immediately with zero animation. */
+.am-scrim.conversation-scrim, .am-scrim:has(> .ks-sheet) { animation: none }
+.am-sheet { width: 560px; max-width: calc(100% - 40px); padding: 18px 20px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); box-shadow: 0 20px 60px color-mix(in srgb, var(--shade) 50%, transparent); color: var(--fg); transform-origin: center }
+@media (prefers-reduced-motion: no-preference) {
+  .am-scrim:not(.conversation-scrim):not(:has(> .ks-sheet)) > .am-sheet { animation: sheet-in var(--dur-pop) var(--ease-out) }
+}
 .am-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px }
 .am-head b { font-size: 15px; font-weight: 600 }
 .am-head kbd { font-size: 11px; opacity: .7 }
@@ -100,7 +105,7 @@
 .ip-folder { position: relative; flex: 1; min-width: 0; display: flex }
 .ip-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 3; max-height: 264px; overflow: auto; padding: 4px 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--deep); box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 45%, transparent) }
 .ip-menu div { padding: 4px 11px; font-family: var(--mono); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default }
-.ip-menu div:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) }
+@media (hover: hover) and (pointer: fine) { .ip-menu div:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) } }
 .ip-menu div.on { background: color-mix(in srgb, var(--accent) 14%, transparent) }
 .cc-pal.fp { width: 640px }
 .fp .q { gap: 8px }
@@ -153,7 +158,8 @@
 .fr-sub { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--muted) }
 .fr-ways { display: grid; gap: 6px }
 .fr-card .dbtn.fr-way { display: flex; align-items: center; gap: 14px; width: 100%; height: auto; min-height: 0; padding: 11px 14px; border: 0; border-radius: var(--radius-sm); text-align: left; white-space: normal; background: var(--lit, none), color-mix(in srgb, var(--fg) 5%, transparent) }
-.fr-card .dbtn.fr-way:hover:not(:disabled), .fr-card .dbtn.fr-way:focus-visible { background: var(--lit, none), color-mix(in srgb, var(--fg) 10%, transparent) }
+.fr-card .dbtn.fr-way:focus-visible { background: var(--lit, none), color-mix(in srgb, var(--fg) 10%, transparent) }
+@media (hover: hover) and (pointer: fine) { .fr-card .dbtn.fr-way:hover:not(:disabled) { background: var(--lit, none), color-mix(in srgb, var(--fg) 10%, transparent) } }
 .fr-card .dbtn.fr-way.first { box-shadow: inset 2px 0 0 var(--accent) }
 .fr-big { flex: 1; min-width: 0; display: grid; gap: 3px }
 .fr-big b { font-family: var(--body); font-size: 14px; font-weight: 600 }
@@ -184,7 +190,8 @@
 .rp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; box-sizing: border-box; padding: 8px 12px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left }
 .rp-row + .rp-row { border-top: 1px solid var(--border) }
 button.rp-row { cursor: default }
-button.rp-row:hover, button.rp-row[aria-current="true"] { background: color-mix(in srgb, var(--fg) 5%, transparent) }
+button.rp-row[aria-current="true"] { background: color-mix(in srgb, var(--fg) 5%, transparent) }
+@media (hover: hover) and (pointer: fine) { button.rp-row:hover { background: color-mix(in srgb, var(--fg) 5%, transparent) } }
 .rp-row .m { color: var(--muted); font-size: 12px; white-space: nowrap }
 .rp-row .m.bad { color: var(--err) }
 .rp-row code, .rp-pane, .rp-ref, .rp-issue { font-family: var(--mono) }
@@ -223,8 +230,8 @@ button.rp-row:hover, button.rp-row[aria-current="true"] { background: color-mix(
 .conversation-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; min-height: 0; overflow-y: auto; outline: none; }
 .conversation-choice { flex: none; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px; border: 2px solid transparent; border-radius: var(--radius); color: var(--fg); background: transparent; text-align: left; cursor: default; }
 .conversation-choice[aria-selected="true"] { border-color: var(--accent); background: var(--deep); }
-.conversation-choice:hover { background: var(--deep); }
-.conversation-choice:active { transform: scale(.98); }
+@media (hover: hover) and (pointer: fine) { .conversation-choice:hover { background: var(--deep); } }
+@media (prefers-reduced-motion: no-preference) { .conversation-choice:active { scale: .97; } }
 .conversation-choice.sub { grid-template-columns: 24px minmax(0, 1fr) auto; padding: 4px 8px; }
 .conversation-choice.sub .conversation-mark { width: 24px; height: 24px; border-radius: var(--radius); }
 .conversation-choice.sub .conversation-label b { font-size: 13px; line-height: 18px; }

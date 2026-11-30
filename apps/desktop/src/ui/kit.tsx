@@ -137,7 +137,8 @@ export function SettingField({ label, help, flag, children }: { label: string; h
 /// The thin bar along the top of a message field while something it waits on copies, such as an
 /// upload or a move, filled to `pct`.
 export function ProgressBar({ pct, label }: { pct: number; label: string }) {
-  return <div className="agupbar" role="progressbar" aria-label={label} aria-valuenow={pct} title={`${label}: ${pct}%`}><span style={{ width: `${pct}%` }} /></div>;
+  const clamped = Math.max(0, Math.min(100, pct));
+  return <div className="agupbar" role="progressbar" aria-label={label} aria-valuenow={pct} title={`${label}: ${pct}%`}><span style={{ transform: `scaleX(${clamped / 100})` }} /></div>;
 }
 
 /// A progress indicator: the 4x4 Neural Spark dot-matrix (`dspin`, or with `dot`
@@ -153,7 +154,7 @@ type MatrixStyle = CSSProperties & { "--mx-t"?: string; "--p"?: string };
 interface MatrixCell { key: number; x: number; y: number; cls: string; delay: MatrixStyle | undefined }
 
 /// One cycle of `dspark` in style.css.
-const MATRIX_MS = 2400;
+const MATRIX_MS = 1600;
 
 /// How far into the cycle every dot-matrix is now, as a negative offset shared by its cells.
 const matrixPhase = (): MatrixStyle => ({ "--mx-t": `${-Math.round(performance.now() % MATRIX_MS)}ms` });

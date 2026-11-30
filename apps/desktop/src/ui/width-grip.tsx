@@ -39,8 +39,17 @@ export function WidthGrip({ column, id = null }: { column: Column; id?: string |
       let last = start;
       parent.classList.add("resizing");
       return {
-        move: ev => { last = clampWidth(column, start + ev.clientX - from); setWidth(last); },
-        end: () => { parent.classList.remove("resizing"); save(column, last); },
+        move: ev => {
+          last = clampWidth(column, start + ev.clientX - from);
+          current.current = last;
+          parent.style.setProperty(column.property, `${last}px`);
+          el.setAttribute("aria-valuenow", String(last));
+        },
+        end: () => {
+          parent.classList.remove("resizing");
+          setWidth(last);
+          save(column, last);
+        },
       };
     });
   }, [column]);

@@ -22,6 +22,10 @@ body.mobile :is(.mb-back, .mb-set) { display: grid; place-items: center; flex: n
 body.mobile .mb-back { margin: 0 0 0 -10px }
 body.mobile :is(.mb-back, .mb-set)[hidden] { display: none }
 body.mobile :is(.mb-back, .mb-set, .nt-bell):active { background: var(--elev) }
+body.mobile :is(.mb-back, .mb-set, .mb-kbdhide, .pj-tool.fab, .mb-tabs button) { transition: scale var(--dur-press) var(--ease-out), background-color var(--dur-press) var(--ease-out) }
+@media (prefers-reduced-motion: no-preference) {
+  body.mobile :is(.mb-back, .mb-set, .mb-kbdhide, .pj-tool.fab, .mb-tabs button):active:not(:disabled) { scale: .97 }
+}
 body.mobile .mb-back:not([hidden]) + h2 { margin-left: -6px }
 /* The bell is a full touch target, and it and Settings have an icon the size of Back's. */
 body.mobile .nt { margin-left: 0 }
@@ -31,7 +35,7 @@ body.mobile :is(.nt-bell, .mb-set) { width: 38px; height: 44px; border: 0 }
 body.mobile :is(.mb-set, .nt-bell) svg { width: 22px; height: 22px; stroke-width: 1.7 }
 body.mobile .nt-n { top: 4px; right: 4px }
 /* The bell's and usage's popovers span the screen under the top bar instead of hanging off its left edge. */
-body.mobile:not(.pw) :is(.nt-pop, .us-pop) { position: fixed; left: calc(env(safe-area-inset-left) + 8px); right: calc(env(safe-area-inset-right) + 8px); top: calc(env(safe-area-inset-top) + 54px); width: auto; max-width: none }
+body.mobile:not(.pw) :is(.nt-pop, .us-pop) { position: fixed; left: calc(env(safe-area-inset-left) + 8px); right: calc(env(safe-area-inset-right) + 8px); top: calc(env(safe-area-inset-top) + 54px); width: auto; max-width: none; transform-origin: top right }
 
 /* Bottom tabs. */
 body.mobile .mb-tabs { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--border); background: var(--surface); padding-bottom: env(safe-area-inset-bottom) }
@@ -149,7 +153,6 @@ body.mobile .tl-m h5 { min-height: 44px }
 /* No hover on a touch screen: what hover reveals is always there. */
 body.mobile .agtab em, body.mobile .dsubrow .x { opacity: .7; visibility: visible }
 body.mobile .rr-acts { display: flex; opacity: 1; grid-column: 2 / -1; grid-row: 2; justify-self: start }
-body.mobile .pj-runrow .rr-head:hover .rr-side { opacity: 1 }
 
 /* Settings and the command palette fill the screen. */
 body.mobile .cc-set-scrim { align-items: stretch }

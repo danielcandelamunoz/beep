@@ -11,11 +11,16 @@ body:not(.mobile) .cc-main { margin: 6px 6px 6px 0; border: 1px solid transparen
 html[data-material="vibrant"], html[data-material="vibrant"] body.cbody, html[data-material="vibrant"] body:not(.mobile) .cwin { background: transparent }
 /* The traffic lights sit over the top-left corner: a layer that covers the window keeps its top row clear of them. */
 html[data-material="vibrant"] { --chrome-inset: 78px }
-html[data-material="vibrant"] body:not(.mobile) .cc-si:hover { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+@media (hover: hover) and (pointer: fine) {
+  html[data-material="vibrant"] body:not(.mobile) .cc-si:hover { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+}
 
 /* ----- Pressed: a control answers on mousedown, at once; the release eases out ----- */
-:is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, .cc-si, .dbtn) { transition: box-shadow .12s ease-out }
-:is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, .cc-si, .dbtn):active:not(:disabled) { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--fg) 10%, transparent); transition: none }
+:is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, .cc-si, .dbtn) { transition: box-shadow var(--dur-press) var(--ease-out), scale var(--dur-press) var(--ease-out) }
+:is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, .cc-si, .dbtn):active:not(:disabled) { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--fg) 10%, transparent); transition: scale 80ms var(--ease-out) }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.dbtn, .dv-btn, .dchip, .dict-btn, .agpbtn, .dropdown-trigger, .dict-trigger, .us-pill, .nt-bell, .cc-side-toggle, .dviewer .nav, .agc-send):is(:active:not(:disabled), [data-pressed]:not([data-disabled])) { scale: .97 }
+}
 
 /* ----- The arrow everywhere, as in a Mac app; only a link keeps the hand ----- */
 a[href] { cursor: pointer }
@@ -25,8 +30,10 @@ a[href] { cursor: pointer }
 body:not(.mobile) .dcoderen.user { position: relative; padding: 9px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--fg) 7%, transparent) }
 /* The "You" goes; the time it was sent stays, at the block's end. */
 /* The send time takes no line of its own: it sits in the top right corner over the block, shown on hover. */
-body:not(.mobile) .dcoderen.user > b { position: absolute; top: 4px; right: 8px; font-size: 0; line-height: 0; opacity: 0; transition: opacity .12s; pointer-events: none }
-body:not(.mobile) .dcoderen.user:hover > b { opacity: 1 }
+body:not(.mobile) .dcoderen.user > b { position: absolute; top: 4px; right: 8px; font-size: 0; line-height: 0; opacity: 0; transition: opacity var(--dur-press) var(--ease-out); pointer-events: none }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .dcoderen.user:hover > b { opacity: 1 }
+}
 body:not(.mobile) .dcoderen.user > b time { padding: 1px 5px; border-radius: var(--radius-sm); background: var(--elev); line-height: 14px }
 /* Words the agent said on the way read quieter than its answer. */
 body:not(.mobile) .dcoderen.agent:has(+ .dcoderturn) { color: var(--muted) }
@@ -42,8 +49,11 @@ body:not(.mobile) :is(#agmodel, #agmode) .agc-pill { box-sizing: border-box; hei
 body:not(.mobile) #agmodel .cc-ag { width: 16px; height: 16px; border: 0; background: none }
 .agfield-grip { display: none }
 body:not(.mobile) .agfield-grip { display: block; position: absolute; inset: -4px 0 auto; height: 8px; cursor: row-resize; z-index: 1 }
-body:not(.mobile) .agfield-grip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 28px; height: 2px; margin-left: -14px; border-radius: 1px; background: var(--muted); opacity: 0; transition: opacity .12s }
-body:not(.mobile) .agfield-grip:hover::after, body:not(.mobile) .agfield-grip:active::after { opacity: 1 }
+body:not(.mobile) .agfield-grip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 28px; height: 2px; margin-left: -14px; border-radius: 1px; background: var(--muted); opacity: 0; transition: opacity var(--dur-press) var(--ease-out) }
+body:not(.mobile) .agfield-grip:active::after { opacity: 1 }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .agfield-grip:hover::after { opacity: 1 }
+}
 
 /* ----- Changes: flat files between hairlines, square tags, quiet hunks ----- */
 body:not(.mobile) .dv-files { padding: 0; gap: 0 }
@@ -104,7 +114,9 @@ body:not(.mobile) .dcoder .q { margin: 0; padding: 12px; gap: 8px; border: 0; bo
 body:not(.mobile) .dcoder .q code { padding: 6px 8px; border-radius: var(--radius-sm); background: var(--ink); color: var(--muted) }
 body:not(.mobile) .dcoder .q .dups { display: grid; gap: 1px; margin: 4px -12px -12px; border-top: 1px solid var(--border); background: var(--border) }
 body:not(.mobile) .dcoder .q .dups .dbtn { justify-content: space-between; gap: 12px; min-height: 32px; padding: 6px 12px; border: 0; border-radius: 0; background: var(--ink); color: var(--fg); font-size: 12px; font-weight: 400 }
-body:not(.mobile) .dcoder .q .dups .dbtn:hover:not(:disabled) { background: var(--elev) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .dcoder .q .dups .dbtn:hover:not(:disabled) { background: var(--elev) }
+}
 body:not(.mobile) .dcoder .q .dups .dbtn.pri { box-shadow: none }
 body:not(.mobile) .dcoder .q .dups .dbtn.warn { color: var(--err) }
 body:not(.mobile) .dcoder .q .dups kbd { border: 0; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--muted) }
@@ -158,7 +170,10 @@ body:not(.mobile) .agshell > .agdiv::after { inset: 20% 2px; border-radius: 1px;
 body:not(.mobile) :is(.agmain, .agright) > .agdiv { height: 6px; margin: 0 }
 body:not(.mobile) :is(.agmain, .agright) > .agdiv::after { inset: 2px 20%; border-radius: 1px; background: transparent }
 body:not(.mobile) :is(.agmain, .agright) > .agpstrip { margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--lit), var(--ink) }
-body:not(.mobile) .agshell :is(.agdiv:hover, .agdiv:focus-visible, .agdiv.active)::after { background: var(--accent) }
+body:not(.mobile) .agshell :is(.agdiv:focus-visible, .agdiv.active)::after { background: var(--accent) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .agshell .agdiv:hover::after { background: var(--accent) }
+}
 
 /* ----- Every screen: the title row lies on the window and the screen below it is a card ----- */
 body:not(.mobile) .cc-top { min-height: 34px; padding: 0 4px 0 6px; border-bottom: 0 }
@@ -177,16 +192,20 @@ body:not(.mobile) .tl-view > .tl > .tl-list { overflow-y: auto }
    text size; the main action alone takes the accent; a chosen state is a stronger fill. ----- */
 body:not(.mobile) { --ctl-fill: color-mix(in srgb, var(--fg) 7%, transparent); --ctl-fill-hi: color-mix(in srgb, var(--fg) 13%, transparent) }
 body:not(.mobile) :is(.dbtn, .dv-btn, .dchip, .dskin) { min-height: var(--ctl-h); padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--ctl-fill); color: var(--fg); font-size: 12.5px; font-weight: 500 }
-body:not(.mobile) :is(.dbtn, .dv-btn, .dchip, .dskin):hover:not(:disabled) { border-color: transparent; background: var(--ctl-fill-hi) }
 body:not(.mobile) .dbtn.small { min-height: 22px; padding: 0 8px; font-size: 12px }
 body:not(.mobile) .dbtn.pri { background: var(--accent); color: var(--on-accent); font-weight: 600 }
-body:not(.mobile) .dbtn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--fg)) }
 body:not(.mobile) .dbtn.warn { color: var(--err) }
 body:not(.mobile) :is(.dbtn.ibtn, .dbtn.dico) { width: var(--ctl-h); padding: 0 }
 /* A quiet control has no fill until the pointer is on it. */
 body:not(.mobile) :is(.dbtn.quiet, .agpbtn, .nt-bell, .mvb, .cc-side-toggle) { border-color: transparent; background: none; color: var(--muted) }
-body:not(.mobile) :is(.dbtn.quiet, .agpbtn, .nt-bell, .mvb, .cc-side-toggle):hover:not(:disabled) { border-color: transparent; background: var(--ctl-fill); color: var(--fg) }
 body:not(.mobile) .dbtn.quiet.warn { color: var(--err) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) :is(.dbtn, .dv-btn, .dchip, .dskin):hover:not(:disabled) { border-color: transparent; background: var(--ctl-fill-hi) }
+  body:not(.mobile) .dbtn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--fg)) }
+  body:not(.mobile) :is(.dbtn.quiet, .agpbtn, .nt-bell, .mvb, .cc-side-toggle):hover:not(:disabled) { border-color: transparent; background: var(--ctl-fill); color: var(--fg) }
+  body:not(.mobile) .cc-tabs button:hover { background: var(--ctl-fill) }
+  body:not(.mobile) .dv-btn.icon:hover:not(:disabled) { background: var(--ctl-fill); color: var(--fg) }
+}
 /* Chosen. */
 body:not(.mobile) :is(.dchip, .dskin)[aria-pressed="true"], body:not(.mobile) .dbtn.on { border-color: transparent; background: var(--ctl-fill-hi); color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 30%, transparent) }
 body:not(.mobile) .dchip { border-radius: var(--radius-sm) }
@@ -197,7 +216,6 @@ body:not(.mobile) .cc-tabs { gap: 2px; padding-block: 6px; border-bottom: 0 }
 body:not(.mobile) .cc-tabbar { position: sticky; top: -14px; z-index: 2; display: flex; align-items: center; margin: 0 -16px; padding-right: 16px; background: var(--ink) }
 body:not(.mobile) .cc-tabbar > .cc-tabs { position: static; margin: 0 }
 body:not(.mobile) .cc-tabs button { height: var(--ctl-h); padding: 0 9px; border: 0; border-radius: var(--radius-sm); font-weight: 500 }
-body:not(.mobile) .cc-tabs button:hover { background: var(--ctl-fill) }
 body:not(.mobile) .cc-tabs button[aria-selected="true"] { background: var(--ctl-fill-hi); font-weight: 500 }
 body:not(.mobile) .agtab { height: var(--ctl-h); padding-block: 0; box-sizing: border-box }
 body:not(.mobile) .agtab.on { background: var(--ctl-fill-hi) }
@@ -215,7 +233,6 @@ body:not(.mobile) kbd { padding: 0 4px; border: 0; border-radius: var(--radius-s
 body:not(.mobile) .dbtn.pri kbd { background: color-mix(in srgb, var(--on-accent) 18%, transparent); color: var(--on-accent) }
 /* An icon alone is a quiet control, and keeps its own width. */
 body:not(.mobile) .dv-btn.icon { width: var(--ctl-h); padding: 0; background: none; color: var(--muted) }
-body:not(.mobile) .dv-btn.icon:hover:not(:disabled) { background: var(--ctl-fill); color: var(--fg) }
 body:not(.mobile) .dv-btn.icon[aria-pressed="true"] { background: var(--ctl-fill-hi); color: var(--fg) }
 body:not(.mobile) .dv-facts .dv-btn.icon { width: 24px }
 body:not(.mobile) .cc-foot > button { padding: 0 5px }
@@ -257,6 +274,8 @@ body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-vie
 
 /* Glass: only layers that float. */
 body:not(.mobile) :is(.cc-pal, .cc-menu, .agctx, .agc-pick, .agc-menu, .us-pop, .nt-pop) { border-color: color-mix(in srgb, var(--fg) 16%, transparent); background: var(--lit), color-mix(in srgb, var(--elev) max(72%, var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
+body:not(.mobile) .dropdown-popover { position: relative; isolation: isolate; overflow: hidden; border-color: color-mix(in srgb, var(--fg) 14%, var(--border)); background: none; box-shadow: inset 0 1px 0 var(--lit-edge), 0 16px 40px color-mix(in srgb, var(--shade) 55%, transparent) }
+body:not(.mobile) .dropdown-popover::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--elev) max(84%, var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
 /* The two composers hold the model picker, which is placed against the window. A blur on the
    composer itself would become what the picker is placed against, so the glass is a layer behind it. */
 body:not(.mobile) .cc-pjc .box, body:not(.mobile) .cc-pjc.centered .box { position: relative; isolation: isolate; border-color: color-mix(in srgb, var(--fg) 16%, transparent); background: var(--lit) }
@@ -273,7 +292,7 @@ body:not(.mobile) .dcard.dcoder:has(> .q) { border-color: color-mix(in srgb, var
 
 /* The sidebar's backdrop: the dawn haze painted down it (src/ui/painted-art.tsx), strongest at
    the top and gone by the foot, faint enough for the rows over it to read. */
-body:not(.mobile) .cc-rail > .painted-art { display: var(--paintings); position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 50%; opacity: .22; transition: opacity .3s ease; pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 70%); mask-image: linear-gradient(transparent, #000 70%) }
+body:not(.mobile) .cc-rail > .painted-art { display: var(--paintings); position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 50%; opacity: .22; transition: opacity var(--dur-move) var(--ease-out); pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 70%); mask-image: linear-gradient(transparent, #000 70%) }
 body:not(.mobile) .cc-rail:has(> .rail-scroll[data-clear]) > .painted-art { opacity: .5 }
 body:not(.mobile) .rail-card > .rail-card-li { font-family: var(--body); font-size: 12.5px }
 body:not(.mobile) .cc-side > .painted-art { display: var(--paintings); position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; opacity: .5; pointer-events: none; -webkit-mask-image: linear-gradient(#000, transparent 82%); mask-image: linear-gradient(#000, transparent 82%) }
@@ -324,7 +343,10 @@ body:not(.mobile) #agfield .attachment-count { height: 22px; min-height: 0; padd
 /* ----- Settings: a glass sheet like the palette, the app's own navigation rows, lists as lit cards.
    It takes the main cards' colour, so the window reads as one surface. -----
    The blur sits on a layer behind, so menus opened inside stay placed against the window. */
-body:not(.mobile) .cc-set { position: relative; isolation: isolate; border-color: color-mix(in srgb, var(--fg) 16%, transparent); background: none; box-shadow: 0 30px 80px -10px color-mix(in srgb, var(--shade) 80%, transparent), 0 0 60px -20px color-mix(in srgb, var(--accent) 45%, transparent) }
+body:not(.mobile) .cc-set { position: relative; isolation: isolate; transform-origin: center; border-color: color-mix(in srgb, var(--fg) 16%, transparent); background: none; box-shadow: 0 30px 80px -10px color-mix(in srgb, var(--shade) 80%, transparent), 0 0 60px -20px color-mix(in srgb, var(--accent) 45%, transparent) }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.mobile) .cc-set { animation: sheet-in var(--dur-pop) var(--ease-out) }
+}
 body:not(.mobile) .cc-set::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--lit), color-mix(in srgb, var(--ink) max(92%, var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
 body:not(.mobile) .cc-set .dset-nav { border-right: 0; background: color-mix(in srgb, var(--deep) 60%, transparent) }
 body:not(.mobile) .cc-set .dset-nav > b, body:not(.mobile) .cc-set .dset-top b { font-size: 14px }
@@ -339,11 +361,11 @@ body:not(.mobile) .cc-set .dbox { padding: 14px 16px }
 body:not(.mobile) .cc-set .dset-tabs { border-color: color-mix(in srgb, var(--fg) 7%, transparent); background: var(--ctl-fill) }
 body:not(.mobile) .cc-set .dset-tabs button { height: calc(var(--ctl-h) - 2px); padding: 0 11px; font-family: var(--mono); font-size: 11.5px }
 body:not(.mobile) .cc-set .dset-tabs button[aria-selected="true"] { background: var(--ctl-fill-hi) }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   body:not(.mobile) .mcp-servers .cc-line:not(:hover, :focus-within) .r, body:not(.mobile) .dnamed:not(:hover, :focus-within) .dbtn { opacity: 0 }
+  body:not(.mobile) .dmt > .dmach:hover { background: color-mix(in srgb, var(--fg) 3%, transparent) }
 }
 body:not(.mobile) .dmach + .dmach { border-top-color: color-mix(in srgb, var(--fg) 6%, transparent) }
-body:not(.mobile) .dmt > .dmach:hover { background: color-mix(in srgb, var(--fg) 3%, transparent) }
 body:not(.mobile) :is(.dmnv, .dmag) { border-color: transparent; background: var(--ctl-fill) }
 body:not(.mobile) .dmt-t { border-radius: var(--radius-sm); background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent) }
 
@@ -370,12 +392,15 @@ body:not(.mobile) .agpstrip[data-dock="right"] .agtab { width: var(--ctl-h); hei
 body:not(.mobile) .cc-mstrip { gap: 4px; border: 0; background: none; overflow: visible }
 body:not(.mobile) .cc-mstrip > .m { height: var(--ctl-h); padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: var(--ctl-fill) }
 body:not(.mobile) .cc-mstrip > .m > span, body:not(.mobile) :is(.bd-card .sub, .bd-card .ft, .pj-card .f, .pj-card .h .run, .pj-org h3 small, .pj-li.nav .c, .pj-list .note, .tl-it small, .tl-m h5, .tl-empty, .tl-m > p, .bd-tag, .bd-deck > .meta, .bd-who, .tm-owners, .tm-note, .tm-step) { font-family: var(--mono); font-size: 11px }
-body:not(.mobile) .cc-mstrip > button.m:hover { background: var(--ctl-fill-hi) }
 body:not(.mobile) .bd-lane > h4 { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase }
 body:not(.mobile) :is(.bd-card, .pj-card) { border-color: transparent }
 body:not(.mobile) :is(.bd-card, .pj-card, .pm-machine, .mcard), body:not(.mobile) :is(.cc-panel.fs-list, .bd-projects .cc-panel, #sec-needs .cc-panel, .bd-review .cc-panel) { background: var(--lit), var(--card-fill) }
-body:not(.mobile) :is(.bd-card, .pj-card, .bd-deck):hover, body:not(.mobile) :is(.bd-card, .bd-deck):focus-visible { border-color: transparent; background: var(--lit), var(--card-fill-hi) }
-body:not(.mobile) .bd-card.theirs:not(:hover, :focus-visible) { background: var(--lit), color-mix(in srgb, var(--fg) 2.5%, transparent) }
+body:not(.mobile) :is(.bd-card, .bd-deck):focus-visible { border-color: transparent; background: var(--lit), var(--card-fill-hi) }
+body:not(.mobile) .bd-card.theirs:not(:focus-visible) { background: var(--lit), color-mix(in srgb, var(--fg) 2.5%, transparent) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .cc-mstrip > button.m:hover { background: var(--ctl-fill-hi) }
+  body:not(.mobile) :is(.bd-card, .pj-card, .bd-deck):hover { border-color: transparent; background: var(--lit), var(--card-fill-hi) }
+}
 body:not(.mobile) :is(.pj-list, .tl-list) { border-right-color: color-mix(in srgb, var(--fg) 6%, transparent) }
 body:not(.mobile) .pj-list hr { border-top-color: color-mix(in srgb, var(--fg) 6%, transparent) }
 body:not(.mobile) :is(.pj-li[aria-current="true"], .tl-it[aria-current="true"]) { border-color: transparent; background: var(--ctl-fill-hi) }
@@ -391,10 +416,12 @@ body:not(.mobile) .pm-machine:not(:has(> .pm-body)) .pm-head > b { font-weight: 
 body:not(.mobile) .pm-head { gap: 10px; min-height: 36px; padding: 6px 10px 6px 12px; font-size: 13.5px }
 body:not(.mobile) :is(.pm-folder, .pm-head .nm, .pm-body, .pm-terminal-head, .fs-m, .fs-tools small, .fs-note, .fs-conflict .t span, .pm-git .gs, .pm-sync .fs-h) { font-family: var(--mono); font-size: 11px }
 body:not(.mobile) .pm-head > .pm-actions .dbtn:not(.pri) { border-color: transparent; background: none; color: var(--muted) }
-body:not(.mobile) .pm-machine:has(> .pm-body) .pm-head > .pm-actions { opacity: 0; transition: opacity .12s }
-body:not(.mobile) .pm-machine:is(:hover, :focus-within) .pm-head > .pm-actions { opacity: 1 }
-body:not(.mobile) .pm-head > .pm-actions .dbtn:not(.pri):hover:not(:disabled) { background: var(--ctl-fill); color: var(--fg) }
-body:not(.mobile) .pm-head > .pm-actions .dbtn.danger:hover:not(:disabled) { color: var(--err) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .pm-machine:has(> .pm-body):not(:hover, :focus-within) .pm-head > .pm-actions { opacity: 0 }
+  body:not(.mobile) .pm-machine:has(> .pm-body) .pm-head > .pm-actions { transition: opacity var(--dur-press) var(--ease-out) }
+  body:not(.mobile) .pm-head > .pm-actions .dbtn:not(.pri):hover:not(:disabled) { background: var(--ctl-fill); color: var(--fg) }
+  body:not(.mobile) .pm-head > .pm-actions .dbtn.danger:hover:not(:disabled) { color: var(--err) }
+}
 body:not(.mobile) .pm-body { padding: 0 12px 10px 30px }
 body:not(.mobile) .pm-body .pm-sync { gap: 5px }
 body:not(.mobile) .pm-body hr { margin: 8px 0; background: color-mix(in srgb, var(--fg) 6%, transparent) }
@@ -446,14 +473,16 @@ body:not(.mobile) .ap-bar { font-family: var(--mono); font-size: 11.5px }
 body:not(.mobile) .ap-results { border: 0; background: none }
 body:not(.mobile) .ap-sheet .ap-list { padding: 0; background: none }
 body:not(.mobile) .ap-sheet :is(.ap-row, .ap-rm) { padding: 7px 10px; border-top: 0; border-radius: var(--radius-sm) }
-body:not(.mobile) .ap-sheet :is(.ap-row, .ap-rm):is(:hover, :focus-within, :focus-visible, [aria-selected="true"]) { background: var(--ctl-fill) }
+body:not(.mobile) .ap-sheet :is(.ap-row, .ap-rm):is(:focus-within, :focus-visible, [aria-selected="true"]) { background: var(--ctl-fill) }
 body:not(.mobile) .ap-sheet .ap-row .m, body:not(.mobile) .ap-rm .m { font-family: var(--mono); font-size: 11px; color: var(--dim) }
 body:not(.mobile) .ap-sheet .ap-row .m b { color: var(--muted) }
-body:not(.mobile) .ap-sheet :is(.ap-row .acts, .ap-rm) .dbtn { opacity: 0 }
-body:not(.mobile) .ap-sheet :is(.ap-row, .ap-rm):is(:hover, :focus-within, :focus-visible) .dbtn { opacity: 1 }
 body:not(.mobile) .ap-results .am-sub, body:not(.mobile) .ap-results .am-wait { padding: 2px 0; font-family: var(--mono); font-size: 11.5px; color: var(--dim) }
 body:not(.mobile) .ap-sheet .ap-remote summary, body:not(.mobile) .ap-sync summary { padding: 6px 0; font-family: var(--mono); font-size: 11px; color: var(--dim) }
-body:not(.mobile) .ap-sheet .ap-remote summary:hover, body:not(.mobile) .ap-sync summary:hover { color: var(--fg) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .ap-sheet :is(.ap-row, .ap-rm):hover { background: var(--ctl-fill) }
+  body:not(.mobile) .ap-sheet :is(.ap-row:not(:hover, :focus-within, :focus-visible) .acts, .ap-rm:not(:hover, :focus-within, :focus-visible)) .dbtn { opacity: 0 }
+  body:not(.mobile) .ap-sheet .ap-remote summary:hover, body:not(.mobile) .ap-sync summary:hover { color: var(--fg) }
+}
 
 /* ----- Home and Projects with cards: a band of dawn haze along the top (src/ui/painted-art.tsx),
    gone before the first cards; project rows and groups labelled in quiet mono ----- */
@@ -467,7 +496,7 @@ body:not(.mobile) .cc-view:has(.painted-art.haze) { position: relative; isolatio
 body:not(.mobile) .cc-view .painted-art.haze { display: var(--paintings); position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 130px; opacity: .4; pointer-events: none; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent) }
 body:not(.mobile) #view > .painted-art.haze { height: 58px }
 body:not(.mobile) .bd-lane > h4:has(> span:empty) { opacity: .5 }
-@media (hover: hover) { body:not(.mobile) .bd-card:not(:hover, :focus-within) .bd-close, body:not(.mobile) .cc-line:not(:hover, :focus-within) .tm-remove { visibility: hidden } }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) .bd-card:not(:hover, :focus-within) .bd-close, body:not(.mobile) .cc-line:not(:hover, :focus-within) .tm-remove { visibility: hidden } }
 body:not(.mobile) .bd-answers { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px }
 body:not(.mobile) .cc-row:has(> .r > .bd-answers) { grid-template-columns: 28px minmax(0, 1fr) fit-content(50%) }
 /* The queue's own buttons (Review, Continue, Open, Resolve) share one width; a question's answers keep theirs. */
@@ -481,8 +510,10 @@ body:not(.mobile) :is(.pj-org h3, .bd-projects .cc-sec h4) { font-family: var(--
 body:not(.mobile) .pj-org h3 small { color: var(--dim) }
 body:not(.mobile) .pj-org ~ .pj-add { display: none }
 /* A machine card's actions show when it is pointed at or focused. */
-body:not(.mobile) .mcard .act:not(.keep) { opacity: 0; transition: opacity .12s }
-body:not(.mobile) .mcard:is(:hover, :focus-within) .act { opacity: 1 }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .mcard:not(:hover, :focus-within) .act:not(.keep) { opacity: 0 }
+  body:not(.mobile) .mcard .act:not(.keep) { transition: opacity var(--dur-press) var(--ease-out) }
+}
 
 /* A found folder's machines and activity give way to each other on one line, never overlap. */
 body:not(.mobile) .pl-row.found .where { flex-wrap: nowrap; overflow: hidden }
@@ -506,26 +537,27 @@ body:not(.mobile) .tm-code { background: color-mix(in srgb, var(--ink) 60%, tran
 /* Voice dictation: the composers' mic button, the timer beside the field and the
    character mound with words flying in (chat/dictation.tsx). Only desktops show it. */
 .dict-btn, .dict-canvas, .dict-status { display: none }
-body:not(.mobile) .dict-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent); background: var(--ctl-fill); color: var(--fg); cursor: pointer; transition: background .15s, border-color .15s, color .15s }
-body:not(.mobile) .dict-btn:hover { background: var(--ctl-fill-hi); border-color: color-mix(in srgb, var(--fg) 26%, transparent) }
+body:not(.mobile) .dict-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent); background: var(--ctl-fill); color: var(--fg); cursor: pointer; transition: background var(--dur-press) var(--ease-out), border-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out), scale var(--dur-press) var(--ease-out) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .dict-btn:hover { background: var(--ctl-fill-hi); border-color: color-mix(in srgb, var(--fg) 26%, transparent) }
+}
 body:not(.mobile) .dict-btn[data-state="listening"] { background: color-mix(in srgb, var(--fg) 14%, var(--elev)); border-color: color-mix(in srgb, var(--fg) 28%, transparent) }
 body:not(.mobile) .dict-btn[data-state="thinking"] { color: var(--muted); cursor: default }
 body:not(.mobile) .dict-btn[data-state="unavailable"] { color: var(--muted); border-color: color-mix(in srgb, var(--fg) 9%, transparent) }
 body:not(.mobile) .dict-btn[data-state="error"] { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); background: color-mix(in srgb, var(--err) 10%, var(--elev)) }
 body:not(.mobile) .dict-dots { display: inline-flex; gap: 2px }
-body:not(.mobile) .dict-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: dict-pulse .9s ease-in-out infinite }
+body:not(.mobile) .dict-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: dict-pulse .9s var(--ease-in-out) infinite }
 body:not(.mobile) .dict-dots i:nth-child(2) { animation-delay: .15s }
 body:not(.mobile) .dict-dots i:nth-child(3) { animation-delay: .3s }
 body:not(.mobile) .dict-canvas:not([hidden]) { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; border-radius: inherit }
-body:not(.mobile) .dict-status { display: inline-flex; align-items: center; gap: 6px; position: absolute; top: 7px; right: 10px; z-index: 3; max-width: 60%; padding: 1px 5px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--elev) 82%, transparent); font: 500 11.5px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .16s, transform .16s, color .16s }
+body:not(.mobile) .dict-status { display: inline-flex; align-items: center; gap: 6px; position: absolute; top: 7px; right: 10px; z-index: 3; max-width: 60%; padding: 1px 5px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--elev) 82%, transparent); font: 500 11.5px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity var(--dur-pop) var(--ease-out), transform var(--dur-pop) var(--ease-out), color var(--dur-pop) var(--ease-out) }
 body:not(.mobile) .dict-status.shown { opacity: 1; transform: none }
 body:not(.mobile) .dict-status .dot { flex: none; width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--fg) }
-body:not(.mobile) .dict-status.listening .dot { animation: dict-pulse 1.4s ease-in-out infinite }
-body:not(.mobile) .dict-status.thinking .dot { background: var(--muted); animation: dict-pulse .9s ease-in-out infinite }
+body:not(.mobile) .dict-status.listening .dot { animation: dict-pulse 1.4s var(--ease-in-out) infinite }
+body:not(.mobile) .dict-status.thinking .dot { background: var(--muted); animation: dict-pulse .9s var(--ease-in-out) infinite }
 body:not(.mobile) .dict-status.error { color: var(--err) }
 body:not(.mobile) .dict-status.error .dot { background: var(--err) }
 /* Expand the composer while dictating so the timer and mound clear the text and controls, then shrink back. */
-body:not(.mobile) :is(#agfield.dinput.small, .cc-pjc .box) > textarea { transition: margin-bottom .18s ease }
 body:not(.mobile) #agfield#agfield.dinput.small:has(> .dict-canvas:not([hidden])) { padding: 8px 8px 5px }
 body:not(.mobile) #agfield#agfield.dinput.small:has(> .dict-canvas:not([hidden])) > textarea { order: -1; flex: 1 1 100%; min-height: max(48px, var(--field-h, 0px)); margin: 0 0 24px; padding: 0 76px 0 4px }
 body:not(.mobile) #agfield#agfield.dinput.small:has(> .dict-canvas:not([hidden])) > button[aria-label="Attach files"] { margin-right: auto }
@@ -535,27 +567,30 @@ body:not(.mobile) :is(#agfield#agfield.dinput.small, .cc-pjc .box):has(> .dict-s
 @keyframes dict-pulse { 0%, 100% { opacity: .95; transform: scale(1) } 50% { opacity: .35; transform: scale(.82) } }
 @media (prefers-reduced-motion: reduce) {
   body:not(.mobile) :is(.dict-dots i, .dict-status .dot) { animation: none }
-  body:not(.mobile) :is(#agfield.dinput.small, .cc-pjc .box) > textarea { transition: none }
+  body:not(.mobile) .dict-status { transform: none; transition: opacity var(--dur-pop) var(--ease-out), color var(--dur-pop) var(--ease-out) }
 }
 /* Settings, General: the live dictation model menu, local download progress and key status. */
 body:not(.mobile) .dict-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px }
 body:not(.mobile) .dict-sub .fs-pct { display: inline-flex; font: 500 11px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted) }
 body:not(.mobile) .dict-sub .fs-bar { width: 112px }
 body:not(.mobile) .dict-sub .fs-bar i { background: var(--accent) }
-body:not(.mobile) .dict-trigger { flex: none; height: var(--ctl-h); padding: 0 8px 0 9px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--ink); color: var(--fg); font: 500 12.5px/1 var(--body); white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; outline: 0; transition: border-color .12s, background .12s }
-body:not(.mobile) .dict-trigger:hover:not([data-disabled]) { border-color: var(--border-hi); background: var(--elev) }
+body:not(.mobile) .dict-trigger { flex: none; height: var(--ctl-h); padding: 0 8px 0 9px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--ink); color: var(--fg); font: 500 12.5px/1 var(--body); white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; outline: 0; transition: border-color var(--dur-press) var(--ease-out), background var(--dur-press) var(--ease-out), scale var(--dur-press) var(--ease-out) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .dict-trigger:hover:not([data-disabled]) { border-color: var(--border-hi); background: var(--elev) }
+}
 body:not(.mobile) .dict-trigger[data-pressed], body:not(.mobile) .dict-trigger[aria-expanded="true"], body:not(.mobile) .dict-trigger[data-focus-visible] { border-color: var(--accent) }
 body:not(.mobile) .dict-trigger[data-disabled] { opacity: .55 }
 body:not(.mobile) .dict-trigger .src { font: 500 10.5px/16px var(--mono); padding: 0 5px; border-radius: calc(var(--radius-sm) * .8); background: var(--ctl-fill); color: var(--muted) }
 body:not(.mobile) .dict-trigger .src.local { color: color-mix(in srgb, var(--accent) 55%, var(--fg)); background: color-mix(in srgb, var(--accent) 16%, transparent) }
 body:not(.mobile) .dict-trigger > svg { flex: none; color: var(--muted) }
-body:not(.mobile) .dict-popover { position: relative; z-index: 60; width: 316px; max-width: calc(100vw - 24px); padding: 5px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--fg) 14%, var(--border)); color: var(--fg); box-shadow: inset 0 1px 0 var(--lit-edge), 0 16px 40px color-mix(in srgb, var(--shade) 55%, transparent); font: 12.5px var(--body); overflow: hidden; outline: none }
+body:not(.mobile) .dict-popover { position: relative; z-index: 60; width: 316px; max-width: calc(100vw - 24px); padding: 5px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--fg) 14%, var(--border)); color: var(--fg); box-shadow: inset 0 1px 0 var(--lit-edge), 0 16px 40px color-mix(in srgb, var(--shade) 55%, transparent); font: 12.5px var(--body); overflow: hidden; outline: none; transform-origin: var(--trigger-anchor-point, top left) }
 body:not(.mobile) .dict-popover::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--elev) max(84%, var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
 body:not(.mobile) .dict-menu, body:not(.mobile) .dict-sec { outline: none }
 body:not(.mobile) .dict-sec-hd { padding: 7px 9px 4px 29px; font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
 body:not(.mobile) .dict-sep { height: 1px; margin: 4px 5px; border: 0; background: var(--border) }
 body:not(.mobile) .dict-opt { padding: 6px 9px; border-radius: var(--radius-sm); display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; column-gap: 6px; outline: none; cursor: default }
-body:not(.mobile) .dict-opt[data-hovered], body:not(.mobile) .dict-opt[data-focused] { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+body:not(.mobile) .dict-opt[data-focused] { background: color-mix(in srgb, var(--fg) 8%, transparent) }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) .dict-opt[data-hovered] { background: color-mix(in srgb, var(--fg) 8%, transparent) } }
 body:not(.mobile) .dict-opt[data-selected] { background: color-mix(in srgb, var(--accent) 14%, transparent) }
 body:not(.mobile) .dict-opt .chk { width: 14px; height: 14px; display: grid; place-items: center; color: var(--accent); visibility: hidden }
 body:not(.mobile) .dict-opt[data-selected] .chk { visibility: visible }

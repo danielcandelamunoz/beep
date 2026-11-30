@@ -121,11 +121,16 @@ export function StructuredPicker<K extends string>({
   align-items: center;
   gap: 7px;
   outline: 0;
-  transition: border-color .12s, background .12s;
+  transition: scale var(--dur-press) var(--ease-out), border-color var(--dur-press) var(--ease-out), background-color var(--dur-press) var(--ease-out);
 }
-.dict-trigger:hover:not([data-disabled]) {
-  border-color: var(--border-hi);
-  background: var(--elev);
+@media (prefers-reduced-motion: no-preference) {
+  .dict-trigger:not([data-disabled]):is(:active, [data-pressed]) { scale: .97; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .dict-trigger:hover:not([data-disabled]) {
+    border-color: var(--border-hi);
+    background: var(--elev);
+  }
 }
 .dict-trigger[data-pressed],
 .dict-trigger[aria-expanded="true"],
@@ -159,6 +164,7 @@ export function StructuredPicker<K extends string>({
   font: 12.5px var(--body);
   overflow: hidden;
   outline: none;
+  transform-origin: var(--trigger-anchor-point, top left);
 }
 .dict-popover::before {
   content: "";
@@ -190,8 +196,13 @@ export function StructuredPicker<K extends string>({
   outline: none;
   cursor: default;
 }
-.dict-opt[data-hovered], .dict-opt[data-focused] {
+.dict-opt[data-focused] {
   background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dict-opt[data-hovered] {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+  }
 }
 .dict-opt[data-selected] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);

@@ -1,7 +1,8 @@
 /* Skins: the style tokens. Colors, corners, faces and labels, control height
-   (`--ctl-h`), the frost behind floating layers (`--glass`; `none` with
-   `--glass-solid: 100%` for flat, opaque layers) and the paintings
-   (`--paintings`: `block`, or `none` to leave them out). The
+   (`--ctl-h`), motion curves (`--ease-out`, `--ease-in-out`) and durations
+   (`--dur-press`, `--dur-pop`, `--dur-move`), the frost behind floating layers
+   (`--glass`; `none` with `--glass-solid: 100%` for flat, opaque layers) and
+   the paintings (`--paintings`: `block`, or `none` to leave them out). The
    default is Linear; `data-skin` on <html> picks another (src/ui/skin.ts). */
 :root {
   --ink: #0f1011; --surface: #151617; --elev: #1c1d1f; --border: #222326;
@@ -22,7 +23,12 @@
   --display: var(--body);
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --shade: #000;
-  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-in-out: cubic-bezier(.77, 0, .175, 1);
+  --ease: var(--ease-out);
+  --dur-press: 120ms;
+  --dur-pop: 160ms;
+  --dur-move: 200ms;
   color-scheme: dark;
 }
 :root[data-skin="flashmind"] {

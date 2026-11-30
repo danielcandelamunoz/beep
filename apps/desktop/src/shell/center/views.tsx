@@ -31,7 +31,7 @@ import { canGoBack, syncMobile } from "./mobile.tsx";
 import { placeWindowParts } from "../../parts/center/window-root.tsx";
 import "./screens.ts";
 import { closeSideOver, shell } from "../../parts/center/window-shell.tsx";
-import { movePlaying, swipePlaying, type Swipe } from "../../ui/motion.ts";
+import { EASE_OUT, movePlaying, swipePlaying, type Swipe } from "../../ui/motion.ts";
 
 let loadedProjects: typeof import("../../screens/project/page.tsx") | null = null;
 const projectsView: CenterView<"projects"> = {
@@ -237,7 +237,7 @@ function animateIn(box: HTMLElement, back: boolean) {
   // A card growing into the head, or back, carries the eye: the page under it only fades.
   const { frames, ms } = MOTION[swipePlaying() ?? (move ? "fade" : pageMotion(phone, back, phone && canGoBack()))];
   for (const running of box.getAnimations()) running.cancel();
-  box.animate(frames, { duration: ms, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  box.animate(frames, { duration: ms, easing: EASE_OUT });
 }
 
 function withReturnTarget(page: Location, current: Location | null): Location {
