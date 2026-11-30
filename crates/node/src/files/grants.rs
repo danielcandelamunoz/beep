@@ -6,15 +6,20 @@
 
 use crate::lock;
 use iroh::EndpointId;
-use iroh_blobs::{BlobFormat, HashAndFormat, protocol::GetRequest, provider::events::AbortReason};
+use iroh_blobs::{
+    BlobFormat, HashAndFormat,
+    protocol::GetRequest,
+    provider::events::{AbortReason, RequestUpdate},
+};
+use irpc::channel::mpsc::Receiver;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
 use tokio::sync::watch;
 
-#[derive(Debug)]
-pub(crate) struct Grants {
+#[derive(Debug, Default)]
+pub struct Grants {
     inner: Mutex<Inner>,
 }
 
@@ -36,7 +41,7 @@ struct Grant {
 
 /// A grant, held while its offer is open.
 #[derive(Debug)]
-pub(crate) struct GrantGuard {
+pub struct GrantGuard {
     grants: Arc<Grants>,
     id: u64,
     sent: watch::Receiver<u64>,
@@ -44,7 +49,7 @@ pub(crate) struct GrantGuard {
 
 impl GrantGuard {
     /// The most bytes one fetch of the grant has sent so far.
-    pub(crate) fn sent(&self) -> watch::Receiver<u64> {
+    pub fn sent(&self) -> watch::Receiver<u64> {
         self.sent.clone()
     }
 }
@@ -56,14 +61,14 @@ impl Drop for GrantGuard {
 }
 
 impl Grants {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             inner: Mutex::default(),
         }
     }
 
     /// Lets `peer` fetch `content` until the guard drops.
-    pub(crate) fn grant(self: &Arc<Self>, peer: EndpointId, content: HashAndFormat) -> GrantGuard {
+    pub fn grant(self: &Arc<Self>, peer: EndpointId, content: HashAndFormat) -> GrantGuard {
         let mut inner = lock(&self.inner);
         let id = inner.next;
         inner.next += 1;
@@ -85,7 +90,7 @@ impl Grants {
 
     /// Lets `peer` in on `connection` when it is `synced`, a peer of a synced
     /// project, or holds a grant.
-    pub(crate) fn connect(
+    pub fn connect(
         &self,
         connection: u64,
         peer: Option<EndpointId>,
@@ -103,18 +108,18 @@ impl Grants {
     }
 
     /// The peer `connection` let in.
-    pub(crate) fn peer(&self, connection: u64) -> Option<EndpointId> {
+    pub fn peer(&self, connection: u64) -> Option<EndpointId> {
         lock(&self.inner).connections.get(&connection).copied()
     }
 
-    pub(crate) fn closed(&self, connection: u64) {
+    pub fn closed(&self, connection: u64) {
         lock(&self.inner).connections.remove(&connection);
     }
 
     /// What the grants say of `request` from the peer on `connection`: a
     /// granted root comes with where its bytes sent go. A blob without a
     /// grant is left to what sync says of the peer.
-    pub(crate) fn get(&self, connection: u64, request: &GetRequest) -> Answer {
+    pub fn get(&self, connection: u64, request: &GetRequest) -> Answer {
         let inner = lock(&self.inner);
         let Some(peer) = inner.connections.get(&connection) else {
             return Answer::Refused;
@@ -134,12 +139,39 @@ impl Grants {
 }
 
 /// The grants' answer to a request.
-pub(crate) enum Answer {
+pub enum Answer {
     /// A grant covers it; the sender counts the bytes sent.
     Granted(watch::Sender<u64>),
     /// A blob of this peer with no grant: only a synced project may allow it.
     NoGrant(EndpointId),
     Refused,
+}
+
+/// Reads one fetch's updates to their end, counting the bytes it sent of
+/// the blobs it started into `sent`, which keeps the most any fetch sent.
+pub async fn count(mut updates: Receiver<RequestUpdate>, sent: Option<watch::Sender<u64>>) {
+    // The blobs this fetch finished, and the one it sends now.
+    let (mut finished, mut size, mut offset) = (0u64, 0u64, 0u64);
+
+    while let Ok(Some(update)) = updates.recv().await {
+        match update {
+            RequestUpdate::Started(started) => {
+                finished = finished.saturating_add(size);
+                (size, offset) = (started.size, 0);
+            }
+            RequestUpdate::Progress(progress) => offset = progress.end_offset,
+            RequestUpdate::Completed(_) | RequestUpdate::Aborted(_) => {}
+        }
+
+        if let Some(sent) = &sent {
+            let now = finished.saturating_add(offset.min(size));
+            sent.send_if_modified(|most| {
+                let more = now > *most;
+                *most = (*most).max(now);
+                more
+            });
+        }
+    }
 }
 
 #[cfg(test)]

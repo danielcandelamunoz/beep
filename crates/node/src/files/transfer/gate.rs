@@ -3,7 +3,7 @@
 //! and then of the grants of the open offers, and the rest is refused.
 
 use crate::files::{
-    grants::{Answer, Grants},
+    grants::{Answer, Grants, count},
     sync::Syncs,
 };
 use iroh::EndpointId;
@@ -11,10 +11,9 @@ use iroh_blobs::{
     protocol::GetRequest,
     provider::events::{
         AbortReason, ConnectMode, EventMask, EventSender, ObserveMode, ProviderMessage,
-        RequestMode, RequestUpdate, ThrottleMode,
+        RequestMode, ThrottleMode,
     },
 };
-use irpc::channel::mpsc::Receiver;
 use std::sync::Arc;
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
@@ -110,33 +109,6 @@ pub(super) fn events(grants: Arc<Grants>, syncs: Syncs) -> (EventSender, AbortOn
         }
     });
     (sender, AbortOnDropHandle::new(task))
-}
-
-/// Reads one fetch's updates to their end, counting the bytes it sent of
-/// the blobs it started into `sent`, which keeps the most any fetch sent.
-async fn count(mut updates: Receiver<RequestUpdate>, sent: Option<watch::Sender<u64>>) {
-    // The blobs this fetch finished, and the one it sends now.
-    let (mut finished, mut size, mut offset) = (0u64, 0u64, 0u64);
-
-    while let Ok(Some(update)) = updates.recv().await {
-        match update {
-            RequestUpdate::Started(started) => {
-                finished = finished.saturating_add(size);
-                (size, offset) = (started.size, 0);
-            }
-            RequestUpdate::Progress(progress) => offset = progress.end_offset,
-            RequestUpdate::Completed(_) | RequestUpdate::Aborted(_) => {}
-        }
-
-        if let Some(sent) = &sent {
-            let now = finished.saturating_add(offset.min(size));
-            sent.send_if_modified(|most| {
-                let more = now > *most;
-                *most = (*most).max(now);
-                more
-            });
-        }
-    }
 }
 
 #[cfg(test)]

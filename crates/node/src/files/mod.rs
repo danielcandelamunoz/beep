@@ -3,8 +3,7 @@
 
 #[cfg(feature = "host")]
 mod folders;
-#[cfg(feature = "host")]
-pub(crate) mod grants;
+pub mod grants;
 #[cfg(feature = "host")]
 pub(crate) mod place;
 #[cfg(feature = "host")]
