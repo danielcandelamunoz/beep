@@ -2578,12 +2578,15 @@ pub fn outbox_attach(app: AppHandle, window: WebviewWindow, token: String, read:
 }
 
 /// The window could not read the files of the message under `token`: it is taken out, and the
-/// window puts it back in the field.
+/// window puts it back in the field. False when the row was already gone, taken back meanwhile.
 #[tauri::command]
-pub fn outbox_cancel(app: AppHandle, outbox: State<'_, Arc<Outbox>>, token: String) {
-    if let Some(changed) = outbox.with(|held| held.cancel(&token)) {
-        emit(&app, changed);
-    }
+pub fn outbox_cancel(app: AppHandle, outbox: State<'_, Arc<Outbox>>, token: String) -> bool {
+    let Some(changed) = outbox.with(|held| held.cancel(&token)) else {
+        return false;
+    };
+    emit(&app, changed);
+
+    true
 }
 
 /// Takes every waiting message of a session out at once, oldest first, as

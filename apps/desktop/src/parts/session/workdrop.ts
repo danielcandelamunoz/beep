@@ -152,12 +152,17 @@ async function uploadOne(file: File, target: Target, s = paneSession(), state = 
       : { root: s.cwd, path: up.name, agent: target.attachment.agent };
     const path = await invoke<string>("agent_upload_send", { id: up.id, machineId: s.machine_id, ...to, session: s.id });
 
+    // Cancelled while the machine fetched it: the file is there, but it is not attached.
+    if (up.cancelled) return "";
+
     return "folder" in target ? mentioned(target.root, s.cwd, path) : path;
   } catch (e) {
     void invoke("agent_upload_cancel", { id: up.id }).catch(() => {});
     if (up.cancelled) return "";
     throw e;
   } finally {
+    // A cancel that landed while a part was in flight leaves its staged file: clear it again.
+    if (up.cancelled) void invoke("agent_upload_cancel", { id: up.id }).catch(() => {});
     unfollowUpload(up.id);
     state.uploads = state.uploads.filter(u => u !== up);
   }

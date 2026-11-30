@@ -127,6 +127,7 @@ export function restoreDraft(draft: Draft, state: MentionState, session: OpenAge
     backInField(draft);
     return;
   }
+  if (draft.legacy?.length) state.error = `${draft.legacy.map(file => file.name).join(", ")} did not come back: open the session to attach again`;
   state.paths = [...draft.paths, ...state.paths.filter(path => !draft.paths.includes(path))];
   for (const { path, file } of draft.files ?? []) state.files.set(path, file);
   setMentionImages(state, [...draft.images, ...mentionImages(state)]);
@@ -423,7 +424,7 @@ async function completeRead(draft: Waiting, reads: ReturnType<typeof attachReads
     // that failed put the message back in the field itself, and its files never left it.
     if (await Promise.resolve(sending).catch(() => false) === false) return;
     await Promise.all(reads.map(batch => batch.ready));
-    if (!await joinRead(draft, reads, state, session)) return void await invoke("outbox_cancel", { token });
+    if (!await joinRead(draft, reads, state, session)) return;
     const attached = await invoke<boolean>("outbox_attach", {
       token,
       read: {
@@ -436,9 +437,15 @@ async function completeRead(draft: Waiting, reads: ReturnType<typeof attachReads
     if (!attached) restoreDraft({ ...draft, typed: "" }, state, session);
   } catch (e) {
     console.warn("completing a message:", e);
-    await invoke("outbox_cancel", { token }).catch(() => {});
-    restoreDraft(draft, state, session);
+    await giveBack(draft, state, session);
   }
+}
+
+/// Takes the row under `draft.reading` out of the outbox. Its words and files go back in the
+/// field only when it was still there: taken back meanwhile, they are in the field already.
+async function giveBack(draft: Waiting, state: MentionState, session: OpenAgent | null, restore = true) {
+  const removed = await invoke<boolean>("outbox_cancel", { token: draft.reading }).catch(() => false);
+  if (removed && restore) restoreDraft(draft, state, session);
 }
 
 /// Adds what `reads` attached since the message was taken from its conversation
@@ -465,17 +472,20 @@ async function joinRead(draft: Waiting, reads: ReturnType<typeof attachReads>, s
   const failed = reads.find(batch => batch.failed)?.failed;
   if (failed) {
     state.error = failed;
-    restoreDraft(draft, state, session);
+    await giveBack(draft, state, session);
     return false;
   }
 
-  if (!draft.typed && !draft.images.length && !draft.paths.length) return false;
+  if (!draft.typed && !draft.images.length && !draft.paths.length) {
+    await giveBack(draft, state, session, false);
+    return false;
+  }
 
   try {
     draft.images = await fitAttachedImages(draft.images);
   } catch (e) {
     state.error = String(e);
-    restoreDraft(draft, state, session);
+    await giveBack(draft, state, session);
     return false;
   }
 

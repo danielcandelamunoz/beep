@@ -17,6 +17,7 @@ const png = { name: "shot.png", mime: "image/png", size: 8, data: "iVBORw0KGgo="
 Object.assign(globalThis, { getSelection: () => null, getComputedStyle: () => ({ rowGap: "0" }) });
 function openSession(status: string): AgentPage {
   answers.outbox_attach = true;
+  answers.outbox_cancel = true;
   disposeQueue();
   resetMentions();
   const previous = bar.querySelector<HTMLElement>("#agbody");
@@ -314,4 +315,21 @@ test("a message whose file did not upload is cancelled and put back in the field
   assert.equal(calls.filter(c => c.cmd === "outbox_cancel").length, 1);
   assert.equal(input.value, "Describe this");
   assert.equal(AG.attError, "report.txt did not upload: the machine is offline");
+});
+
+test("a message taken back while its file failed is not put in the field twice", async () => {
+  openSession("idle");
+  answers.agent_steer = [];
+  answers.outbox_cancel = false;
+  const read = pendingRead(), input = field();
+  input.value = "Describe this";
+  await sendAgentMessage();
+  input.value = "Describe this";
+
+  read.fail("report.txt did not upload: the machine is offline");
+  read.finish();
+  await later();
+
+  assert.equal(input.value, "Describe this");
+  answers.outbox_cancel = true;
 });
