@@ -3,7 +3,7 @@ import { MACHINES } from "../../stores/machines/machine-store.ts";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { makeStartComposer } from "../../parts/session/start-composer.tsx";
 import { lastAssistantMachine, startAssistant } from "../../parts/session/agentnew.tsx";
-import { ensureAgentHosts, type AgentHost } from "../../stores/agents/agents-state.ts";
+import { ensureAgentHosts } from "../../stores/agents/agents-state.ts";
 import { pillContent } from "../../parts/session/agentpicker.tsx";
 import { ASSISTANT_WORDS, assistantHost, resolveAssistant } from "../../stores/agents/assistant-state.ts";
 import { loadAssistant, onAssistantSaved } from "../../stores/settings/assistant.ts";
@@ -63,23 +63,13 @@ composer.update({ placeholder: ASSISTANT_WORDS.placeholder, words: ASSISTANT_WOR
 /// True while a send starts the assistant.
 let sending = false;
 
-/// The machines that run agents, read once.
-async function agentHosts(): Promise<readonly AgentHost[]> {
-  return ensureAgentHosts();
-}
-
 /// Shows the harness, model and thinking level the assistant starts with.
 async function showHarness() {
-  const [pick, hosts] = await Promise.all([loadAssistant(), agentHosts()]).catch((e: unknown) => { console.warn("assistant setting:", e); return [null, []] as const; });
+  const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]).catch((e: unknown) => { console.warn("assistant setting:", e); return [null, []] as const; });
   const resolved = pick && resolveAssistant(pick, hosts);
   const agent = resolved?.agent ?? null;
   composer.update({ harnessDisabled: !agent });
-
-  if (!resolved || !agent) {
-    composer.setHarness("No agent");
-    return;
-  }
-
+  if (!resolved || !agent) { composer.setHarness("No agent"); return; }
   const machine = assistantHost(hosts, lastAssistantMachine() || MACHINES.mac?.id || null, agent)?.machine_id ?? null;
   composer.setHarness(pillContent(agent, resolved.model ?? "", resolved.effort, machine));
 }
@@ -91,9 +81,8 @@ async function send() {
   if (sending) return;
   sending = true;
   composer.update({ busy: true, invalid: false, error: "" });
-
   try {
-    const [pick, hosts] = await Promise.all([loadAssistant(), agentHosts()]);
+    const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]);
     const started = await startAssistant(text, pick, hosts, null);
     composer.setText("");
     go("pane", { agent: started.session, adopt: true });

@@ -27,7 +27,7 @@ export interface Entry {
 /// What a worktree is called: its branch, else its commit.
 export const treeName = (t: Tree) => t.branch ?? t.head;
 
-const bare = (dir: string) => dir.replace(/\/+$/, "") || "/";
+export const bare = (dir: string) => dir.replace(/\/+$/, "") || "/";
 
 /// The folder the pane reads for `t`: the session's own folder for the
 /// worktree holding it (it may be a subfolder), else the worktree's top.
@@ -36,7 +36,7 @@ export function rootOf(t: Tree, cwd: string) {
 }
 
 /// `path` is `dir` or lies under it.
-function within(path: string, dir: string) {
+export function within(path: string, dir: string) {
   const d = bare(dir);
   return d !== "/" && (path === d || path.startsWith(`${d}/`));
 }

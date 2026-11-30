@@ -15,7 +15,6 @@ import type { invoke as Invoke } from "../../ui/tauri.ts";
 import type { SessionRow } from "../../stores/project/projects-state.ts";
 import type { GitRow } from "../../stores/project/gitsync-state.ts";
 import { branchSessions } from "../../stores/review/branchsession-state.ts";
-import { windowDiffOwner } from "../../parts/review/diff-owner.ts";
 import { diffView, type DiffViewHandle } from "../../parts/review/diff.tsx";
 import { type DiffView, STATUS_LETTER } from "../../stores/review/diff-state.ts";
 import { appendCommits, dayGroups, diffPaths, selectionKey, type BranchSessionRow, type ChangedFile, type GitCommit, type GitSelection, type GitWorktree, type HistoryPage } from "../../stores/review/history-state.ts";
@@ -375,7 +374,6 @@ export function makeGitHistory(deps: HistoryDeps) {
         p.viewKey = key;
         const location = p.data;
         p.view = diffView({
-          owner: windowDiffOwner(),
           readOnly: true,
           load: async (only, lockfiles, _uncommitted, context) => {
             const requested = only.length ? only : path ? [path] : [];

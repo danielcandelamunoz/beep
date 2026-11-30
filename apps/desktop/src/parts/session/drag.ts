@@ -3,11 +3,11 @@
 // right. The ghost, drop zone and strip insertion bar are drawn by
 // dock-view.tsx from the pane's model.
 import { createRef } from "react";
-import { type Box, type Dock, DOCKS, DROP_BAND, FILES, moveTab, paneSize, reorderTabIds, SIDE_BY_SIDE_MIN, withTabOrder } from "../../stores/agentpane/media-state.ts";
+import { type Box, type Dock, DOCKS, DROP_BAND, moveTab, paneSize, SIDE_BY_SIDE_MIN } from "../../stores/agentpane/media-state.ts";
 import { saveLayout } from "./pane-memory.ts";
 import { DRAG_START, P, redraw } from "../../stores/agentpane/pane-state.ts";
 import { paneTabItem } from "./pane-tabs.ts";
-import { type DragTarget, docked, dockOf, drawPaneNow, main, paneModel, paneOf, rightCol, setOn, setPaneModel, shell, stripRefs } from "./media-layout.ts";
+import { type DragTarget, docked, dockOf, drawPaneNow, main, moveTabToDock, paneModel, paneOf, rightCol, setOn, setPaneModel, shell, stripRefs } from "./media-layout.ts";
 
 /// Where a tab drag stands: the tab, where the pointer went down, whether it
 /// moved far enough to drag, and the target it would land in.
@@ -259,11 +259,6 @@ function endDrag() {
   redraw();
 }
 
-function recordOrder(ordered: readonly string[]) {
-  const set = new Set(ordered);
-  P.order = [...P.order.filter(x => !set.has(x)), ...ordered];
-}
-
 function applyDrop(id: string, target: DragTarget) {
   const split = docked(), from = dockOf(id);
 
@@ -302,24 +297,7 @@ function applyDrop(id: string, target: DragTarget) {
   }
 
   const to = target.to;
-  const promote = from === "right" && to !== "right" && split.right.filter(x => x !== id).length === 0 && split.rightBottom.length > 0;
-  const promotedOn = paneModel.getState().on.rightBottom;
-  const ordered = target.insertIndex !== undefined ? reorderTabIds(split[to], id, target.insertIndex) : null;
-
-  paneModel.setState(s => {
-    let layout = moveTab(s.layout, id, to);
-    if (promote) for (const rbId of split.rightBottom) layout = moveTab(layout, rbId, "right");
-    if (ordered) layout = withTabOrder(layout, ordered);
-    return { layout };
-  });
-
-  if (id.startsWith("data:")) P.moved.set(id, to);
-  if (promote) {
-    for (const rbId of split.rightBottom) if (rbId.startsWith("data:")) P.moved.set(rbId, "right");
-    setOn("right", split.rightBottom.includes(promotedOn) ? promotedOn : split.rightBottom[0] ?? FILES);
-  }
-  if (ordered) recordOrder(ordered);
-
+  moveTabToDock(id, to, target.insertIndex);
   if (paneModel.getState().wideFolded !== null && (to === "right" || to === "rightBottom")) {
     paneModel.setState({ wideFolded: false });
   }

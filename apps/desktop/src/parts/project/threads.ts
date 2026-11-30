@@ -3,16 +3,16 @@ import type { invoke as Invoke } from "../../ui/tauri.ts";
 import type { Ago } from "../../ui/format.ts";
 import { plural, reason } from "../../ui/format.ts";
 import { openMenu, type MenuItem } from "../../ui/menu.tsx";
-import { PageCache, REFRESH_MS, type SectionStore } from "../../ui/pagecache.ts";
+import { makeSectionLoader, PageCache, type SectionStore } from "../../ui/pagecache.ts";
 import type { Pushed } from "../../ui/snapshot-state.ts";
 import type { ThreadAction, ThreadActions } from "../../screens/project/threaddetail-view.tsx";
-import type { AgentState, PickButton } from "../review/feedback-view.tsx";
+import type { AgentButtonItem } from "../review/feedback-view.tsx";
 import type { ProjectPick } from "../../stores/agents/agentmodels.ts";
 import { AGENT_ACTIVE } from "../../stores/agents/sessionmenu-state.ts";
 import { agentLabel } from "../../stores/project/projects-state.ts";
 import { reuseRows } from "../../stores/project/runs-state.ts";
 import type { TaskSession } from "../../stores/project/projectbar.ts";
-import type { SessionState } from "./composer.tsx";
+import type { AgentButtonOpts, SessionState } from "./composer.tsx";
 import type { ProjectRef } from "../../stores/project/localid.ts";
 import { sameLogin } from "../../stores/project/team-state.ts";
 
@@ -126,7 +126,7 @@ export interface RepoActs {
   reviewPr: (pr: PullRequestRow) => Promise<void>;
   startReview: (pr: PullRequestRow, pick: ProjectPick, machine: string | null) => Promise<void>;
   /// The agent button's picker, whose pick runs `start`.
-  button: (start: (pick: ProjectPick, machine: string | null) => void) => PickButton;
+  button: (key: string, o: AgentButtonOpts) => AgentButtonItem;
   /// The session that reviewed the PR before, which Open review opens.
   reviewOf: (pr: PullRequestRow) => TaskSession | null;
   openSession: (s: TaskSession) => void;
@@ -160,8 +160,6 @@ interface ProjectThreads {
   prsError: string;
   busy: Set<string>;
   failed: Map<string, string>;
-  /// The agent buttons' pickers, by row key.
-  buttons: Map<string, PickButton>;
 }
 
 export function makeThreads(deps: ThreadDeps) {
@@ -172,80 +170,31 @@ export function makeThreads(deps: ThreadDeps) {
   /// A project's lists, from the cache until they are read.
   const of = (id: string) => {
     let s = all.get(id);
-
     if (!s) {
       const k = kept.get(id);
-      s = { issues: k === undefined ? undefined : k.issues && withAssignees(k.issues), prs: k?.prs, issuesError: "", prsError: "", busy: new Set(), failed: new Map(), buttons: new Map() };
+      s = { issues: k === undefined ? undefined : k.issues && withAssignees(k.issues), prs: k?.prs, issuesError: "", prsError: "", busy: new Set(), failed: new Map() };
       all.set(id, s);
     }
-
     return s;
   };
 
-  /// Projects whose read is on its way (a reload meanwhile runs once after),
-  /// and when each was last tried, so a failing host is not asked on every draw.
-  const reading = new Set<string>();
-  const reloadAgain = new Map<string, boolean>();
-  const tried = new Map<string, number>();
-  /// How many pushes each project's lists took, so a read out meanwhile does not replace them.
-  const pushes = new Map<string, number>();
-
-  /// Reads `id` when it is due: never read, or `every` passed since the last
-  /// try (the page cache's refresh time by default; opening the project asks
-  /// sooner).
-  function ensure(id: string, every = REFRESH_MS): Promise<void> | undefined {
-    const last = tried.get(id);
-    const due = last === undefined ? kept.due(id, every) : Date.now() - last >= every;
-    if (due && !reading.has(id)) return load(id);
-  }
-
-  async function load(id: string, refresh = false) {
-    if (reading.has(id)) {
-      reloadAgain.set(id, (reloadAgain.get(id) ?? false) || refresh);
-      return;
-    }
-    reading.add(id);
-    let force = refresh;
-
+  const { load, ensure, bumpPush, forget: forgetLoad } = makeSectionLoader(kept, async (id, force, current) => {
+    const s = of(id);
+    if (s.issues !== undefined) queueMicrotask(redraw);
     try {
-      while (true) {
-        const s = of(id);
-        tried.set(id, Date.now());
-        // Kept lists stay up meanwhile, with a spinner in their header.
-        if (s.issues !== undefined) queueMicrotask(redraw);
-
-        const before = pushes.get(id);
-
-        try {
-          const lists = await invoke<ListsRow | null>("center_project_lists", { projectId: id, refresh: force });
-          // A push that came while the read was out is newer than its answer.
-          if (pushes.get(id) === before) apply(id, s, lists);
-        } catch (e) {
-          if (pushes.get(id) === before) fail(s, reason(e));
-        }
-
-        const next = reloadAgain.get(id);
-        if (next === undefined) break;
-        reloadAgain.delete(id);
-        force = next;
-      }
-    } finally {
-      reading.delete(id);
+      const lists = await invoke<ListsRow | null>("center_project_lists", { projectId: id, refresh: force });
+      if (current()) apply(id, s, lists);
+    } catch (e) {
+      if (current()) fail(s, reason(e));
     }
+  }, { after: () => redraw() });
 
-    redraw();
-  }
-
-  /// Takes the lists as `lists`: the answer of a read or a push. Rows that did not change keep
-  /// their objects; the result tells whether anything did.
   function apply(id: string, s: ProjectThreads, lists: ListsRow | null) {
     const was = [s.issues, s.prs, s.issuesError, s.prsError];
-    // Why the host could not be read shows in each section, in place of an empty list.
     s.issuesError = lists?.issues_error ?? "";
     s.prsError = lists?.prs_error ?? "";
     s.issues = lists && !lists.issues_error ? reuseRows(s.issues, withAssignees(lists.issues), i => i.number) : s.issues ?? [];
     s.prs = lists && !lists.prs_error ? reuseRows(s.prs, lists.prs, pr => pr.number) : s.prs ?? null;
-    // Kept once the host answered; a failed read keeps the last good lists.
     if (lists && !lists.issues_error && !lists.prs_error) kept.put(id, { issues: s.issues, prs: s.prs });
     return [s.issues, s.prs, s.issuesError, s.prsError].some((now, i) => now !== was[i]);
   }
@@ -260,7 +209,7 @@ export function makeThreads(deps: ThreadDeps) {
 
   /// Takes the lists a project update pushed, as the newest.
   function take(id: string, pushed: Pushed<ListsRow | null>) {
-    pushes.set(id, (pushes.get(id) ?? 0) + 1);
+    bumpPush(id);
     const changed = "error" in pushed ? fail(of(id), pushed.error) : apply(id, of(id), pushed.value);
     if (changed) redraw();
   }
@@ -272,7 +221,6 @@ export function makeThreads(deps: ThreadDeps) {
     s.busy.add(key);
     s.failed.delete(key);
     redraw();
-
     try {
       await work();
     } catch (e) {
@@ -283,55 +231,56 @@ export function makeThreads(deps: ThreadDeps) {
     }
   }
 
-  /// A row's actions and why its last one failed.
-  function actsEl(s: ProjectThreads, keys: string[], buttons: ThreadActions["buttons"]): ThreadActions {
-    return { buttons, error: keys.map(k => s.failed.get(k)).find(Boolean) ?? null };
-  }
-
   /// A pull request's work, review and discussion actions on the project page.
-  function prButtons(project: ProjectRef, ctx: RepoActs, pr: PullRequestRow) {
-    const s = of(project.project_id);
-    const n = pr.number;
+  function prButtons(project: ProjectRef, ctx: RepoActs, pr: PullRequestRow): ThreadActions {
+    const s = of(project.project_id), n = pr.number;
     const row = () => s.prs?.find(p => p.number === n) ?? pr;
     const session = ctx.prSession(pr.url, redraw);
-    const work = buttonOf(s, `c${n}`, () => ctx.button((pick, machine) => void act(project.project_id, `c${n}`, () => ctx.startPrWork(row(), pick, machine))));
-    const workState: AgentState = session === "checking" ? { kind: "checking" }
-      : session ? { kind: "done", label: "Continue", hint: "Open the session that created this PR", open: () => ctx.openSession(session) }
-      : s.busy.has(`c${n}`) ? { kind: "starting" }
-      : { kind: "ready", label: "Work on PR", hint: "Start an agent on this pull request's branch" };
-    const buttons: ThreadActions["buttons"] = [{ kind: "agent", key: "continue", button: work, state: workState }];
+    const work = ctx.button(`pr-work ${project.project_id}\n${n}`, {
+      project: project.name, machine: null, choose: true,
+      label: "Work on PR", hint: "Start an agent on this pull request's branch",
+      session: session === "checking" ? { kind: "checking" }
+        : session ? { kind: "done", label: "Continue", hint: "Open the session that created this PR", open: () => ctx.openSession(session) }
+        : s.busy.has(`c${n}`) ? { kind: "starting" } as unknown as SessionState : null,
+      start: (pick, machine) => ctx.startPrWork(row(), pick, machine),
+    });
+    const buttons: ThreadActions["buttons"] = [{ kind: "agent", key: "continue", button: work.button, state: work.state }];
+    let reviewError = "";
     const reviewed = ctx.reviewOf(pr);
-    if (reviewed && !AGENT_ACTIVE.has(reviewed.status)) buttons.push({ kind: "run", key: "open-review", label: "Open review", primary: false, disabled: false, title: "Opens the agent's review of this PR. Right-click to review it again.", run: () => ctx.openSession(reviewed) });
-    else {
-      const button = buttonOf(s, `a${n}`, () => ctx.button((pick, machine) => void act(project.project_id, `a${n}`, () => ctx.startReview(row(), pick, machine))));
-      const state: AgentState = reviewed ? { kind: "running", label: "Reviewing", agent: agentLabel(reviewed.agent), hint: "Open the review", open: () => ctx.openSession(reviewed) }
-        : s.busy.has(`a${n}`) ? { kind: "starting" }
-        : { kind: "ready", label: "Review with agent", hint: "Pick a model: an agent reviews this PR and posts its comments on it" };
-      buttons.push({ kind: "agent", key: "agent-review", button, state });
+    if (reviewed && !AGENT_ACTIVE.has(reviewed.status)) {
+      buttons.push({ kind: "run", key: "open-review", label: "Open review", primary: false, disabled: false, title: "Opens the agent's review of this PR. Right-click to review it again.", run: () => ctx.openSession(reviewed) });
+    } else {
+      const review = ctx.button(`pr-review ${project.project_id}\n${n}`, {
+        project: project.name, machine: null, choose: true,
+        label: "Review with agent", hint: "Pick a model: an agent reviews this PR and posts its comments on it",
+        session: reviewed ? { kind: "running", label: "Reviewing", agent: agentLabel(reviewed.agent), hint: "Open the review", open: () => ctx.openSession(reviewed) }
+          : s.busy.has(`a${n}`) ? { kind: "starting" } as unknown as SessionState : null,
+        start: (pick, machine) => ctx.startReview(row(), pick, machine),
+      });
+      reviewError = review.error;
+      buttons.push({ kind: "agent", key: "agent-review", button: review.button, state: review.state });
     }
     buttons.push(discussionButton(ctx, { ...pr, kind: "pr" }));
-    return actsEl(s, [`c${n}`, `a${n}`], buttons);
+    return { buttons, error: work.error || reviewError || s.failed.get(`c${n}`) || s.failed.get(`a${n}`) || null };
   }
 
   /// An open issue's work and discussion actions on the project page.
   function issueButtons(project: ProjectRef, ctx: RepoActs, i: IssueRow): ThreadActions {
-    const s = of(project.project_id);
-    const key = `w${i.number}`;
-    const button = buttonOf(s, key, () => ctx.button((pick, machine) => void act(project.project_id, key, () => ctx.startIssue(s.issues?.find(x => x.number === i.number) ?? i, pick, machine))));
-    const state: AgentState = ctx.issueSession(i) ?? (s.busy.has(key) ? { kind: "starting" } : { kind: "ready", label: "Work on it", hint: "Pick a model: an agent starts on a new branch for this issue" });
-    return actsEl(s, [key, `g${i.number}`], [{ kind: "agent", key: "work", button, state }, discussionButton(ctx, { ...i, kind: "issue" })]);
+    const s = of(project.project_id), key = `w${i.number}`;
+    const work = ctx.button(`issue-work ${project.project_id}\n${i.number}`, {
+      project: project.name, machine: null, choose: true,
+      label: "Work on it", hint: "Pick a model: an agent starts on a new branch for this issue",
+      session: ctx.issueSession(i) ?? (s.busy.has(key) ? { kind: "starting" } as unknown as SessionState : null),
+      start: (pick, machine) => ctx.startIssue(s.issues?.find(x => x.number === i.number) ?? i, pick, machine),
+    });
+    return {
+      buttons: [{ kind: "agent", key: "work", button: work.button, state: work.state }, discussionButton(ctx, { ...i, kind: "issue" })],
+      error: work.error || s.failed.get(key) || s.failed.get(`g${i.number}`) || null,
+    };
   }
 
-  /// Fills the agent composer with a prompt about the thread.
   function discussionButton(ctx: RepoActs, topic: DiscussionTopic): ThreadAction {
     return { kind: "run", key: "discuss", label: "Discuss with agent", primary: false, disabled: false, title: "Fill the agent prompt for this thread", run: () => ctx.discuss(topic) };
-  }
-
-  /// The agent button of row `key`, made once.
-  function buttonOf(s: ProjectThreads, key: string, make: () => PickButton) {
-    let button = s.buttons.get(key);
-    if (!button) s.buttons.set(key, button = make());
-    return button;
   }
 
   /// A pull request row's right-click menu: what its buttons do.
@@ -369,10 +318,7 @@ export function makeThreads(deps: ThreadDeps) {
     ensure,
     forget: (id: string) => {
       all.delete(id);
-      tried.delete(id);
-      pushes.set(id, (pushes.get(id) ?? 0) + 1);
-      kept.drop(id);
-      if (reading.has(id)) reloadAgain.set(id, true);
+      forgetLoad(id, true);
     },
     issues: (id: string) => of(id).issues,
     issuesError: (id: string) => of(id).issuesError,

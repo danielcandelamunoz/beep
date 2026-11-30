@@ -18,7 +18,7 @@ import { reason } from "../../ui/format.ts";
 import { fence } from "../../stores/project/gitsync-state.ts";
 import { openMenu, type MenuItem } from "../../ui/menu.tsx";
 import type { TileData } from "../../screens/project/board.ts";
-import { PageCache, REFRESH_MS, type SectionStore } from "../../ui/pagecache.ts";
+import { makeSectionLoader, PageCache, type SectionStore } from "../../ui/pagecache.ts";
 import {
   Bounded, DetailCache, HOVER_MS, ahead, detailDue, detailKey, hostLabel, limited, runChip, runKey, runsCount, reuseList, unsynced,
 } from "../../stores/project/runs-state.ts";
@@ -214,7 +214,6 @@ interface ProjectRuns {
   /// The run opened, by `runKey`, and the run itself to read it again.
   open: string | null;
   openRun: Pick<RunRow, "id" | "host"> | null;
-  loading: boolean;
   /// The state the finished runs are filtered to.
   only?: string | null;
 }
@@ -229,9 +228,6 @@ export function makeRuns(deps: RunDeps) {
   const { invoke, redraw, openUrl, fix } = deps;
   const kept = deps.kept ?? new PageCache(null).section<RunsRow>("runs");
   const all = new Map<string, ProjectRuns>();
-  /// When each project's runs were last asked for, so a draw asks again
-  /// only once they are old.
-  const tried = new Map<string, number>();
   /// Each run's details as last read, by project and run, for this session.
   const details = new DetailCache<RunDetail>();
   const sourceVersions = new Map<string, number>();
@@ -252,7 +248,6 @@ export function makeRuns(deps: RunDeps) {
   const syncedOf = new Map<string, SyncedAt>();
   const synced = (id: string): SyncedAt => {
     let at = syncedOf.get(id);
-
     if (!at) {
       at = {
         read: () => of(id).data?.synced_at ?? null,
@@ -264,74 +259,27 @@ export function makeRuns(deps: RunDeps) {
       };
       syncedOf.set(id, at);
     }
-
     return at;
   };
 
   /// A project's runs, from the cache until they are read.
   const of = (id: string) => {
     let s = all.get(id);
-
-    if (!s) {
-      s = { data: kept.get(id), error: "", open: null, openRun: null, loading: false };
-      all.set(id, s);
-    }
-
+    if (!s) all.set(id, s = { data: kept.get(id), error: "", open: null, openRun: null });
     return s;
   };
 
-  /// Reads `id` when it is due: never read, or `every` passed since the
-  /// last ask (the refresh time by default). The read, when one starts.
-  function ensure(id: string, every = REFRESH_MS): Promise<void> | undefined {
-    const last = tried.get(id);
-    const due = last === undefined ? kept.due(id, every) : Date.now() - last >= every;
-    if (due && !of(id).loading) return load(id);
-  }
-
-  const loads = new Map<string, Promise<void>>();
-  const reloadAgain = new Map<string, boolean>();
-  /// How many pushes each project's runs took, so a read out meanwhile does not replace them.
-  const pushes = new Map<string, number>();
-  function load(id: string, refresh = false): Promise<void> {
-    const pending = loads.get(id);
-    if (pending) {
-      reloadAgain.set(id, (reloadAgain.get(id) ?? false) || refresh);
-      return pending;
-    }
-    const read = (async () => {
-      let force = refresh;
-      while (true) {
-        await readList(id, force);
-        const next = reloadAgain.get(id);
-        if (next === undefined) break;
-        reloadAgain.delete(id);
-        force = next;
-      }
-    })().finally(() => loads.delete(id));
-    loads.set(id, read);
-    return read;
-  }
-
-  async function readList(id: string, refresh = false) {
+  const { load, ensure, bumpPush, forget: forgetLoad } = makeSectionLoader(kept, async (id, force, current) => {
     const s = of(id);
-    if (s.loading) return;
-    s.loading = true;
-    tried.set(id, Date.now());
-    const before = pushes.get(id);
     const was = JSON.stringify([unsynced(s.data), s.error]), hostsWere = JSON.stringify(unsynced(s.data)?.hosts ?? []);
-
     try {
-      const data = await invoke<RunsRow>("center_project_runs", { projectId: id, refresh });
-      // A push that came while the read was out is newer than its answer.
-      if (pushes.get(id) === before) keepList(id, s, data);
+      const data = await invoke<RunsRow>("center_project_runs", { projectId: id, refresh: force });
+      if (current()) keepList(id, s, data);
     } catch (e) {
-      if (pushes.get(id) === before) failList(s, reason(e));
-    } finally {
-      s.loading = false;
+      if (current()) failList(s, reason(e));
     }
-
     settle(id, s, was, hostsWere);
-  }
+  });
 
   function keepList(id: string, s: ProjectRuns, data: RunsRow) {
     const was = s.data?.synced_at;
@@ -349,7 +297,6 @@ export function makeRuns(deps: RunDeps) {
   /// After the list changed: reads ahead, and draws when it differs from `was`.
   function settle(id: string, s: ProjectRuns, was: string, hostsWere: string, drawn = false) {
     if (s.data) readAhead(id, s.data);
-    // A read that changed nothing draws nothing.
     if (drawn || JSON.stringify([unsynced(s.data), s.error]) !== was) redraw();
     if (JSON.stringify(unsynced(s.data)?.hosts ?? []) !== hostsWere) deps.hostsChanged?.();
   }
@@ -371,16 +318,14 @@ export function makeRuns(deps: RunDeps) {
         details.put(key, same ? prior : pushed.value, Date.now());
         detailErrors.delete(key);
       }
-
       if (!runs && changed) redraw();
     }
 
     if (!runs) return;
-    pushes.set(id, (pushes.get(id) ?? 0) + 1);
+    bumpPush(id);
     const was = JSON.stringify([unsynced(s.data), s.error]), hostsWere = JSON.stringify(unsynced(s.data)?.hosts ?? []);
     if ("error" in runs) failList(s, runs.error);
     else keepList(id, s, runs.value);
-
     settle(id, s, was, hostsWere, changed);
   }
 
@@ -517,10 +462,8 @@ export function makeRuns(deps: RunDeps) {
     forget: (id: string) => {
       if (watching === id && all.get(id)?.openRun) watchDetail(id, null);
       all.delete(id);
-      tried.delete(id);
       sourceVersions.set(id, (sourceVersions.get(id) ?? 0) + 1);
-      pushes.set(id, (pushes.get(id) ?? 0) + 1);
-      kept.drop(id);
+      forgetLoad(id);
     },
     stop: () => {
       if (hover) { clearTimeout(hover); hover = null; }

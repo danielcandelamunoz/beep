@@ -271,3 +271,58 @@ export class PageCache {
     };
   }
 }
+
+/// Coalescing per-id loader with a push counter so an in-flight read never overwrites a newer push.
+export function makeSectionLoader<T>(
+  kept: SectionStore<T>,
+  step: (id: string, refresh: boolean, current: () => boolean) => Promise<void>,
+  opts?: { queueReload?: boolean; after?: (id: string) => void },
+) {
+  const queueReload = opts?.queueReload ?? true;
+  const loads = new Map<string, Promise<void>>();
+  const reloadAgain = new Map<string, boolean>();
+  const tried = new Map<string, number>();
+  const pushes = new Map<string, number>();
+
+  function load(id: string, refresh = false): Promise<void> {
+    const pending = loads.get(id);
+    if (pending) {
+      if (queueReload) reloadAgain.set(id, (reloadAgain.get(id) ?? false) || refresh);
+      return pending;
+    }
+    const read = (async () => {
+      let force = refresh;
+      while (true) {
+        tried.set(id, Date.now());
+        const before = pushes.get(id);
+        await step(id, force, () => pushes.get(id) === before);
+        const next = reloadAgain.get(id);
+        if (next === undefined) break;
+        reloadAgain.delete(id);
+        force = next;
+      }
+      opts?.after?.(id);
+    })().finally(() => loads.delete(id));
+    loads.set(id, read);
+    return read;
+  }
+
+  function ensure(id: string, every = REFRESH_MS): Promise<void> | undefined {
+    const last = tried.get(id);
+    const due = last === undefined ? kept.due(id, every) : Date.now() - last >= every;
+    if (due && !loads.has(id)) return load(id);
+  }
+
+  function bumpPush(id: string) {
+    pushes.set(id, (pushes.get(id) ?? 0) + 1);
+  }
+
+  function forget(id: string, reloadInFlight = false) {
+    tried.delete(id);
+    bumpPush(id);
+    kept.drop(id);
+    if (reloadInFlight && loads.has(id)) reloadAgain.set(id, true);
+  }
+
+  return { load, ensure, bumpPush, forget, loading: (id: string) => loads.has(id) };
+}

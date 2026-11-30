@@ -53,11 +53,11 @@ export interface MoveTarget {
   old?: boolean;
 }
 
+import { agentKind } from "./agent-kind.ts";
+
 /// The harnesses whose sessions move (the others keep theirs in a database,
 /// and wait for later).
 const MOVABLE = new Set(["claude", "codex", "pi", "flsh"]);
-
-const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "pi", flsh: "flsh" };
 
 /// Whether a session can be offered a move at all.
 export const canMove = (s: { agent: string }) => MOVABLE.has(s.agent);
@@ -69,7 +69,7 @@ export function targetNote(t: MoveTarget, agents: readonly string[]): { note: st
   if (t.old) return { note: "update this machine first", enabled: false, offline: false };
   if (!t.checkout) return { note: "no checkout: import first", enabled: false, offline: false };
   const missing = agents.find(agent => !t.harnesses.includes(agent));
-  if (missing) return { note: `no ${NAMES[missing] ?? missing} here`, enabled: false, offline: false };
+  if (missing) return { note: `no ${agentKind(missing).name} here`, enabled: false, offline: false };
   if (!t.online) return { note: "offline: moves when it returns", enabled: true, offline: true };
   return { note: "folder ready", enabled: true, offline: false };
 }

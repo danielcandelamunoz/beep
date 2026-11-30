@@ -166,15 +166,7 @@ export interface ProjectPaletteScope<S extends AgentLike = AgentLike> {
   sessions?: readonly S[] | null;
 }
 
-const HARNESS_LABELS: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  agy: "Antigravity",
-  pi: "pi",
-  flsh: "flsh",
-  opencode: "OpenCode",
-  hermes: "Hermes",
-};
+import { agentKind } from "../../stores/agents/agent-kind.ts";
 
 function loweredKeys(values: readonly (string | null | undefined)[]): string[] {
   const out: string[] = [];
@@ -234,7 +226,7 @@ function scopedSessionEntry<S extends AgentLike>(entry: Entry<S>, project: strin
 }
 
 function sessionFromRow<S extends AgentLike>(row: S, project: string): Entry<S> {
-  const harness = HARNESS_LABELS[row.agent ?? ""] || row.agent || "Agent";
+  const harness = agentKind(row.agent ?? "").name;
   const title = row.title?.trim() || harness;
   const id = `${row.machine_id} ${row.id ?? ""}`.trim();
   return {

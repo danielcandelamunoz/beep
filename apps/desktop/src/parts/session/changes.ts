@@ -7,7 +7,7 @@
 // `files` topic said something changed, the worktree moved, or on Refresh.
 
 import type { DiffView } from "../../stores/review/diff-state.ts";
-import { type DiffViewHandle, type DiffOwner, diffView } from "../review/diff.tsx";
+import { type DiffViewHandle, diffView } from "../review/diff.tsx";
 import { CHANGES } from "../../stores/agentpane/media-state.ts";
 import { paneSession, redraw } from "../../stores/agentpane/pane-state.ts";
 import { dockOf, drawPaneNow, paneModel, place, setOn, shell } from "./media-layout.ts";
@@ -21,8 +21,6 @@ import { homeShort } from "../../stores/project/projects-state.ts";
 import { viewKey } from "../../stores/agentpane/view-memory.ts";
 import { invoke } from "../../ui/tauri.ts";
 import { paneShown } from "../../ui/active.ts";
-import { setSessionChild } from "../../stores/agents/session-frame-state.ts";
-import type { ReactNode } from "react";
 import { createStore } from "zustand";
 
 /// How many sessions keep their diff, and the diff lines all of them may hold.
@@ -38,29 +36,11 @@ export interface Kept {
   root: string;
   unwatch: () => void;
   view: DiffViewHandle;
-  owner: SessionDiffOwner;
   /// The folder changed since the last full read.
   dirty: boolean;
   /// Lines in the last full read, to drop the largest first.
   lines: number;
   scroll: number;
-}
-
-interface SessionDiffOwner extends DiffOwner {
-  /// Draws the slots again in the session frame now showing, which starts
-  /// without them after another session showed.
-  replay(): void;
-}
-
-let nextDiff = 0;
-function sessionDiffOwner(): SessionDiffOwner {
-  const key = `diff:${++nextDiff}:viewer`;
-  let content: ReactNode = null;
-  return {
-    set(next: ReactNode) { content = next; setSessionChild(key, content); },
-    dispose() { if (content !== null) setSessionChild(key, null); content = null; },
-    replay() { if (content !== null) setSessionChild(key, content); },
-  };
 }
 
 /// Most recently shown last.
@@ -120,13 +100,11 @@ export function placedChanges(entry: Kept) {
 function make(key: string) {
   const s = paneSession();
   if (!s) throw new Error("the pane has no session");
-  const owner = sessionDiffOwner();
   // The view reads as it is made, so what its reads need comes first.
-  const entry: Omit<Kept, "view"> = { key, machine: s.machine_id, root: paneRoot(), unwatch: () => {}, owner, dirty: false, lines: 0, scroll: 0 };
+  const entry: Omit<Kept, "view"> = { key, machine: s.machine_id, root: paneRoot(), unwatch: () => {}, dirty: false, lines: 0, scroll: 0 };
   hide();
   onScreen = false;
   const view = diffView({
-    owner,
     uncommitted: true,
     zoom: { zoomed: () => paneModel.getState().zoomed === dockOf(CHANGES), subscribe: paneModel.subscribe, enter: () => showChanges() },
     load: async (only, lockfiles, uncommitted, context) => {
@@ -169,8 +147,6 @@ function pick(entry: Kept) {
     kept.delete(entry.key);
     kept.set(entry.key, entry);
   }
-
-  entry.owner.replay();
   return entry;
 }
 

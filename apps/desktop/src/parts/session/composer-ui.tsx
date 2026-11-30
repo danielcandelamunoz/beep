@@ -3,14 +3,40 @@ import { createRef, isValidElement, useLayoutEffect, useRef, useState, useEffect
 import { flushSync } from "react-dom";
 import { createStore, useStore } from "zustand";
 import { closeMove } from "./move.ts";
-import { AgentQueue } from "./queue-view.tsx";
 import { AgentStopFace } from "./mode-view.tsx";
-import type { OutboxRow } from "../../stores/agents/agentqueue.ts";
+import { heldMessage, outboxNote, type OutboxRow } from "../../stores/agents/agentqueue.ts";
 import type { Row } from "../../stores/agents/mention-state.ts";
-import { Button } from "../../ui/kit.tsx";
+import { promptParts, sessionMessageTitle } from "../../stores/agents/promptparts-state.ts";
+import { Button, Spinner } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
 import { plural } from "../../ui/format.ts";
 import { openViewer } from "./media.tsx";
+
+function AgentQueue({ items, edit, outbox, editOutbox }: {
+  items: readonly string[]; edit(index: number, keep: boolean): unknown;
+  outbox: readonly OutboxRow[]; editOutbox(id: number, keep: boolean): unknown;
+}) {
+  const seen = new Map<string, number>();
+  return <>{items.map((text, index) => {
+    const nth = seen.get(text) ?? 0;
+    seen.set(text, nth + 1);
+    const from = promptParts(text).find(part => part.kind === "session");
+    const label = from ? sessionMessageTitle(from.name) || "Other session" : "Steer";
+    const { words, names } = heldMessage(text);
+    return <div key={`${nth}:${text}`} className={from ? "it steer from" : "it steer"}><span className="lbl" title={label}>{label}</span><span className="t" title={from ? from.text : text}>{from ? from.text : words}</span>
+      {names.map((name, i) => <span className="qatt" title={name} key={i}>{name}</span>)}
+      <span className="w">after the current step</span>
+      <button data-agq={index} data-act="edit" onClick={() => edit(index, true)}>Edit</button><button data-agq={index} aria-label="Remove" onClick={() => edit(index, false)}><Icon name="x" /></button>
+    </div>;
+  })}{outbox.map(row => {
+    const busy = row.state === "sending" || row.state === "uploading" || row.state === "resuming" || row.state === "sent";
+    return <div key={`out-${row.id}`} className={`it out ${row.state}`} data-outbox={row.id}><span className="lbl">Queued</span><span className="t" title={row.text}>{row.text}</span>
+      {row.images.map((name, i) => <span className="qatt" title={name} key={i}>{name}</span>)}
+      <span className="w">{(row.state === "uploading" || row.state === "resuming") && <Spinner />}{outboxNote(row)}</span>
+      <button data-act="edit" disabled={busy} onClick={() => editOutbox(row.id, true)}>Edit</button><button aria-label="Remove" disabled={busy} onClick={() => editOutbox(row.id, false)}><Icon name="x" /></button>
+    </div>;
+  })}</>;
+}
 
 // What the session's composer shows around its field: the queued steers,
 // attachments, the mention menu, the background work line, the pills and

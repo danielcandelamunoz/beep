@@ -4,9 +4,9 @@
 // used by dock-view.tsx.
 import { openSession } from "./open-state.ts";
 import { hasPreview } from "../../stores/agentpane/html-preview-state.ts";
-import { type Dock, FILES, moveTab } from "../../stores/agentpane/media-state.ts";
+import { type Dock, moveTab } from "../../stores/agentpane/media-state.ts";
 import { draw } from "./media-draw.ts";
-import { dockOf, docked, paneModel, setOn } from "./media-layout.ts";
+import { dockOf, docked, moveTabToDock, paneModel, setOn } from "./media-layout.ts";
 import { showTab } from "./media.ts";
 import { focusTab, previewTab, setFolded } from "./pane-open.ts";
 import { saveLayout } from "./pane-memory.ts";
@@ -22,22 +22,7 @@ import { onPhone } from "../../ui/platform.ts";
 /// Moves single tab `id` to dock `to`, promoting `rightBottom` into `right`
 /// if `right` lost its last visible tab.
 export function sendTabToDock(id: string, to: Dock) {
-  const split = docked(), from = dockOf(id);
-  const promote = from === "right" && to !== "right" && split.right.filter(x => x !== id).length === 0 && split.rightBottom.length > 0;
-  const promotedOn = paneModel.getState().on.rightBottom;
-
-  paneModel.setState(s => {
-    let layout = moveTab(s.layout, id, to);
-    if (promote) for (const rbId of split.rightBottom) layout = moveTab(layout, rbId, "right");
-    return { layout };
-  });
-
-  if (id.startsWith("data:")) P.moved.set(id, to);
-  if (promote) {
-    for (const rbId of split.rightBottom) if (rbId.startsWith("data:")) P.moved.set(rbId, "right");
-    setOn("right", split.rightBottom.includes(promotedOn) ? promotedOn : split.rightBottom[0] ?? FILES);
-  }
-
+  moveTabToDock(id, to);
   setFolded(to, false);
   setOn(to, id);
   saveLayout();

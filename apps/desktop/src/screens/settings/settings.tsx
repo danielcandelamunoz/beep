@@ -1,17 +1,24 @@
 // settings/: the Settings pages (credentials, coding agents, instructions,
 // machines) and the window's sheet (sheet.ts). Entry: this file.
-import { createRef, type ReactNode, type ReactElement } from "react";
+import { createRef, lazy, Suspense, useEffect, useRef, useState, type ReactNode, type ReactElement } from "react";
 import { pickHere } from "../addproject/folderbrowser.tsx";
 import { flushSync } from "react-dom";
-import { AgentsOverview, CodingAgentOverview, InstructionsOverview, MachinesOverview, SkillsOverview } from "./overview-view.tsx";
+import { useStore } from "zustand";
+import { AgentsOverview, CodingAgentOverview, InstructionsOverview, MachinesOverview, SettingRow, SkillsOverview } from "./overview-view.tsx";
 import { SkillsView } from "./skills-view.tsx";
 import { GeneralView } from "./general-view.tsx";
-import { AssistantView } from "./assistant-view.tsx";
 import { PluginsView } from "./plugins-settings-view.tsx";
 import { pluginsSettings } from "./plugins-settings.ts";
-import { AppearanceView, ComputerView } from "./local-view.tsx";
 import { SettingsBreadcrumb, SettingsNavigation, SettingsShell, SettingsSection, SettingsHost, AgentSettingsSection, SettingsFailure, SettingsLoading } from "./settings-shell-view.tsx";
-import { onPhone } from "../../ui/platform.ts";
+import { conversationAppearance, setConversationAppearance } from "../../ui/conversation-appearance.ts";
+import { Button, Switch } from "../../ui/kit.tsx";
+import { subscribeEach, topic } from "../../ui/mesh-events.ts";
+import { onPhone, WINDOWS } from "../../ui/platform.ts";
+import { SKINS, frontLayout, pluginSkinId, setFrontLayout, setSkin, setSystemSkin, skinPlugins, skinPreference, type FrontLayout, type FrontPage } from "../../ui/skin.ts";
+import { closedPicker, drawPicker, focusSearch, pillContent, type Picked } from "../../parts/session/agentpicker.tsx";
+import { AG, ensureAgentHosts, type AgentHost } from "../../stores/agents/agents-state.ts";
+import { assistantAgents, assistantHost, resolveAssistant } from "../../stores/agents/assistant-state.ts";
+import { loadAssistant, saveAssistant, type AssistantPick } from "../../stores/settings/assistant.ts";
 import { agentAccountsContent, credentialsContent, renderCreds, CRED, ensureAgentAccounts, loadCreds } from "./accounts.tsx";
 import { bar, embedInWindow, PANE, toWindow, windowRequests, setView } from "../../stores/bar/core.ts";
 import { type BarPageSlot, openBarPage } from "../../stores/bar/bar-page.ts";
@@ -21,9 +28,101 @@ import { ensureMac, ensureMachines, MACHINES, takeMac } from "../../stores/machi
 import type { MacControl } from "../../parts/machines/machine-state.ts";
 import { harnessName } from "../../stores/settings/providers-state.ts";
 import { back, CODING_AGENTS, fitPath, isPage, openSub, pageLabel, recallPath, rememberPath, samePath, selectPage, type SettingsPage, type SettingsPath, type SettingsSub } from "../../stores/settings/settings-nav.ts";
-import { invoke } from "../../ui/tauri.ts";
+import { invoke, useBuildCapabilities } from "../../ui/tauri.ts";
 import { toggleShortcuts } from "../../ui/shortcutsheet.tsx";
 import { SET, onSettingsChanged, setShown } from "../../stores/settings/settings-state.ts";
+
+const LAYOUTS: readonly { id: FrontLayout; label: string }[] = [{ id: "board", label: "Board" }, { id: "list", label: "List" }];
+const FRONT_PAGES: readonly { page: FrontPage; name: string; note: string }[] = [{ page: "project", name: "Projects", note: "A project's front page" }];
+const LayoutSegmented = lazy(() => import("../../ui/aria-kit.tsx").then(({ Segmented }) => ({ default: Segmented<FrontLayout> })));
+
+function LayoutPick({ page, name, note }: { page: FrontPage; name: string; note: string }) {
+  const [layout, setLayout] = useState(() => frontLayout(page));
+  return <SettingRow title={name} note={note}>
+    <Suspense fallback={null}><LayoutSegmented label={`${name} layout`} options={LAYOUTS} value={layout} onChange={next => { setFrontLayout(page, next); setLayout(next); }}/></Suspense></SettingRow>;
+}
+
+function AppearanceView() {
+  const pref = useStore(skinPreference), appearance = useStore(conversationAppearance), plugins = useStore(skinPlugins, state => state.skins);
+  const groups = [
+    { kind: "dark" as const, label: "Dark", skins: SKINS.filter(skin => !skin.light) },
+    { kind: "light" as const, label: "Light", skins: SKINS.filter(skin => skin.light) },
+    { kind: "plugin" as const, label: "Plugins", skins: plugins.map(skin => ({ ...skin, id: pluginSkinId(skin.id) })) },
+  ].filter(group => group.skins.length > 0);
+  const darkName = SKINS.find(skin => skin.id === pref.dark)?.name ?? "Linear";
+  const lightName = SKINS.find(skin => skin.id === pref.light)?.name ?? "Light";
+  const themeNote = pref.system ? `Switches between ${darkName} and ${lightName} with the system appearance` : "Switch between dark and light skins with the system appearance";
+  const pressed = (kind: "dark" | "light" | "plugin", id: string) => pref.system ? (kind === "dark" ? id === pref.dark : kind === "light" ? id === pref.light : false) : id === pref.active;
+  return <>
+    <SettingRow title="System theme" note={themeNote}><Switch id="systemTheme" label="System theme" on={pref.system} flip={() => setSystemSkin(!pref.system)} /></SettingRow>
+    {groups.map(group => <div className="dskins" key={group.label}><small>{group.label}</small><div>{group.skins.map(skin => <button className="dskin" key={skin.id} data-skin-pick={skin.id} aria-pressed={pressed(group.kind, skin.id)} onClick={() => setSkin(skin.id)}><i style={{ background: skin.swatch }} />{skin.name}</button>)}</div></div>)}
+    {FRONT_PAGES.map(front => <LayoutPick key={front.page} {...front}/>)}
+    <SettingRow title="Conversation scrollbar" note="Show the scrollbar beside agent conversations"><Switch label="Conversation scrollbar" on={appearance.scrollbar} flip={() => setConversationAppearance("scrollbar", !appearance.scrollbar)} /></SettingRow>
+    <SettingRow title="Prompt marks" note="Mark your messages in the conversation scrollbar"><Switch label="Prompt marks" on={appearance.promptMarks} flip={() => setConversationAppearance("promptMarks", !appearance.promptMarks)} /></SettingRow>
+  </>;
+}
+
+function ComputerView({ mac, busy, setEnabled, allow }: { mac: MacControl; busy: boolean; setEnabled(enabled: boolean): void; allow(permission: "ScreenRecording" | "Accessibility"): void }) {
+  const capabilities = useBuildCapabilities();
+  if (!capabilities.local_host) return null;
+  const p = mac.permissions, desktopControl = !WINDOWS && capabilities.desktop_control;
+  const sub = !mac.enabled ? desktopControl ? "Beep can see the screen, click, type and run commands here when you ask" : "Beep can run commands and coding agents here when you ask"
+    : mac.status === "failed" ? `Couldn't connect: ${mac.error || "unknown error"}` : mac.status === "connected" ? !desktopControl || p.screen_recording && p.accessibility ? "Connected" : "Connected. Allow both below" : "Connecting…";
+  const permission = (key: "ScreenRecording" | "Accessibility", name: string, why: string, ok: boolean) => <SettingRow key={key} title={name} note={why}>{ok ? <span className="dtag ok">Allowed</span> : <Button data-allow={key} onClick={() => allow(key)}>Allow…</Button>}</SettingRow>;
+  return <><SettingRow title="Let Beep use this computer" note={sub}><Switch label="Let Beep use this computer" on={mac.enabled} id="usemac" disabled={busy} flip={() => setEnabled(!mac.enabled)} /></SettingRow>
+    {mac.enabled && desktopControl && <>{permission("ScreenRecording", "Screen Recording", "To see the screen", p.screen_recording)}{permission("Accessibility", "Accessibility", "To click, type and read app controls", p.accessibility)}</>}
+  </>;
+}
+
+function AssistantView() {
+  const [pick, setPick] = useState<AssistantPick | null>(null);
+  const [open, setOpen] = useState(false);
+  const [picker, setPicker] = useState<ReactElement | null>(null);
+  const [error, setError] = useState("");
+  const [own, setOwn] = useState<string | null>(null);
+  const [, listed] = useState(0);
+  const host = useRef<HTMLDivElement>(null), pill = useRef<HTMLButtonElement>(null);
+  const hosts: readonly AgentHost[] = AG.hosts ?? [];
+  const machineFor = (agent: string) => { const h = assistantHost(hosts, own, agent); return h ? { id: h.machine_id, name: h.machine_name } : null; };
+
+  useEffect(() => {
+    ensureAgentHosts().then(() => listed(n => n + 1), e => console.warn("agent hosts:", e));
+    const stop = subscribeEach([topic("machines"), topic("accounts")], () => listed(n => n + 1));
+    ensureMac().then(mac => setOwn(mac.id), () => setOwn(null));
+    return stop;
+  }, []);
+
+  useEffect(() => { loadAssistant().then(setPick, e => setError(String(e))); }, []);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const shown = pick && resolveAssistant(pick, hosts);
+    if (!open || !shown?.agent) { closedPicker(el); return; }
+    const offered = assistantAgents(hosts);
+    const picked: Picked = { agent: shown.agent, model: shown.model ?? "", effort: shown.effort, fast: shown.fast ?? null, query: "" };
+    drawPicker(el, {
+      render: setPicker, picked, offered, everywhere: offered, allowed: null,
+      machine: machineFor(picked.agent), noMachine: "No machine is online to list models.", steps: null, anchor: () => pill.current,
+      changed: what => {
+        if (what === "models") return listed(n => n + 1);
+        const next = { agent: picked.agent, model: picked.model || null, effort: picked.effort, fast: picked.agent === "codex" ? picked.fast : null };
+        setPick(next); setError(""); saveAssistant(next).catch(e => setError(String(e)));
+        if (what === "model") setOpen(false);
+      },
+    });
+    focusSearch(el);
+    return () => closedPicker(el);
+  }, [open, pick, hosts, own]);
+
+  const shown = pick && resolveAssistant(pick, hosts), agent = shown?.agent ?? null;
+  return <SettingRow id="assistantSetting" title="Harness" note="The coding agent, model and thinking level the Home assistant starts with" extra={error ? <span className="derr" role="alert">{error}</span> : null}>
+    <div ref={host}>
+      <Button look="quiet" ref={pill} className="agc-pill" aria-expanded={open} disabled={!agent} onClick={() => setOpen(!open)}>{shown && agent ? pillContent(agent, shown.model ?? "", shown.effort, machineFor(agent)?.id ?? null) : "No agent"}</Button>
+      {picker}
+    </div>
+  </SettingRow>;
+}
 
 /// This Mac's own settings (`settings`).
 export interface MacSettings {

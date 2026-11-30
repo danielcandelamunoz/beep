@@ -1,10 +1,10 @@
 // The phone layout (spec: tauri-mobile): a bottom tab bar, Back in the top bar in place of
 // the sidebar, and long-press for the menus the desktop opens on right-click. The CSS is
 // mobile.css, scoped to `body.mobile`; this file sets the class and draws the bars.
+import { Icon, type IconName } from "../../ui/icons.tsx";
 import { isMobile, onPhone } from "../../ui/platform.ts";
 import { EASE_OUT } from "../../ui/motion.ts";
 import { invoke } from "../../ui/tauri.ts";
-import { MobileTabs, MobileBack, MobileSettings, HideKeyboard } from "./mobile-view.tsx";
 import { placeWindowParts, removeWindowPart, showWindowParts } from "../../parts/center/window-root.tsx";
 import { windowHost } from "../../parts/center/window-shell.tsx";
 import { allTerms } from "../../parts/center/allterms.ts";
@@ -15,9 +15,24 @@ import { currentLocation, go, goHistory, asBack } from "../../parts/center/nav.t
 import { drawRail, paneOn } from "./sidebar.tsx";
 import { openProjects } from "../../parts/project/addflow.ts";
 import { openSettings } from "../settings/sheet.ts";
-import { activeTab, backTo, fullScreen, type MobileAt, type MobileTab } from "./mobile-state.ts";
+import { activeTab, backTo, fullScreen, TABS, type MobileAt, type MobileTab } from "./mobile-state.ts";
 import { state } from "../../stores/center/state.ts";
 import { atBottom } from "../../stores/agents/logscroll.ts";
+
+const TAB_ICONS: Record<MobileTab, IconName> = { home: "tabHome", projects: "tabProjects", agents: "tabAgents", terminals: "tabTerminals", machines: "tabMachines" };
+
+function MobileTabs({ active, needsReply, open }: { active: MobileTab | null; needsReply: boolean; open(tab: MobileTab): void }) {
+  return <>{TABS.map(tab => <button type="button" key={tab.id} aria-current={tab.id === active ? "true" : undefined} className={tab.id === "home" && needsReply && active !== "home" ? "dot" : ""} onClick={() => open(tab.id)}><span className="ic"><Icon name={TAB_ICONS[tab.id]} /></span>{tab.label}</button>)}</>;
+}
+function MobileBack({ hidden, back: onBack }: { hidden: boolean; back(): void }) {
+  return <button type="button" className="mb-back" aria-label="Back" hidden={hidden} onClick={onBack}><Icon name="back" /></button>;
+}
+function MobileSettings({ hidden, open }: { hidden: boolean; open(): void }) {
+  return <button type="button" className="mb-set" aria-label="Settings" hidden={hidden} onClick={open}><Icon name="gear" /></button>;
+}
+function HideKeyboard({ dismiss }: { dismiss(): void }) {
+  return <button type="button" className="mb-kbdhide" aria-label="Hide the keyboard" onPointerDown={event => event.preventDefault()} onClick={dismiss}><Icon name="hideKeyboard" /></button>;
+}
 
 const OPEN: Record<MobileTab, () => void> = {
   home: () => jump(),
@@ -224,7 +239,7 @@ export function swipeBack() {
 
 const TEXT_FIELD = "textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], [contenteditable=true]";
 /// The buttons that send or start what a composer's field holds.
-const SEND = "#agsend, .cc-pjc button[type=submit], .cc-comp button[type=submit], .nt-rep .dbtn.pri";
+const SEND = "#agsend, .cc-pjc button[type=submit]";
 /// Session controls whose first tap acts at once instead of only dismissing the keyboard.
 const SESSION_TAP = ".dbody :is(button, a[href], summary, [role=button], code.fref), .agpane :is(button, a[href], [role=button])";
 

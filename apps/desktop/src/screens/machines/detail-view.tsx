@@ -7,8 +7,7 @@ import { signInOffer } from "../../stores/machines/signin-state.ts";
 import { relayLine, trafficRows, type MachineTraffic } from "../../stores/machines/traffic-state.ts";
 import { MachineMcpServers } from "./mcp-servers-view.tsx";
 import { RemoveAsk } from "./list-view.tsx";
-import { WslRows } from "./wsl-view.tsx";
-import { wslHosts } from "../../stores/machines/wsl-state.ts";
+import { agentsLine, wslHosts } from "../../stores/machines/wsl-state.ts";
 import type { Asking, Machine, MachineSearch, ToolUpdate } from "./machines.tsx";
 
 export interface MachineLog { id: string; text: string | null; busy: boolean; error: string }
@@ -51,7 +50,7 @@ export function MachineDetail(p: DetailProps) {
     {up?.step === "failed" && <div className="derr dpadx">{up.error}</div>}
     {(up?.step === "note" || (up?.step === "restarting" && up.note)) && <div className="dmuted">{up.step === "note" ? up.text : up.note}</div>}
     {search?.error && <div className="derr dpadx">{search.error}</div>}
-    {wslHosts([m]).map(host => <Fragment key={host.id}><div className="dset-h">WSL</div><div className="dset-box"><div className="dmach"><WslRows host={host} /></div></div></Fragment>)}
+    {wslHosts([m]).map(host => <Fragment key={host.id}><div className="dset-h">WSL</div><div className="dset-box"><div className="dmach"><div className="wsl-rows">{(host.env ? host.env.wsl : []).map(distro => <div key={distro.name} className="am-line"><span className="am-mac-text"><b>{distro.name}</b> <span className="dmuted dmono">{agentsLine(distro)}</span></span></div>)}</div></div></div></Fragment>)}
     {m.can_host !== false && !!env?.logins.length && <><div className="dset-h">Sign-ins</div><table className="dset-box dset-tbl"><thead><tr><th>Tool</th><th>Account</th><th /></tr></thead><tbody>{env.logins.map(l => { const offer = l.signed_in ? null : signInOffer(l.tool, m.name, m.online, m.id === p.mac); return <tr key={l.tool}><td className="dmono">{l.tool}</td><td>{l.signed_in ? l.account ?? "Signed in" : <span className="dtag ask">Not signed in</span>}</td><td style={{ textAlign: "right" }}>{offer && ("how" in offer ? <small className="dmuted">{offer.how}</small> : <Button small onClick={() => p.signIn(l.tool)}>Sign in</Button>)}</td></tr>; })}</tbody></table></>}
     {m.can_host !== false && !!tools.length && <><div className="dset-hrow"><div className="dset-h">Tools</div>{tools.map(t => { const update = p.tools.find(u => u.machine_id === m.id && u.tool === t.name); if (!update || !m.online || !updateOffered(p.installed, `${m.id} ${t.name}`, update.latest)) return null; const busy = p.toolUps.get(`${m.id} ${t.name}`)?.busy; return <Button key={t.name} small disabled={busy} onClick={() => p.updateTool(t.name)}>{busy ? `Updating ${t.name}…` : `Update ${t.name} to ${update.latest}`}</Button>; })}{notes.map((n, i) => <small key={i} className="dmuted">{n}</small>)}{failures.map(([key, v]) => <small key={key} className="derr">{`${key.slice(m.id.length + 1)}: ${v.error}`}</small>)}</div><table className="dset-box dset-tbl"><thead><tr><th>Tool</th><th>Version</th><th>Kind</th></tr></thead><tbody>{tools.map(t => <tr key={t.name}><td className="dmono">{t.name}</td><td className="dmono">{shownVersion(p.installed, `${m.id} ${t.name}`, t.name, t.version) ?? ""}</td><td>{isCoder(t.name) ? "Coding agent" : "Tool"}</td></tr>)}</tbody></table></>}
     {m.can_host !== false && <MachineMcpServers key={`mcp:${m.id}`} machineId={m.id} online={m.online} invoke={p.invoke} />}

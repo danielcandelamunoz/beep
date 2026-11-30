@@ -5,9 +5,9 @@ import { openSheet } from "../../ui/parts.tsx";
 import { HarnessIcon, Icon } from "../../ui/icons.tsx";
 import type { invoke as Invoke } from "../../ui/tauri.ts";
 import { reason } from "../../ui/format.ts";
+import { agentKind } from "../../stores/agents/agent-kind.ts";
 
 type Harness = "codex" | "claude" | "agy";
-const HARNESS = { codex: "Codex", claude: "Claude Code", agy: "Antigravity" } satisfies Record<Harness, string>;
 const TRANSPORT = { stdio: "Stdio", http: "Streamable HTTP", sse: "SSE", ws: "WebSocket" };
 type Transport = keyof typeof TRANSPORT;
 type RemoteTransport = Exclude<Transport, "stdio">;
@@ -75,7 +75,7 @@ function Harnesses({ machineId, invoke }: MachineProps) {
   const harness = selected ?? load.value[0] ?? null;
   if (!harness) return <><SectionHead title="MCP servers" /><p className="dlead">Install Codex or Claude Code on this machine to manage its MCP servers.</p></>;
 
-  const options = load.value.map(id => ({ id, label: HARNESS[id] }));
+  const options = load.value.map(id => ({ id, label: agentKind(id).name }));
   return <>
     <SectionHead title="MCP servers">
       <Picker<Harness> label="Harness" value={harness} options={options} onChange={setSelected} icon={<HarnessIcon agent={harness} />} />
@@ -88,7 +88,7 @@ function McpServers({ machineId, harness, invoke }: MachineProps & { harness: Ha
   const [load, setLoad] = useState<Load<Server[]>>({ step: "loading" });
   const [retry, setRetry] = useState(0);
   const [applied, setApplied] = useState<Applied[] | null>(null);
-  const title = HARNESS[harness];
+  const title = agentKind(harness).name;
 
   useEffect(() => {
     let current = true;
@@ -259,7 +259,7 @@ function ServerEditor({ title, harness, server, save, pending, close }: {
 
   const transports: Transport[] = harness === "claude" ? ["stdio", "http", "sse", "ws"] : ["stdio", "http"];
   return <>
-    <SheetHead title={<>{title}<small>{HARNESS[harness]} user configuration</small></>} />
+    <SheetHead title={<>{title}<small>{agentKind(harness).name} user configuration</small></>} />
     <form className="dform mcp-editor" onSubmit={event => void submit(event)} autoComplete="off">
       <label className="dfield">Name<input name="name" defaultValue={server?.name ?? ""} required maxLength={128} disabled={busy} {...NO_AUTO} autoFocus /></label>
       <div className="dfield">Transport

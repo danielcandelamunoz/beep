@@ -123,7 +123,7 @@ export function hostLabel(host: string) {
 }
 
 /// Forge logins compare without case.
-export const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const sameLogin = (a: string | undefined, b: string | undefined) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
 
 /// What the held sheet's title says: who has the issue.
 export function heldText(by: readonly string[], issue: number) {

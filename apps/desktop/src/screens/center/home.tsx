@@ -1,18 +1,21 @@
 // Home: its tabs and the board.
+import { useState } from "react";
 import { MACHINES } from "../../stores/machines/machine-store.ts";
-import { invoke } from "../../ui/tauri.ts";
+import { invoke, openUrl } from "../../ui/tauri.ts";
 import { isMobile } from "../../ui/platform.ts";
+import { Dropdown } from "../../ui/dropdown.tsx";
 import { Button } from "../../ui/kit.tsx";
 import { Segmented } from "../../ui/aria-kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
 import { homeForDisplay, type HomeView } from "../../stores/center/home-state.ts";
+import { GIT_SORTS, dayLabel, inPeriod, itemTime, parseGitSort, projectsWithOpen, type GitItemRow, type GitItemsView, type GitPeriod, type GitSort } from "../../stores/center/openitems-state.ts";
 import { type CenterView, OFFLINE_NOTE_MS, homeDataChanged, state, stuck, syncChanged } from "../../stores/center/state.ts";
 import { useThisMac, showMachineMenu, readSyncDetails } from "../machines/table.ts";
-import { refreshGit } from "../../parts/center/openitems.ts";
+import { continueButton, itemMenu, quickImport, refreshGit, reviewButton, rowImports } from "../../parts/center/openitems.ts";
 import { currentLocation, go } from "../../parts/center/nav.ts";
 import { projectRows } from "../../stores/project/projectrows.ts";
+import { projectWindowProps } from "../../parts/project/projectops.ts";
 import { ensureHome, refresh } from "../../parts/center/refresh.ts";
-import { ConnectingView } from "./connecting-view.tsx";
 import { UNWATCHED_MS } from "../../ui/pagecache.ts";
 import { ensureAllTerms, termsChanged } from "../../parts/center/allterms.ts";
 import { thisMacRow } from "../../parts/machines/machine-state.ts";
@@ -24,10 +27,57 @@ import { onClosing } from "../../stores/agents/closing.ts";
 import { placeWindowParts } from "../../parts/center/window-root.tsx";
 import { windowHost } from "../../parts/center/window-shell.tsx";
 import { glide, glideTo } from "../../ui/motion.ts";
+import { RepoCards, type RepoLine } from "../project/outside-lists.tsx";
 import { HomeShell, type HomeTab } from "./home-shell.tsx";
 import { HomeOverview } from "./home-overview.tsx";
-import { HomeGit } from "./openitems-view.tsx";
 import { HomeMachines } from "../machines/home-machines-view.tsx";
+
+const SORT_KEY = "beep.git.sort";
+let keptPeriod: GitPeriod = { kind: "all" };
+
+function ConnectingView({ stuck: isStuck, text, retry, log }: { stuck: boolean; text: string; retry(): void; log(): void }) {
+  const pulse = <div className="cc-pulse"><i /><i /><i /></div>;
+  if (!isStuck) return <div className="cc-conn">{pulse}<b>Connecting to your machines…</b></div>;
+  return <div className="cc-conn stuck">{pulse}<b>Still connecting to your machines</b><span className="why">{text}</span><div className="acts"><Button look="primary" onClick={retry}>Retry now</Button><Button onClick={log}>Show log</Button></div></div>;
+}
+
+function HomeGit({ view }: { view: GitItemsView }) {
+  const [sort, setSort] = useState(() => { try { return parseGitSort(localStorage.getItem(SORT_KEY)); } catch { return "default"; } });
+  const changeSort = (value: GitSort) => { setSort(value); try { localStorage.setItem(SORT_KEY, value); } catch { /* kept for this launch only */ } };
+  const [period, setPeriod] = useState(keptPeriod);
+  const changePeriod = (next: GitPeriod) => { keptPeriod = next; setPeriod(next); };
+  const now = Date.now(), back = period.kind === "day" ? period.back : 0;
+  const periods = [{ id: "all", label: "All" }, { id: "week", label: "This week" }, { id: "day", label: dayLabel(back, now) }] as const;
+  const items = inPeriod(view.items, period, sort, now);
+
+  return <div className="cc-git" id="sec-git">{[state.gitError, ...view.hosts.map(host => host.error)].filter(Boolean).map((error, index) => <div className="cc-note" key={index}><span className="ddot bad" /><span>{error}</span></div>)}
+    <div className="home-sort">
+      <Segmented label="Period" options={periods} value={period.kind} onChange={kind => changePeriod(kind === "day" ? { kind, back } : { kind })}/>
+      {period.kind === "day" && <>
+        <Button look="quiet" small aria-label="Previous day" onClick={() => changePeriod({ kind: "day", back: back + 1 })}><Icon name="back" size={12}/></Button>
+        <Button look="quiet" small aria-label="Next day" disabled={back === 0} onClick={() => changePeriod({ kind: "day", back: back - 1 })}><Icon name="chev" size={12}/></Button>
+      </>}
+      <span className="sp"/>
+      <Dropdown label="Sort PRs and issues" options={GIT_SORTS} value={sort} onChange={changeSort} icon={<Icon name="sort"/>}/>
+    </div>
+    {items.length ? <RepoCards repos={repoLines({ items }, sort)} sort={sort} open={openUrl} />
+      : <div className="cc-empty"><span>{period.kind === "all" ? "No open pull requests or issues." : "No pull request or issue changed in that time."}</span></div>}
+  </div>;
+}
+
+function repoLines(view: Pick<GitItemsView, "items">, sort: GitSort): RepoLine[] {
+  const machines = state.home?.machines?.filter(m => m.can_host !== false);
+  const latest = (items: readonly GitItemRow[]) => Math.max(...items.map(item => itemTime(sort, item)));
+  const rows = projectsWithOpen(view, projectRows() || []);
+  if (sort !== "default") rows.sort((a, b) => latest(b.items) - latest(a.items));
+
+  return rows.map(row => {
+    const importing = rowImports.get(row.key), project = row.project;
+    const start = project && { continue: (item: GitItemRow) => continueButton(item, project, machines), review: (item: GitItemRow) => reviewButton(item, project, machines), menu: (item: GitItemRow) => itemMenu(item, project, machines) };
+    return { key: row.key, name: row.repo, failed: importing && importing !== "busy" ? importing.error : null, last: row.last, open: true, items: row.items, start: start || null,
+      action: project ? { label: "Open project", windowProps: projectWindowProps(project.name), run: () => go("projects", { project: project.name }) } : { label: importing === "busy" ? "Importing…" : "Import project", disabled: importing === "busy", run: () => { void quickImport(row); } } };
+  });
+}
 
 // ---------- Home ----------
 

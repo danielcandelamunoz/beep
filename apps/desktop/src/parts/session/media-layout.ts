@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { createStore } from "zustand";
 import { refreshTopicSubscriptions } from "../../ui/mesh-events.ts";
 import { isMobile, onPhone } from "../../ui/platform.ts";
-import { type Box, type Dock, DOCKS, DEFAULT_LAYOUT, FILES, CHANGES, ARTS, RUNNING, SUBS, DEVICE, AGENTS, paneSize, type PaneLayout, SIDE_BY_SIDE_MIN, splitTabs, withFolded } from "../../stores/agentpane/media-state.ts";
+import { type Box, type Dock, DOCKS, DEFAULT_LAYOUT, FILES, CHANGES, ARTS, RUNNING, SUBS, DEVICE, AGENTS, moveTab, paneSize, type PaneLayout, reorderTabIds, SIDE_BY_SIDE_MIN, splitTabs, withFolded, withTabOrder } from "../../stores/agentpane/media-state.ts";
 import type { PaneTabItem } from "./tabs-view.tsx";
 import type { SubagentRow } from "./subagents-view.tsx";
 import type { WorktreeMenuModel } from "./worktree-view.tsx";
@@ -238,6 +238,30 @@ export function setOn(d: Dock, id: string) {
 /// Folds dock `d` to its strip, or shows it, at the next draw.
 export function setHidden(d: Dock, folded: boolean) {
   paneModel.setState(s => ({ layout: withFolded(s.layout, d, folded) }));
+}
+
+export function moveTabToDock(id: string, to: Dock, insertIndex?: number) {
+  const split = docked(), from = dockOf(id);
+  const promote = from === "right" && to !== "right" && split.right.filter(x => x !== id).length === 0 && split.rightBottom.length > 0;
+  const promotedOn = paneModel.getState().on.rightBottom;
+  const ordered = insertIndex !== undefined ? reorderTabIds(split[to], id, insertIndex) : null;
+
+  paneModel.setState(s => {
+    let layout = moveTab(s.layout, id, to);
+    if (promote) for (const rbId of split.rightBottom) layout = moveTab(layout, rbId, "right");
+    if (ordered) layout = withTabOrder(layout, ordered);
+    return { layout };
+  });
+
+  if (id.startsWith("data:")) P.moved.set(id, to);
+  if (promote) {
+    for (const rbId of split.rightBottom) if (rbId.startsWith("data:")) P.moved.set(rbId, "right");
+    setOn("right", split.rightBottom.includes(promotedOn) ? promotedOn : split.rightBottom[0] ?? FILES);
+  }
+  if (ordered) {
+    const set = new Set(ordered);
+    P.order = [...P.order.filter(x => !set.has(x)), ...ordered];
+  }
 }
 
 /// Lays the docks out for the shell's size: which show, their size,

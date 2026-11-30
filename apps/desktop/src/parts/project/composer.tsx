@@ -16,8 +16,7 @@ import { AMBIENT_MS } from "../../ui/active.ts";
 // starting or resuming a coding agent from it.
 import { makeStartComposer } from "../session/start-composer.tsx";
 import { menuPlaceFor } from "../session/mentionmenu.ts";
-import { sessionPicks, startedWith } from "../session/open-state.ts";
-import { reason } from "../../ui/format.ts";
+import { base, reason } from "../../ui/format.ts";
 import { invoke, listen } from "../../ui/tauri.ts";
 import type { Started } from "../../stores/agents/agents-state.ts";
 import type { AgentStarted } from "../../stores/agents/starting-state.ts";
@@ -26,11 +25,11 @@ import { filterProjects } from "../../stores/project/projects-state.ts";
 import { openMenu } from "../../ui/menu.tsx";
 import { localProjectId } from "../../stores/project/localid.ts";
 import { addHosts, type BarPlace, type BarTarget, barCheckout, barPlace, barPrompt, barReadiness, blockedHosts, forgeOf, nextBarMachine, reviewPrompt, reviewTitled, type SessionTask, sessionIn, type TaskSession, taskSession, taskTitle, targetCheckout, targetFolders, targetPlan } from "../../stores/project/projectbar.ts";
-import { keepMachine, lastMachine, openAgents, openMachines } from "../session/agentnew.tsx";
+import { drawStartPicker, isMachineSwitchKey, keepMachine, lastMachine, loadProjectBranches, openAgents, openMachines, recordStartedSession } from "../session/agentnew.tsx";
 import { TASK_WORDS } from "../../stores/agents/assistant-state.ts";
-import { AGENT_ORDER, allowedOf, type BaseBranches, baseFor, byPreference, type CheckoutPick, DEFAULT_CHECKOUT, harnessFor, keepEffort, knownWorktrees, machineRows, type MachineRow, startPlace } from "../../stores/agents/agentpick.ts";
+import { AGENT_ORDER, allowedOf, baseFor, byPreference, type CheckoutPick, DEFAULT_CHECKOUT, harnessFor, keepEffort, knownWorktrees, machineRows, type MachineRow, startPlace } from "../../stores/agents/agentpick.ts";
 import { BlockedHelp, NoAgentHelp } from "../session/start-composer-view.tsx";
-import { closedPicker, drawPicker, focusSearch, pillContent } from "../session/agentpicker.tsx";
+import { closedPicker, focusSearch, pillContent } from "../session/agentpicker.tsx";
 import { modelsOn } from "../../stores/agents/model-store.ts";
 import { projectHarnesses, readProjectHarnesses } from "./project-harnesses.tsx";
 import { AG, accountsOf, type AgentHost, ensureAgentHosts, loadAccountNames } from "../../stores/agents/agents-state.ts";
@@ -62,7 +61,6 @@ import { AgentButton } from "../review/feedback-view.tsx";
 import { askPrompt, claim, heldText, type Claim } from "../../stores/project/team-state.ts";
 import { assign, heldBy, readTeam, takeFree, teamOf } from "./team.ts";
 import { thr } from "./stores.ts";
-import { baseName } from "../../stores/agentpane/media-state.ts";
 
 let finishCopy: (() => void) | undefined;
 
@@ -120,12 +118,11 @@ function barMenuPlace() {
 
 /// Shift+Tab in the task field moves the bar to the project's next machine.
 function switchMachine(e: KeyboardEvent) {
-  if (e.key !== "Tab" || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || pc.adding || pc.starting) return;
+  if (!isMachineSwitchKey(e) || pc.adding || pc.starting) return;
   const p = barProject(), hosts = AG.hosts ?? [];
   const current = p && barPlace(p.places, hosts, pc.machine);
   const next = p && current && nextBarMachine(p.places, hosts, current.machine_id);
   if (!p || !next) return;
-
   e.preventDefault();
   pc.machine = next.machine_id;
   keepMachine(p.name, next.machine_id);
@@ -159,10 +156,10 @@ function openFolderMenu(e: MouseEvent) {
   const trees = knownWorktrees(sessions, place.machine_id, place.cwd);
   const pick = (to: CheckoutPick) => () => { pc.checkout = to; pc.target = null; projectChanged.notify(); };
   openMenu(e, "Folder", [
-    { label: `Current checkout (${baseName(place.cwd)})`, on: pick("current") },
+    { label: `Current checkout (${base(place.cwd)})`, on: pick("current") },
     { label: "New worktree", on: pick("new") },
     { label: "New branch in the checkout", on: pick("branch") },
-    ...trees.map(t => ({ label: `Worktree ${baseName(t)}`, on: pick({ worktree: t }) })),
+    ...trees.map(t => ({ label: `Worktree ${base(t)}`, on: pick({ worktree: t }) })),
   ]);
 }
 
@@ -254,12 +251,7 @@ function loadProjectBar(name: string) {
   void readProjectHosts();
   void readProjectHarnesses(name).then(redrawBar);
   ensureSessions().then(redrawBar).catch(e => console.warn("agent sessions:", e));
-
-  if (!pc.branches.has(name)) {
-    invoke<BaseBranches | null>("project_branches", { project: name })
-      .catch(() => null)
-      .then(list => { pc.branches.set(name, list); redrawBar(); });
-  }
+  loadProjectBranches(name, redrawBar);
 }
 
 /// The field fits its text again only when the text, its host or its layout
@@ -461,8 +453,7 @@ export async function startIssues(rows: readonly StartRow[], done: (started: Sta
       await loadAccountNames();
       const account = startAccount(accountsOf(agent), entry.project ?? null, agent);
       const session = await invoke<Started>("agent_start", { machineId: machine_id, agent, cwd, prompt, model, effort, fast, checkout, images: [], account });
-      if (model || effort || fast !== null) sessionPicks.set(session.session.id, { model: model ?? "", effort, fast });
-      startedWith(session.session, prompt, []);
+      recordStartedSession(session.session, prompt, [], { model, effort, fast });
       nameSession(session.session, task);
     } catch (e) {
       return { started, failed: row, error: reason(e), left };
@@ -572,27 +563,22 @@ export async function startSyncRepair(name: string, machine: string, error: stri
 
 /// The picker above the bar, when open.
 function drawBarPicker(host: AgentHost | null, offered: string[]) {
-  const el = projectComp().pick, p = pc.picked;
+  const c = projectComp(), el = c.pick, p = pc.picked;
   if (!pc.open || !host || !p.agent) { closedPicker(el); return; }
   const focused = el.contains(document.activeElement);
-  drawPicker(el, {
-    render: view => { if (projectComp().form.isConnected) projectComp().setPicker(view); },
+  drawStartPicker(c, {
     picked: p,
     offered,
-    everywhere: [...new Set((AG.hosts ?? []).flatMap(m => m.agents))],
-    allowed: projectHarnesses(pc.project),
+    project: pc.project,
     machine: { id: host.machine_id, name: host.machine_name },
     noMachine: "",
-    steps: null,
-    anchor: () => projectComp().harness,
     changed: what => {
       if (what !== "models") {
-        // A model found under another harness keeps with it.
         if (what === "model") pc.modelFor = `${host.machine_id}/${p.agent}`;
         p.effort = keepEffort(p.agent, p.effort);
         keepProjectPick(pc.project, p);
       }
-      if (what === "model") { pc.open = false; projectChanged.notify(); return projectComp().input.focus(); }
+      if (what === "model") { pc.open = false; projectChanged.notify(); return c.input.focus(); }
       if (what !== "models") projectChanged.notify();
       else if (pc.project) drawProjectComp(pc.project);
       if (what === "agent") focusSearch(el);
@@ -654,11 +640,9 @@ async function startSession(name: string, place: BarPlace, pick: Omit<ProjectPic
   await loadAccountNames();
   const account = startAccount(accountsOf(pick.agent), name, pick.agent);
   const started = await invoke<Started>("agent_begin", { machineId: place.machine_id, agent: pick.agent, cwd: at.cwd, prompt, model, effort, fast, checkout: at.checkout, images, account });
-  if (model || effort || fast !== null) sessionPicks.set(started.session.id, { model: model ?? "", effort, fast });
-  startedWith(started.session, prompt, images);
+  recordStartedSession(started.session, prompt, images, { model, effort, fast });
   keepMachine(name, place.machine_id);
   if (target?.task) taskStarts.set(started.session.id, target.task);
-
   return started.session;
 }
 

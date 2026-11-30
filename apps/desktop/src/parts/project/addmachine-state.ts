@@ -5,10 +5,8 @@ import { bytes } from "../../ui/format.ts";
 import { syncedBySyncthing, type MachineFolder } from "../../stores/project/projects-state.ts";
 import { projectUnder } from "../../stores/addproject/importproject-state.ts";
 
-/// A project's name without its org: `widget` for `acme/widget`.
-export function shortName(project: string) {
-  return project.slice(project.lastIndexOf("/") + 1);
-}
+import { shortName } from "../../stores/project/agent.ts";
+export { shortName };
 
 /// One thing the picker offers to do with the folder it shows: the folder the
 /// project would be in, and what the row says.

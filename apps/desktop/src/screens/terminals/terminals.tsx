@@ -2,10 +2,9 @@
 // New terminal form at the right. makeTerminals (terminal-state.ts) holds what it shows.
 import { type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { TerminalOutput, TerminalPage, TerminalScreen } from "./page-view.tsx";
-import { NewTerminalFields } from "./new-terminal-view.tsx";
 import { TerminalFooter, TerminalHeader } from "../../parts/terminals/terminal-controls.tsx";
 import { confirmSheet, openMenu, type MenuItem } from "../../ui/menu.tsx";
-import { Button } from "../../ui/kit.tsx";
+import { Button, ChipToggle, NO_AUTO } from "../../ui/kit.tsx";
 import { ALL, byMachine, stateLabel } from "../../stores/terminals/terminal-list.ts";
 import { linkLabel, viewLink, type TerminalMachine, type TerminalPlace, type TerminalRow, type Terminals } from "../../stores/terminals/terminal-state.ts";
 
@@ -44,15 +43,14 @@ export function machinesPanel(terms: Terminals, machines: readonly TerminalMachi
 /// for the machine's workspace or home folder.
 function formView(terms: Terminals, places: TerminalPlace[]) {
   const { of, start, redraw, form } = terms.page;
-  const t = of(ALL);
-  const f = t.form!;
+  const t = of(ALL), f = t.form!;
   const submit = () => { if (!t.busy && f.machine && places.length) void start(ALL, f); };
   return <form key={form()} className="cc-panel tm-form" onSubmit={(event: FormEvent) => { event.preventDefault(); submit(); }}>
-    <NewTerminalFields
-      places={places} machine={f.machine} cwd={f.cwd} command={f.command} name={f.name} busy={t.busy}
-      choose={(machine: string) => { f.machine = machine; redraw(); }}
-      change={(field: "cwd" | "command" | "name", value: string) => { f[field] = value; }}
-      start={submit} cancel={() => { t.form = null; redraw(); }} />
+    <b className="tm-title">New terminal</b><div className="tm-f"><span>Machine</span>{places.length ? <div className="tm-chips">{places.map(place => <ChipToggle key={place.id} label={place.name} selected={place.id === f.machine} onToggle={() => { f.machine = place.id; redraw(); }} />)}</div> : <span className="dmuted">No machine is online</span>}</div>
+    <label className="tm-f"><span>Folder</span><input aria-label="Folder" defaultValue={f.cwd} placeholder="Empty for the workspace or home folder" {...NO_AUTO} onChange={event => { f.cwd = event.currentTarget.value; }} /></label>
+    <label className="tm-f"><span>Command</span><input aria-label="Command" defaultValue={f.command} placeholder="Empty for your shell" {...NO_AUTO} onChange={event => { f.command = event.currentTarget.value; }} /></label>
+    <label className="tm-f"><span>Name</span><input aria-label="Name" defaultValue={f.name} placeholder="The command, or shell, when empty" {...NO_AUTO} onChange={event => { f.name = event.currentTarget.value; }} /></label>
+    <div className="in-acts"><Button look="primary" disabled={t.busy || !places.length} onClick={submit}>{t.busy ? "Starting…" : "Open"}</Button><Button look="quiet" onClick={() => { t.form = null; redraw(); }}>Cancel</Button></div>
   </form>;
 }
 

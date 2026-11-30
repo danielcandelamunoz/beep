@@ -66,9 +66,11 @@ export function linkedPath(href: string): FileRef | null {
   }
 }
 
+import { base } from "../../ui/format.ts";
+
 /// The last part of a path.
 export function baseName(path: string) {
-  return path.replace(/\/+$/, "").split("/").pop() || path;
+  return base(path) || path;
 }
 
 /// `path` as the node reads it: absolute, or `~/` for its home. A relative
@@ -282,19 +284,6 @@ export interface Box {
 /// The band along an edge that takes a dragged tab: a fifth of the
 /// session, and at least this.
 export const DROP_BAND = 64;
-
-/// The dock a tab dragged to `x`, `y` goes to in the session `shell`: the
-/// right edge docks it right (when a right dock fits), the bottom edge at
-/// the bottom, and in the corner the nearer edge. Null anywhere else.
-export function dropDock(shell: Box, x: number, y: number, sideBySide: boolean): Dock | null {
-  const right = shell.left + shell.width, bottom = shell.top + shell.height;
-  if (x < shell.left || x > right || y < shell.top || y > bottom) return null;
-  const toRight = right - x, toBottom = bottom - y;
-  const inRight = sideBySide && toRight <= Math.max(DROP_BAND, shell.width / 5);
-  const inBottom = toBottom <= Math.max(DROP_BAND, shell.height / 5);
-  if (inRight && inBottom) return toRight / shell.width < toBottom / shell.height ? "right" : "bottom";
-  return inRight ? "right" : inBottom ? "bottom" : null;
-}
 
 /// The dock the pane takes in a shell `width` wide: right docks stay on the right when a right pane
 /// fits at all, beside the conversation or over it. A phone lays out at width 0, all at the bottom.

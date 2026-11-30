@@ -22,7 +22,7 @@ export const pc = {
   /// The machine the project is being added to, until it is ready.
   adding: null as AgentHost | null,
   checkout: DEFAULT_CHECKOUT,
-  branches: new Map<string, BaseBranches | null>(),
+  branches: new Map<string, BaseBranches | null | undefined>(),
   /// True while the bar's files upload and its start is handed over.
   starting: false,
   /// The harness, model and thinking picked, and the machine and harness

@@ -1,3 +1,4 @@
+import { agentKind } from "../agents/agent-kind.ts";
 import { dedupe, type MoveRecord } from "../agents/move-state.ts";
 import { became } from "../agents/starting-state.ts";
 import { plural } from "../../ui/format.ts";
@@ -173,11 +174,8 @@ export function filterProjects<T extends { name: string }>(rows: T[], name: stri
 
 // ---------- Add a project, and one project's view ----------
 
-/// What each coding agent is called on screen.
-const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "pi", flsh: "flsh", agy: "Antigravity", opencode: "OpenCode" };
-
 /// "Claude Code" for `claude`; an agent Beep does not know reads as named.
-export function agentLabel(agent: string | null | undefined) { return AGENT_NAMES[agent ?? ""] || String(agent || ""); }
+export function agentLabel(agent: string | null | undefined) { return agent ? agentKind(agent).name : ""; }
 
 /// How many sessions a found row's agents ran, together.
 export function foundSessions(row: Pick<FoundRow, "agents"> | null | undefined) {
@@ -207,7 +205,7 @@ export function lookingText(machines: readonly { online: boolean }[] | null | un
 /// The project's running sessions, including live rows read from its history
 /// before Home has refreshed. Home supplies the full state when both have a row.
 export function projectRunning(project: Pick<Project, "machines">, running: readonly RunningAgent[] | null | undefined, sessions: readonly SessionRow[] | null | undefined, moves: readonly MoveRecord[] = []): RunningAgent[] {
-  const inside = (r: RunningAgent) => project.machines.some(m => r.machine_id === m.id && (r.cwd === m.folder || r.cwd.startsWith(m.folder + "/")));
+  const inside = (r: RunningAgent) => project.machines.some(m => r.machine_id === m.id && within(r.cwd, m.folder));
   const namedKeys = new Set<string>();
   for (const r of running || []) if (!r.id.startsWith("start:")) namedKeys.add(`${r.machine_id} ${r.id}`);
   for (const s of sessions || []) if (s.status !== "ended") namedKeys.add(`${s.machine_id} ${s.id}`);

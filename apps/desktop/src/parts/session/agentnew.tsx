@@ -1,14 +1,13 @@
 import { withMentions } from "../../stores/agentpane/files-state.ts";
 import { keepProjectAccount, keepProjectPick, lastProjectPick, projectAccount, startAccount } from "../../stores/agents/agentmodels.ts";
 import { Spinner } from "../../ui/kit.tsx";
-import { createRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createRef, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { type BarPageSlot, openBarPage } from "../../stores/bar/bar-page.ts";
 import { startAttachments } from "./start-attachments.tsx";
 import { makeStartComposer, type StartComposer } from "./start-composer.tsx";
 import { menuPlaceFor } from "./mentionmenu.ts";
 import { FolderChoice, NewAgentNotes } from "./start-composer-view.tsx";
-import { ChoiceMenuView, type ChoiceAction, type ChoiceMenu, type ChoiceRow } from "./choice-menu-view.tsx";
 import { AccountChoice, BaseChoice, BaseInput, FolderInput } from "./choice-extra-view.tsx";
 import { go, openScreen } from "../center/nav.ts";
 import { renderAgents } from "./agents-list.ts";
@@ -18,19 +17,46 @@ import { ASSISTANT_WORDS, TASK_WORDS, assistantHost, resolveAssistant } from "..
 import { loadAssistant, type AssistantPick } from "../../stores/settings/assistant.ts";
 import { ensureSessions, sessions } from "../../stores/agents/sessions.ts";
 import { ensureMachines, MACHINES } from "../../stores/machines/machine-store.ts";
-import { openSession } from "./open-state.ts";
-import { sessionPicks, startedWith } from "./open-state.ts";
+import { openSession, sessionPicks, startedWith } from "./open-state.ts";
 import { closedPicker, drawPicker as drawPickerIn, focusSearch, type Picked, pillContent } from "./agentpicker.tsx";
 import { knownModels, modelsOn } from "../../stores/agents/model-store.ts";
-import { AGENT_ORDER, type BaseBranches, baseFor, baseRows, type CheckoutPick, type CheckoutPlan, DEFAULT_CHECKOUT, folderPill, modelId, harnessFor, harnessesOn, keepEffort, knownWorktrees, machineRows, makesBranch, startPlace, tildePath } from "../../stores/agents/agentpick.ts";
+import { AGENT_ORDER, type BaseBranches, baseFor, baseRows, type CheckoutPick, type CheckoutPlan, DEFAULT_CHECKOUT, folderPill, modelId, harnessFor, harnessesOn, keepEffort, knownWorktrees, machineRows, makesBranch, placeMenuAt, startPlace, tildePath } from "../../stores/agents/agentpick.ts";
 import { type AgentReturn, PANE, S, setView } from "../../stores/bar/core.ts";
 import { completed, type FolderMenu, isOpen, menuKey, menuOf, NO_MENU, splitTyped, suggest } from "../../stores/addproject/foldercomplete.ts";
 import { folderOn, type MachineFolder } from "../../stores/project/projects-state.ts";
 import { projectHarnesses, readProjectHarnesses } from "../project/project-harnesses.tsx";
 import { addHosts, barCheckout, barPlace, nextBarMachine } from "../../stores/project/projectbar.ts";
+import { pc } from "../../stores/project/barstate.ts";
 import { composeMessage } from "./compose.tsx";
 import { invoke } from "../../ui/tauri.ts";
 import { reason } from "../../ui/format.ts";
+
+type ChoiceAction = "agm" | "agf" | "agk" | "agw" | "agtype" | "agb" | "agbtype" | "aga";
+type ChoiceRow = { kind: "rule" } | { kind: "button"; action: ChoiceAction | null; value: string; label: ReactNode; detail: string; selected?: boolean; disabled?: boolean; dot?: "on" | "off"; mono?: boolean };
+interface ChoiceMenu { style: "" | "cols" | "folder" | "base"; rows: ChoiceRow[] }
+
+function ChoiceMenuView({ menu, anchor, pick }: { menu: ChoiceMenu | null; anchor(): HTMLElement | null; pick(action: ChoiceAction, value: string): void }) {
+  const node = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; maxHeight: number; up: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const measure = () => {
+      const element = node.current, pill = anchor();
+      if (!element || !pill?.isConnected) return;
+      const next = placeMenuAt(pill.getBoundingClientRect(), { width: element.offsetWidth, height: element.scrollHeight }, { top: 0, bottom: window.innerHeight, width: window.innerWidth });
+      setPlace(prior => prior && prior.top === next.top && prior.left === next.left && prior.maxHeight === next.maxHeight && prior.up === next.up ? prior : next);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, { capture: true });
+    };
+  }, [menu, anchor]);
+  const style = place ? { top: `${place.top}px`, left: `${place.left}px`, maxHeight: `${place.maxHeight}px` } : undefined;
+  return <div id="agunder">{menu && <div ref={node} className={`agc-menu${menu.style ? ` ${menu.style}` : ""} float${place?.up ? " up" : ""}`} role="menu" style={style}>{menu.rows.map((row, index) => row.kind === "rule" ? <hr key={`rule:${index}`} /> : <button type="button" key={`${row.action}:${row.value}`} {...(row.action ? { [`data-${row.action}`]: row.value } : {})} className={row.selected ? "on" : ""} disabled={row.disabled} onClick={() => { if (row.action) pick(row.action, row.value); }}><span className={row.dot ? `dot${row.dot === "off" ? " off" : ""}` : undefined} />{row.label}<small className={row.mono ? "mono" : undefined}>{row.detail}</small></button>)}</div>}</div>;
+}
 
 // ----- Start form -----
 
@@ -103,19 +129,57 @@ interface StartView {
 let startView: StartView | null = null;
 const formBusy = () => startView !== null && startView.phase.kind !== "editing";
 
-/// Each project's branches for the Base menu, by project: `undefined`
-/// while asked, `null` when the server cannot list them.
-const BRANCHES = new Map<string, BaseBranches | null | undefined>();
+export const isMachineSwitchKey = (e: KeyboardEvent) => e.key === "Tab" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing;
 
-/// Reads `project`'s branches once per form, then redraws.
-function loadBranches(project: string) {
-  BRANCHES.set(project, undefined);
+/// Reads `project`'s branches into the shared branch cache, then calls `done`.
+export function loadProjectBranches(project: string, done: () => void, reload = false) {
+  if (!reload && pc.branches.has(project)) return;
+  pc.branches.set(project, undefined);
   invoke<BaseBranches | null>("project_branches", { project })
     .catch(() => null)
-    .then(list => { BRANCHES.set(project, list); if (S.view === "agentnew" && AG.form.project === project) drawParts(); });
+    .then(list => { pc.branches.set(project, list); done(); });
 }
 
-const formBranches = () => AG.form.project ? BRANCHES.get(AG.form.project) : null;
+export function drawStartPicker(
+  c: StartComposer,
+  opts: {
+    picked: Picked;
+    offered: string[];
+    project: string | null;
+    machine: { id: string; name: string } | null;
+    noMachine: string;
+    changed: (what: "agent" | "model" | "effort" | "fast" | "models" | "done") => void;
+  },
+) {
+  drawPickerIn(c.pick, {
+    render: view => { if (c.form.isConnected) c.setPicker(view); },
+    picked: opts.picked,
+    offered: opts.offered,
+    everywhere: [...new Set((AG.hosts ?? []).flatMap(m => m.agents))],
+    allowed: projectHarnesses(opts.project),
+    machine: opts.machine,
+    noMachine: opts.noMachine,
+    steps: null,
+    anchor: () => c.harness.isConnected ? c.harness : null,
+    changed: opts.changed,
+  });
+}
+
+export function recordStartedSession(
+  session: Started["session"],
+  prompt: string,
+  images: readonly SentImage[],
+  pick: { model: string | null; effort: string | null; fast: boolean | null },
+  alwaysKeepPick = false,
+) {
+  const model = (pick.model ?? "").toLowerCase() === "default" ? "" : (pick.model ?? "");
+  if (alwaysKeepPick || model || pick.effort || pick.fast !== null) {
+    sessionPicks.set(session.id, { model, effort: pick.effort, fast: pick.fast });
+  }
+  startedWith(session, prompt, images);
+}
+
+const formBranches = () => AG.form.project ? pc.branches.get(AG.form.project) : null;
 /// What was typed for a new assistant chat and not sent: the form starts from it again.
 let assistantDraft = "";
 
@@ -138,7 +202,7 @@ export function renderAgentNew(prompt = "", from: AgentReturn = "hide", at: Agen
   if (!MACHINES.list) ensureMachines().then(() => { if (S.view === "agentnew") drawParts(); }).catch(() => {});
   if (at?.project) {
     const project = at.project;
-    loadBranches(project);
+    loadProjectBranches(project, () => { if (S.view === "agentnew" && AG.form.project === project) drawParts(); }, true);
     void readProjectHarnesses(project).then(() => { if (S.view === "agentnew" && AG.form.project === project) drawParts(); });
   }
 }
@@ -298,20 +362,15 @@ function drawPicker(c: StartComposer) {
   const host = formHost(), machine = f.modelFor ? f.machine || null : null;
   const name = machine ? AG.hosts?.find(m => m.machine_id === machine)?.machine_name ?? machine : null;
   const picked: Picked = { agent: f.agent, model: f.model ?? "", effort: f.effort ?? null, fast: f.fast ?? null, query: f.query ?? "" };
-  drawPickerIn(el, {
-    render: view => { if (c.form.isConnected) c.setPicker(view); },
+  drawStartPicker(c, {
     picked,
     offered: formAgents(),
-    everywhere: [...new Set((AG.hosts ?? []).flatMap(m => m.agents))],
-    allowed: projectHarnesses(f.project ?? null),
+    project: f.project ?? null,
     machine: machine && name ? { id: machine, name: host?.machine_name ?? name } : null,
     noMachine: "Pick a machine to list its models.",
-    steps: null,
-    anchor: () => c.harness.isConnected ? c.harness : null,
     changed: what => {
       if (what === "models") return drawPill(c, false);
       Object.assign(f, { agent: picked.agent, model: picked.model, effort: picked.effort, fast: picked.agent === "codex" ? picked.fast : null, query: picked.query });
-      // A model found under another harness keeps with it.
       if (what === "model" && f.modelFor && machine) f.modelFor = `${machine}/${picked.agent}`;
       if (what !== "agent" && !f.assistant) keepProjectPick(f.project ?? null, picked);
       if (what === "model") { f.open = null; drawParts(); return c.input.focus(); }
@@ -441,11 +500,10 @@ function folderMenu(checkout: boolean): ChoiceMenu | null {
 /// the assistant for the assistant, one with a checkout for a project.
 function switchMachine(e: KeyboardEvent) {
   const f = AG.form;
-  if (e.key !== "Tab" || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || formBusy()) return;
+  if (!isMachineSwitchKey(e) || formBusy()) return;
   const hosts = (AG.hosts ?? []).filter(h => !f.assistant || h.assistant);
   const next = nextBarMachine(f.places ?? null, hosts, f.machine);
   if (!next) return;
-
   e.preventDefault();
   pickChoice("agm", next.machine_id);
 }
@@ -754,10 +812,6 @@ interface Start {
 async function start(s: Start): Promise<Started> {
   const prompt = withMentions(s.prompt, [], s.images.length);
   const started = await invoke<Started>("agent_begin", { machineId: s.machine, agent: s.agent, cwd: s.cwd, prompt, images: s.images, model: s.model, effort: s.effort, fast: s.fast ?? null, checkout: s.checkout, assistant: s.assistant, account: s.account });
-  const resolved = s.model ?? knownModels(s.machine, s.agent)?.current ?? "";
-  sessionPicks.set(started.session.id, { model: resolved.toLowerCase() === "default" ? "" : resolved, effort: s.effort, fast: s.fast ?? null });
-  startedWith(started.session, prompt, s.images);
-
-  // The start's row may leave out that the session is the assistant, as a released node's does.
+  recordStartedSession(started.session, prompt, s.images, { model: s.model ?? knownModels(s.machine, s.agent)?.current ?? "", effort: s.effort, fast: s.fast ?? null }, true);
   return s.assistant ? { ...started, session: { ...started.session, assistant: true } } : started;
 }

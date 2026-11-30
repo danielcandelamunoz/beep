@@ -1,5 +1,7 @@
 // Settings, Credentials: git hosts (GitHub, one row per Forgejo server) and
 // API keys, one per provider, that every machine gets as an env var.
+import { sameLogin } from "../project/team-state.ts";
+export { sameLogin };
 
 /// A saved credential (CredentialView), with what its kind adds.
 export type Credential = {
@@ -170,8 +172,6 @@ export function githubAccounts(state: CredState): GitHubAccount[] {
   const row = (state.list ?? []).find(c => c.kind === "github");
   return row ? [{ id: row.id, login: row.account ?? "", orgs: [], default: true, last4: row.last4, created_at: row.created_at, unreadable: !!row.unreadable }] : [];
 }
-
-const sameLogin = (a: string | undefined, b: string | undefined) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
 
 /// The accounts gh on this Mac has that Beep does not.
 export function ghChoices(cli: CliLogins | null | undefined, accounts: GitHubAccount[]) {

@@ -7,7 +7,7 @@ import { useStore, type StoreApi } from "zustand";
 import { SessionTitle } from "./title-view.tsx";
 import { fixedTitle } from "../../stores/project/projectbar.ts";
 import { createPortal } from "react-dom";
-import { agentMessage, draw, editHost, frameOwner, sessionBody } from "../../stores/agents/session-frame-state.ts";
+import { agentMessage, draw, frameOwner, sessionBody, sessionEditors } from "../../stores/agents/session-frame-state.ts";
 
 import { HarnessIcon, Icon } from "../../ui/icons.tsx";
 import { RunningPages } from "./running-view.tsx";
@@ -20,10 +20,13 @@ import type { ProjectWindowProps } from "../../stores/project/projectwindow.ts";
 import type { Persona, SessionUsage } from "../../stores/agents/agents-state.ts";
 import { PersonaTag } from "../project/customagents-view.tsx";
 
+function SessionEditors() {
+  return useStore(sessionEditors);
+}
 
 export function DraftHead({ project, openProject, machine, windowProps = null }: { windowProps?: ProjectWindowProps | null; project: string; openProject(): void; machine: StoreApi<string> }) {
   const here = useStore(machine);
-  return <><span className="tt"><b><Button look="plain" className="agproj" id="agproj" {...windowProps?.clicks} {...windowProps?.menu} onClick={openProject}>{project}</Button></b><small id="aghere">{here}</small></span><span ref={editHost} id="agedit" className="agedit" /></>;
+  return <><span className="tt"><b><Button look="plain" className="agproj" id="agproj" {...windowProps?.clicks} {...windowProps?.menu} onClick={openProject}>{project}</Button></b><small id="aghere">{here}</small></span><span id="agedit" className="agedit"><SessionEditors /></span></>;
 }
 
 interface SessionHeadProps {
@@ -42,7 +45,7 @@ interface SessionHeadProps {
 }
 
 export function SessionHead({ agent, title, folder, branch, persona, openProject, windowProps = null, cwd, machine, usage, moveKey, saveTitle, machineId, session }: SessionHeadProps) {
-  return <><HarnessIcon agent={agent} className="dapp dcoderav" /><span className="tt"><SessionTitle sessionKey={moveKey} title={title} save={fixedTitle(title) ? null : saveTitle} /><small className="aglocation" title={cwd}><span className="agfolder">{openProject ? <Button look="plain" className="agproj" id="agproj" {...windowProps?.clicks} {...windowProps?.menu} onClick={openProject}>{folder}</Button> : <span id="agproj">{folder}</span>}<span id="agbranch">{branch}</span></span><span>@</span><MoveHere moveKey={moveKey} machine={machine} /><PersonaTag persona={persona} /></small></span><SessionHeaderSlot machine={machineId} session={session} /><small id="aguse" className="aguse" title="Context used / capacity · session tokens · session spend / remaining credits">{usage && <UsageBits usage={usage} />}</small><span id="agstate"><FieldControl slot="state" /></span><span ref={editHost} id="agedit" className="agedit" /></>;
+  return <><HarnessIcon agent={agent} className="dapp dcoderav" /><span className="tt"><SessionTitle sessionKey={moveKey} title={title} save={fixedTitle(title) ? null : saveTitle} /><small className="aglocation" title={cwd}><span className="agfolder">{openProject ? <Button look="plain" className="agproj" id="agproj" {...windowProps?.clicks} {...windowProps?.menu} onClick={openProject}>{folder}</Button> : <span id="agproj">{folder}</span>}<span id="agbranch">{branch}</span></span><span>@</span><MoveHere moveKey={moveKey} machine={machine} /><PersonaTag persona={persona} /></small></span><SessionHeaderSlot machine={machineId} session={session} /><small id="aguse" className="aguse" title="Context used / capacity · session tokens · session spend / remaining credits">{usage && <UsageBits usage={usage} />}</small><span id="agstate"><FieldControl slot="state" /></span><span id="agedit" className="agedit"><SessionEditors /></span></>;
 }
 
 /// A session's usage in its header: a meter of the context, then the tokens and the spend.

@@ -3,6 +3,7 @@
 // node's input (`device/1`). device.ts keeps the state; device-view.tsx draws it.
 
 import { parseTool } from "../agents/agentlog.ts";
+import { rawBytes } from "../terminals/terminal-state.ts";
 import { isRecord } from "../../ui/plugin-rows.ts";
 import { reason } from "../../ui/format.ts";
 
@@ -361,13 +362,6 @@ export function readScreenMessage(message: unknown): ScreenMessage | null {
   if (message.kind === "video" && typeof message.fps === "number" && Number.isInteger(message.fps) && message.fps > 0 && message.fps <= 240) return { kind: "video", fps: message.fps };
   if (message.kind === "attached") return { kind: "attached" };
   if (message.kind === "ended" && typeof message.reason === "string") return { kind: "ended", reason: message.reason };
-  return null;
-}
-
-function rawBytes(message: unknown): Uint8Array | null {
-  if (message instanceof ArrayBuffer) return new Uint8Array(message);
-  if (ArrayBuffer.isView(message)) return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
-  if (Array.isArray(message) && message.every(n => typeof n === "number")) return Uint8Array.from(message);
   return null;
 }
 

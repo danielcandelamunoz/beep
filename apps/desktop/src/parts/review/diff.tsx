@@ -1,24 +1,23 @@
 // The diff viewer: diffView makes one over a DiffSource and loads it.
 // diff-viewer.ts holds its state, diff-view.tsx renders it, diff-comments.ts
 // edits its review comments and diff-keys.ts takes its keys.
-import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { MenuItem } from "../../ui/menu.tsx";
 import type { DiffView } from "../../stores/review/diff-state.ts";
 import { Viewer, remember, say } from "../../stores/review/diff-viewer.ts";
 import { DiffViewer } from "./diff-view.tsx";
+import { windowDiffOwner, type DiffOwner } from "./diff-owner.ts";
 import { load } from "../../stores/review/diff-load.ts";
 import { addAgentComments } from "../../stores/review/diff-comments.ts";
 import { feedbackButton } from "./feedback.ts";
 import { perfOpen } from "../../ui/perf.ts";
 import { serial } from "../../ui/active.ts";
 
-/// The window or session that owns a diff and draws its one viewer.
-export interface DiffOwner { set(content: ReactNode): void; dispose(): void }
+export type { DiffOwner };
 
 /// Where a diff comes from and what its files can open in.
 export interface DiffSource {
-  owner: DiffOwner;
+  owner?: DiffOwner;
   /// History views show immutable patches without session review controls.
   readOnly?: boolean;
   /// Reads the diff; with `only`, just those files in full.
@@ -68,7 +67,8 @@ export function diffView(src: DiffSource): DiffViewHandle {
     say: text => say(v, text),
   });
 
-  src.owner.set(createPortal(<DiffViewer v={v} />, v.root));
+  const owner = src.owner ?? windowDiffOwner();
+  owner.set(createPortal(<DiffViewer v={v} />, v.root));
   const opened = perfOpen("diff");
   // Changes come in bursts while an agent writes: a read under way is let finish, one more follows.
   const reload = serial(() => load(v));
@@ -89,7 +89,7 @@ export function diffView(src: DiffSource): DiffViewHandle {
       clearTimeout(v.flashTimer);
       document.removeEventListener("selectionchange", v.onSelection);
       v.feedback?.dispose();
-      src.owner.dispose();
+      owner.dispose();
     },
   };
 }

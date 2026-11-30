@@ -5,6 +5,7 @@ import { createStore } from "zustand";
 import type { ArtifactAction, ArtifactPreview, ArtifactsModel } from "./artifacts-list.tsx";
 
 import { type Artifact, artifactVersion, goneArtifacts, goneMessage, KIND_NAMES, readPlace, relativeTo } from "../../stores/agentpane/artifacts-state.ts";
+import { errorText, isMissing, tooOld } from "../../stores/agentpane/read-file.ts";
 import { revealPath } from "./files.ts";
 import { fileSize } from "./media.tsx";
 import { openPath } from "./pane-open.ts";
@@ -217,9 +218,9 @@ function about(a: Artifact, size: number | null) {
 
 /// What an error from reading an artifact says to the user.
 function readError(e: unknown) {
-  const text = String(e instanceof Error ? e.message : e).replace(/^bad request: /, "");
-  if (/no longer|not found|gone|is not there/i.test(text)) return `This file is not on ${paneSession()?.machine_name ?? "the machine"} any more, or it is offline.`;
-  if (/unknown op|not serve|closes the stream/i.test(text)) return "Update beep-node on that machine to show this.";
+  const text = errorText(e);
+  if (isMissing(text)) return `This file is not on ${paneSession()?.machine_name ?? "the machine"} any more, or it is offline.`;
+  if (tooOld(text)) return "Update beep-node on that machine to show this.";
   return text;
 }
 

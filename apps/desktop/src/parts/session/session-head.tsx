@@ -1,6 +1,6 @@
 // The open session's head and key hints: its title, folder, usage and the
 // editors that open its folder.
-import { agentMessage, removeSessionPortal, sessionEditHost, setSessionPortal, updateSessionHints } from "../../stores/agents/session-frame-state.ts";
+import { agentMessage, setSessionEditors, updateSessionHints } from "../../stores/agents/session-frame-state.ts";
 import { updateSessionHead } from "./session-frame.tsx";
 import { PANE } from "../../stores/bar/core.ts";
 import { sessionProject } from "../project/sessionproject.ts";
@@ -62,7 +62,7 @@ function shortCwd(cwd: string) {
 
 /// The folder on this Mac the head's Open in button opens, for ⌘O.
 let editorFolder: string | null = null;
-let editorHead: { target: HTMLElement; key: string } | null = null;
+let editorKey: string | null = null;
 
 /// ⌘O: the folder in the first editor, when this Mac has it.
 export function openEditorKey() {
@@ -72,20 +72,18 @@ export function openEditorKey() {
 /// Open in an editor, in the head, when this Mac has the folder `cwd` of
 /// `machine`; `current` says the head still belongs to it.
 export async function drawEditors(machine: string, cwd: string, current: () => boolean) {
-  const target = sessionEditHost(), key = JSON.stringify([machine, cwd]);
-  if (!target || (editorHead?.target === target && editorHead.key === key)) return;
-  if (editorHead && editorHead.target !== target) removeSessionPortal(editorHead.target);
-  const head = editorHead = { target, key };
+  const key = JSON.stringify([machine, cwd]);
+  if (!document.getElementById("agedit") || editorKey === key) return;
+  editorKey = key;
   editorFolder = null;
-  removeSessionPortal(target);
+  setSessionEditors(null);
   const folder = await invoke<string | null>("session_folder_here", { machineId: machine, cwd })
     .catch(e => { console.warn("session folder not read", e); return null; });
   const draw = () => {
-    if (!current() || editorHead !== head || sessionEditHost() !== target) return;
+    if (!current() || editorKey !== key || !document.getElementById("agedit")) return;
     editorFolder = folder;
     const editors = editorsFor(folder, draw);
-    if (folder && editors.length) setSessionPortal(target, <ProjectEditors editors={editors} folder={folder} />);
-    else removeSessionPortal(target);
+    setSessionEditors(folder && editors.length ? <ProjectEditors editors={editors} folder={folder} /> : null);
   };
   draw();
 }

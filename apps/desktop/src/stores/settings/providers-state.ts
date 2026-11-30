@@ -92,21 +92,13 @@ interface SettingsInput {
   env: { name: string; value: string | null }[];
 }
 
-const NAMES: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  pi: "pi",
-  agy: "Antigravity",
-  flsh: "flsh",
-  opencode: "OpenCode",
-  hermes: "Hermes",
-};
+import { agentKind } from "../agents/agent-kind.ts";
 
 /// The harnesses Beep knows, by slug.
-export const HARNESS_SLUGS: readonly string[] = Object.keys(NAMES);
+export const HARNESS_SLUGS: readonly string[] = ["claude", "codex", "pi", "agy", "flsh", "opencode", "hermes"];
 
 /// What each harness is called on screen.
-export function harnessName(agent: string) { return NAMES[agent] ?? agent; }
+export function harnessName(agent: string) { return agentKind(agent).name; }
 
 /// Whether a newer version than the one installed is out.
 export function hasUpdate(h: HarnessView) {

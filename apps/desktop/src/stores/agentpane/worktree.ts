@@ -5,7 +5,7 @@
 // again. Nothing here runs git checkout: only what the pane reads changes.
 // State is per session and kept in memory.
 
-import { type Entry, type Tree, follow, followSteps, matchesTree, removedCheckout, reportedRoot, rootOf, treeName } from "./worktree-state.ts";
+import { type Entry, type Tree, bare, follow, followSteps, matchesTree, removedCheckout, reportedRoot, rootOf, treeName } from "./worktree-state.ts";
 import { onPlaces, placeOf, takePlaces } from "../agents/place.ts";
 import { type WorkPlace, placeName } from "../agents/place-state.ts";
 import { baseName } from "./media-state.ts";
@@ -20,7 +20,6 @@ import { changedIn } from "./touched.ts";
 type Place = Pick<PaneSession, "id" | "machine_id" | "cwd" | "agent" | "external">;
 
 const KNOWN = 12;
-const bare = (dir: string) => dir.replace(/\/+$/, "") || "/";
 const sessionKey = (p: Place) => (p.id ? `${p.machine_id}\n${p.id}\n${bare(p.cwd)}` : "");
 
 /// Per-session worktree tracking, owned directly while shown and kept in `known`.

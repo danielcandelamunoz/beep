@@ -1,4 +1,5 @@
 // Where ⌘N starts an agent, from what the window shows.
+import { base } from "../../ui/format.ts";
 import { projectOf } from "../agents/running-state.ts";
 import type { ViewName } from "../center/state.ts";
 
@@ -24,8 +25,7 @@ type FolderOf = { name: string; machine_id: string; folder: string };
 
 /// "widget" from "acme/widget": the name a header shows.
 export function shortName(name: string | null | undefined) {
-  const n = String(name || "");
-  return n.slice(n.lastIndexOf("/") + 1) || n;
+  return base(name) || String(name || "");
 }
 
 /// Where ⌘N starts an agent: the project whose page shows, or whose coding

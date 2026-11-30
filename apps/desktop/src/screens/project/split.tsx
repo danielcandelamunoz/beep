@@ -1,14 +1,12 @@
 import { moveStore } from "../../stores/agents/move-store.ts";
 import { MACHINES } from "../../stores/machines/machine-store.ts";
-import { type ReactNode } from "react";
-import { ProjectNavigation, ProjectOverview, ProjectStatus, RunningStatus, SessionTabs } from "./split-view.tsx";
+import { Fragment, type ReactNode } from "react";
+import { LabelGroup, ProjectNavigation, ProjectOverview, ProjectStatus, Row, RunningStatus, SessionTabs } from "./split-view.tsx";
 import { projectCards } from "./lanes.tsx";
 import { isMobile } from "../../ui/platform.ts";
 import { Board } from "../center/lanes-view.tsx";
 import { frontLayout } from "../../ui/skin.ts";
-import { ProjectIssues } from "./issues-view.tsx";
-import { OpenListControls, OpenListStart } from "./openlist-view.tsx";
-import { issueStartPlan, loadStartHosts, startIssues, workOnIssue, startIssue, discussThread, workOnPr, startPrWork, reviewPr, startReview, pickButton, earlierReview, issueSession, sessionState } from "../../parts/project/composer.tsx";
+import { issueStartPlan, loadStartHosts, startIssues, workOnIssue, startIssue, discussThread, workOnPr, startPrWork, reviewPr, startReview, projectButtons, earlierReview, issueSession, sessionState } from "../../parts/project/composer.tsx";
 import { teamNote, teamOf, teamLogins, assign } from "../../parts/project/team.ts";
 import { prSession } from "../../stores/project/pr-session.ts";
 import type { TaskSession } from "../../stores/project/projectbar.ts";
@@ -17,7 +15,7 @@ import type { ProjectPick } from "../../stores/agents/agentmodels.ts";
 // left, the picked row's view on the right.
 import { sessionVisible } from "../../stores/agents/closing.ts";
 import { formatAgo, plural } from "../../ui/format.ts";
-import { projectPastSessions, type Project, type WhereRow } from "../../stores/project/projects-state.ts";
+import { agentLabel, projectPastSessions, type Project, type WhereRow } from "../../stores/project/projects-state.ts";
 import { projectRef } from "../../stores/project/localid.ts";
 import { FreshNote, Parts, hostPart, viewPart, type PagePart } from "./page-view.tsx";
 import type { TerminalRow } from "../../stores/terminals/terminal-state.ts";
@@ -25,8 +23,8 @@ import { terminalTile } from "../../stores/terminals/terminal-list.ts";
 import { fileSyncTile } from "../../parts/project/filesync.ts";
 import { machineTile } from "./board.ts";
 import { issueMeta, prMeta, sortedPrs, type IssueRow, type PullRequestRow, type RepoActs } from "../../parts/project/threads.ts";
-import { arranged, issueSelection, setIssueSelection } from "../../stores/project/openlist.ts";
-import type { StartEntry } from "../../stores/project/openlist-state.ts";
+import { arranged, choiceOf, issueSelection, outcomes, setIssueSelection, starting, type Outcome } from "../../stores/project/openlist.ts";
+import { OPENED_IN, pickedInOrder, startLabel, type StartEntry, type StartRow } from "../../stores/project/openlist-state.ts";
 import { gitOf, sessionsOf, state } from "../../stores/center/state.ts";
 import { projectBranch } from "../../stores/project/gitsync-state.ts";
 import { go } from "../../parts/center/nav.ts";
@@ -45,9 +43,53 @@ import { sessionsDue } from "../../stores/center/state.ts";
 import { byRecent, type RunningAgent, runningKey } from "../../stores/agents/running-state.ts";
 import { runningLineAt } from "../../stores/agents/place.ts";
 import { HarnessIcon } from "../../ui/icons.tsx";
-import { Button, Chip, EmptyPanel } from "../../ui/kit.tsx";
+import { Button, Checkbox, Chip, EmptyPanel } from "../../ui/kit.tsx";
 import { WandererArt } from "../../ui/painted-art.tsx";
 import { boardFiltered, IssueOwners, IssueOwnersCell, myIssues, TeamFilter, TeamPage, teamIssues } from "./team-view.tsx";
+
+function ProjectIssues({ items, filter, owners, controls, start, selection, pick, openTile: open }: {
+  items: readonly SplitItem[]; filter: LabelFilter; owners: ReactNode; controls: ReactNode; start: ReactNode;
+  selection: (id: string) => boolean | null; pick: (id: string, checked: boolean) => void; openTile: (key: string) => void;
+}) {
+  return <>{controls}{owners}<LabelGroup filter={filter}/>
+    <div className="pj-rows">{items.map(item => {
+      const checked = item.start ? selection(item.key) : null;
+      const row = <Row item={item} picked={null} filter={filter} nav={false} openTile={open}/>;
+      return checked === null ? <Fragment key={item.key}>{row}</Fragment> :
+        <div className="pj-prow" key={item.key}><label className="pick"><Checkbox label="Pick this issue" checked={checked} contained change={value => pick(item.key, value)} /></label>{row}</div>;
+    })}</div>{start}</>;
+}
+
+function OpenListControls({ list, redraw, issues, loadHosts, flexItem = false }: { list: string; redraw(): void; issues: boolean; loadHosts(): Promise<void>; flexItem?: boolean }) {
+  const choice = choiceOf(list);
+  return <div className="pj-ctl" style={flexItem ? { flex: "none" } : undefined}><span className="seg">{OPENED_IN.map(window => <Button key={window.id} look="quiet" small className={choice.window === window.id ? "on" : ""} aria-pressed={choice.window === window.id} onClick={() => { choice.window = window.id; redraw(); }}>{window.label}</Button>)}</span><span className="sp" /><Button look="quiet" small onClick={() => { choice.order = choice.order === "newest" ? "oldest" : "newest"; redraw(); }}>{choice.order === "newest" ? "Newest first" : "Oldest first"}</Button>{issues && <Button look="quiet" small className={choice.selecting ? "on" : ""} aria-pressed={choice.selecting} onClick={() => { choice.selecting = !choice.selecting; choice.confirming = false; if (!choice.selecting) choice.picked.clear(); else void loadHosts().then(redraw).catch(error => console.warn("agent hosts:", error)); redraw(); }}>Select</Button>}</div>;
+}
+
+function OpenListStart({ list, shown, redraw, plan: planFor, run, flexItem = false }: { list: string; shown: readonly StartEntry[]; redraw(): void; plan(entries: readonly StartEntry[]): StartRow[] | null; run(rows: readonly StartRow[], done: (started: StartRow[]) => void): Promise<Outcome>; flexItem?: boolean }) {
+  const choice = choiceOf(list), done = outcomes.get(list), busy = starting.has(list);
+  const style = flexItem ? { flex: "none" } : undefined;
+  const code = (row: StartRow) => `${row.entry.project ? `${row.entry.project} ` : ""}#${row.entry.number}`;
+  const result = done ? (() => {
+    const text = [done.started.length ? `Started ${done.started.map(code).join(", ")}.` : "Nothing started."];
+    if (done.failed) text.push(`${code(done.failed)} failed: ${done.error}`);
+    if (done.left.length) text.push(`Left out: ${done.left.map(row => `${code(row)} (${row.skip})`).join(", ")}.`);
+    return <div className={`pj-start${done.error ? " cc-err" : ""}`} style={style}><span>{text.join(" ")}</span><span className="sp" /><Button look="quiet" small onClick={() => { outcomes.delete(list); redraw(); }}>Dismiss</Button></div>;
+  })() : null;
+  if (!choice.selecting) return result;
+  const picked = pickedInOrder(shown, choice.picked);
+  if (!choice.confirming) return <div className="pj-start" style={style}><span>{picked.length} picked</span><span className="sp" /><Button look="primary" small disabled={!picked.length} onClick={() => { choice.confirming = true; redraw(); }}>{startLabel(picked.length)}</Button>{result}</div>;
+  const plan = planFor(picked);
+  if (!plan) return <div className="pj-start" style={style}><span>Reading machines…</span></div>;
+  const runnable = plan.filter(row => !row.skip);
+  const start = async () => {
+    if (starting.has(list)) return;
+    starting.add(list); redraw();
+    const outcome = await run(plan, redraw);
+    starting.delete(list); outcomes.set(list, outcome);
+    choice.picked.clear(); choice.confirming = false; choice.selecting = !!outcome.error; redraw();
+  };
+  return <div className="pj-start ask" style={style}><b>{startLabel(runnable.length)}?</b><span>One new worktree each, started one after another. Each runs on your plan.</span>{plan.map(row => <span key={row.entry.key} className={row.skip !== null ? "skip" : ""}>{row.entry.project ?? "No project"} #{row.entry.number} {row.entry.title}{row.skip !== null ? ` (${row.skip})` : ` on ${agentLabel(row.agent)}, ${row.machine_name}`}</span>)}<span className="acts"><Button look="primary" small disabled={busy || !runnable.length} onClick={() => { void start(); }}>{busy ? "Starting…" : startLabel(runnable.length)}</Button><Button look="quiet" small disabled={busy} onClick={() => { choice.confirming = false; redraw(); }}>Cancel</Button></span></div>;
+}
 
 /// The split shows for every imported project.
 export function splitOn(p: Project) {
@@ -274,7 +316,7 @@ function repoActs(p: Project): RepoActs {
     openSession: (session: TaskSession) => go("pane", { agent: session }),
     reviewPr: (pr: PullRequestRow) => reviewPr(p.name, pr),
     startReview: (pr: PullRequestRow, pick: ProjectPick, machine: string | null) => startReview(p.name, pr, pick, machine),
-    button: start => pickButton(p.name, start),
+    button: projectButtons,
     reviewOf: (pr: PullRequestRow) => earlierReview(p.name, pr.number),
     issueSession: (issue: IssueRow) => sessionState(issueSession(p.name, issue), "Working"),
     assignees: () => teamLogins(p.name),

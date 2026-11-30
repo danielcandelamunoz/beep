@@ -4,18 +4,16 @@
 
 .mb-tabs, .mb-back, .mb-set, .mb-kbdhide { display: none }
 
-body.mobile { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none }
-body.mobile .cwin { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right) }
-body.mobile #side, body.mobile .cc-grip { display: none }
+body.mobile { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; --radius: 6px; --radius-sm: 4px; --lit: linear-gradient(90deg, transparent, var(--lit-edge) 30%, var(--lit-peak) 50%, var(--lit-edge) 70%, transparent) top / 100% 1px no-repeat }
+body.mobile .cwin { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); overflow: clip }
+body.mobile #side, body.mobile .cc-grip, body.mobile .cc-top small:not(.us-pop small, .us-window) { display: none }
 body.mobile .cc-main { flex: 1; min-height: 0 }
 /* Nothing makes the window scroll sideways: the page a swipe back drags right, or a row
    wider than the screen, would let iOS pan the whole window and leave it shifted. */
-body.mobile .cwin { overflow: clip }
 
 /* Top bar: Back in place of the sidebar. */
 body.mobile .cc-top { min-height: 48px; padding: calc(env(safe-area-inset-top) + 4px) 8px 4px 16px; gap: 6px }
 body.mobile .cc-top h2 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 600; letter-spacing: 0 }
-body.mobile .cc-top small:not(.us-pop small, .us-window) { display: none }
 body.mobile .cc-top .tools { margin-left: 0; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none }
 body.mobile .cc-top .tools:not(:has(> :not(.fab))) { display: contents }
 body.mobile :is(.mb-back, .mb-set) { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted) }
@@ -23,13 +21,10 @@ body.mobile .mb-back { margin: 0 0 0 -10px }
 body.mobile :is(.mb-back, .mb-set)[hidden] { display: none }
 body.mobile :is(.mb-back, .mb-set, .nt-bell):active { background: var(--elev) }
 body.mobile :is(.mb-back, .mb-set, .mb-kbdhide, .pj-tool.fab, .mb-tabs button) { transition: scale var(--dur-press) var(--ease-out), background-color var(--dur-press) var(--ease-out) }
-@media (prefers-reduced-motion: no-preference) {
-  body.mobile :is(.mb-back, .mb-set, .mb-kbdhide, .pj-tool.fab, .mb-tabs button):active:not(:disabled) { scale: .97 }
-}
-body.mobile .mb-back:not([hidden]) + h2 { margin-left: -6px }
+@media (prefers-reduced-motion: no-preference) { body.mobile :is(.mb-back, .mb-set, .mb-kbdhide, .pj-tool.fab, .mb-tabs button):active:not(:disabled) { scale: .97 } }
 /* The bell is a full touch target, and it and Settings have an icon the size of Back's. */
 body.mobile .nt { margin-left: 0 }
-body.mobile .us:not([hidden]) + .nt { margin-left: -6px }
+body.mobile .mb-back:not([hidden]) + h2, body.mobile .us:not([hidden]) + .nt { margin-left: -6px }
 body.mobile .nt + .mb-set { margin: 0 -4px 0 -6px }
 body.mobile :is(.nt-bell, .mb-set) { width: 38px; height: 44px; border: 0 }
 body.mobile :is(.mb-set, .nt-bell) svg { width: 22px; height: 22px; stroke-width: 1.7 }
@@ -55,9 +50,6 @@ body.mobile .dbtn { min-height: 32px; padding: 0 12px; font-size: 14px }
 body.mobile .cc-top button { min-height: 36px }
 body.mobile .cc-row { min-height: 46px }
 body.mobile :is(input, textarea) { font-size: 16px }
-body.mobile .cc-comp input { font-size: 16px }
-body.mobile .cc-comp { padding: 6px 10px 6px 14px }
-body.mobile .cc-comp .cc-err { max-width: 30% }
 
 /* Menus open as a list of big rows; long press or the buttons in the header open them. */
 body.mobile .cc-menu { min-width: 220px; max-width: calc(100vw - 16px); padding: 6px }
@@ -70,7 +62,7 @@ body.mobile .cc-menu section > .lbl { font-size: 11px; padding: 8px 12px 4px }
 
 /* Home. */
 body.mobile .cc-view { padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); gap: 14px }
-body.mobile.mb-full .cc-view, body.mobile .cc-box:has(:is(.cc-comp, .cc-pjc)) .cc-view { padding-bottom: 12px }
+body.mobile.mb-full .cc-view, body.mobile .cc-box:has(.cc-pjc) .cc-view { padding-bottom: 12px }
 /* A split page scrolls inside itself: its board ends at the tab bar, with the room below its last card. */
 body.mobile .cc-view.split { padding-bottom: 0 }
 body.mobile .cc-view.split .pj-board { padding-bottom: calc(16px + env(safe-area-inset-bottom)) }
@@ -101,14 +93,12 @@ body.mobile #pane-box > .dbar:not([data-view="chat"]):not([data-view="group"]) .
 
 /* A project: its list, or the picked row's detail, never both. */
 body.mobile :is(.pj-split, #pane-box.pj-split) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) }
-body.mobile .pj-split > .pj-list { border-right: 0 }
-body.mobile .pj-split:not(.picked):not(.gh-layout) > :is(.pj-det, .dbar) { display: none }
-body.mobile .pj-split.picked:not(.gh-layout) > .pj-list { display: none }
+body.mobile .pj-split > .pj-list, body.mobile .tl-list { border-right: 0 }
+body.mobile .pj-split:not(.picked):not(.gh-layout) > :is(.pj-det, .dbar), body.mobile .pj-split.picked:not(.gh-layout) > .pj-list, body.mobile .dhead:has(> #agNew), .ag-new-top, body.mobile .tl:has(> .tm-panel, > .tm-form) > .tl-list, body.mobile .tl:not(:has(> .tm-panel, > .tm-form)) > :not(.tl-list) { display: none }
 body.mobile .pj-split.gh-layout { grid-template-rows: auto minmax(0, 1fr) }
 body.mobile .pj-split > .pj-det { padding-bottom: 12px }
 body.mobile .pj-strip { margin: 8px 12px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none }
-body.mobile .pj-cols, body.mobile .pj-cols.pj-half, body.mobile .pj-ov, body.mobile .in-cols { grid-template-columns: minmax(0, 1fr) }
-body.mobile .pj-grid { grid-template-columns: minmax(0, 1fr) }
+body.mobile .pj-cols, body.mobile .pj-cols.pj-half, body.mobile .pj-ov, body.mobile .in-cols, body.mobile .pj-grid, body.mobile .tl, body.mobile .pj-add { grid-template-columns: minmax(0, 1fr) }
 /* The Projects overview stays inside the screen: headings and outside items wrap, the
    header's buttons are icons and the search takes the full width. */
 body.mobile .pj-find { max-width: none }
@@ -137,18 +127,12 @@ body.mobile .cc-top .tools .pj-tool.fab svg { width: 22px; height: 22px }
 body.mobile .cc-main:has(.pj-tool.fab) :is(.cc-view:not(.split), .cc-view.split .pj-board) { padding-bottom: 88px }
 
 /* Coding agents: the page header has the title and New, so the list's own header goes. */
-body.mobile .dhead:has(> #agNew) { display: none }
-.ag-new-top { display: none }
 body.mobile .cc-top .tools .ag-new-top { display: inline-flex }
 
 /* Terminals: the machines' list, or the open terminal. */
-body.mobile .tl { grid-template-columns: minmax(0, 1fr) }
-body.mobile .tl-list { border-right: 0 }
-body.mobile .tl:has(> .tm-panel, > .tm-form) > .tl-list { display: none }
-body.mobile .tl:not(:has(> .tm-panel, > .tm-form)) > :not(.tl-list) { display: none }
 body.mobile .tl > .tm-form { margin: 12px }
 body.mobile .tl-it { padding: 8px 10px; border-color: var(--border); background: var(--surface); margin-bottom: 4px }
-body.mobile .tl-m h5 { min-height: 44px }
+body.mobile .tl-m h5, body.mobile .cc-pal .it, body.mobile .mcard .cc-row.tl-row { min-height: 44px }
 
 /* No hover on a touch screen: what hover reveals is always there. */
 body.mobile .agtab em, body.mobile .dsubrow .x { opacity: .7; visibility: visible }
@@ -158,35 +142,29 @@ body.mobile .rr-acts { display: flex; opacity: 1; grid-column: 2 / -1; grid-row:
 body.mobile .cc-set-scrim { align-items: stretch }
 body.mobile .cc-set { width: 100%; height: 100%; border: 0; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) }
 body.mobile .cc-set .dset-nav { display: flex; flex-direction: row; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none }
-body.mobile .cc-set .dset-nav > b, body.mobile .cc-set .dset-nav > .dset-find-wrap, body.mobile .cc-set .dset-nav > small.dset-ver, body.mobile .cc-set .dset-pages .cc-si.sub, body.mobile .cc-set .dset-pages .dset-grp { display: none }
+body.mobile .cc-set .dset-nav > b, body.mobile .cc-set .dset-nav > .dset-find-wrap, body.mobile .cc-set .dset-nav > small.dset-ver, body.mobile .cc-set .dset-pages .cc-si.sub, body.mobile .cc-set .dset-pages .dset-grp, :is(body.mobile, html[data-phone] body) :is(kbd, .dhints, .agkeys, .dv-keys, .cc-pal .foot, .agpacts .hint) { display: none }
 body.mobile .cc-set .dset-pages { flex-direction: row; gap: 4px }
 body.mobile .cc-set .dset-pages .cc-si { width: auto; min-height: 32px; font-size: 12px }
 /* A card's actions go under its name when both do not fit on a line. */
 body.mobile .cc-set .dbox > .dline { flex-wrap: wrap }
 body.mobile .cc-set .dset-top { padding: 12px 16px 10px }
 body.mobile .cc-set .dbtn { min-height: 28px; padding: 0 10px; font-size: 12px }
-body.mobile .cc-set .dset-kv { grid-template-columns: minmax(0, 1fr) }
 body.mobile .cc-scrim { padding-top: calc(env(safe-area-inset-top) + 12px) }
 body.mobile .cc-pal { max-width: calc(100% - 16px) }
-body.mobile .cc-pal .it { min-height: 44px }
 body.mobile .cc-set-scrim, body.mobile .cc-scrim { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right) }
 
 /* Wide tables scroll sideways; keyboard hints have no keyboard to point at, on any phone. */
 body.mobile .mstats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
-body.mobile .mgrid { grid-template-columns: minmax(0, 1fr) }
-body.mobile .mcard .cc-row.tl-row { min-height: 44px }
+body.mobile .cc-set .dset-kv, body.mobile .mgrid { grid-template-columns: minmax(0, 1fr) }
 body.mobile .dcoderen.agent.md :is(th, td) { min-width: 9em }
-body.mobile .pj-add { grid-template-columns: minmax(0, 1fr) }
-:is(body.mobile, html[data-phone] body) :is(kbd, .dhints, .agkeys, .dv-keys, .cc-pal .foot, .agpacts .hint) { display: none }
 :is(body.mobile, html[data-phone] body) .cc-set .dset-close { display: inline-flex; margin-left: auto; flex: none }
 /* Time filters keep each label on one line; the row scrolls when it runs out. */
 body.mobile .pj-ctl .seg { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none }
 body.mobile .pj-ctl .dbtn { flex: none; white-space: nowrap; padding: 0 8px }
 
 body.mobile.pw #pw-back:not([hidden]) { align-self: flex-start; margin-left: 84px }
-body.mobile:not(.mb-home, .pw) #usage { display: none }
+body.mobile:not(.mb-home, .pw) #usage, body.mobile .us-pill.plans .us-x { display: none }
 /* Home's usage pill keeps to plan shares when there are any; the popover has the rest. */
-body.mobile .us-pill.plans .us-x { display: none }
 body.mobile .cc-top .us-pill { min-height: 0; height: 30px; border-radius: 999px; gap: 3.5px; padding-inline: 6.5px; font-size: 10.5px }
 body.mobile .us-pill :is(.us-mk, .us-mk svg) { width: 12px; height: 12px }
 body.mobile .cc-top small.us-window { flex: none; overflow: visible; font-size: 9.5px }
@@ -214,7 +192,7 @@ body.mobile :is(#agstop, #agsend) { flex: none; width: 38px; min-height: 0; heig
 body.mobile #agstop { order: 8 }
 body.mobile #agstop .dstopico { width: 11px; height: 11px }
 body.mobile #agsend { display: inline-flex; order: 10; border-color: transparent; background: var(--accent); color: var(--ink) }
-body.mobile .agmain > .agdiv { display: none }
+body.mobile .agmain > .agdiv, body.mobile .ag-work:not(:has(.ag-workline[aria-expanded="true"])) .ag-worklist .ag-queue, body.mobile .agshell:not(.narrow) .agmnav, body.mobile .pj-org ~ .pj-add { display: none }
 body.mobile .dagjump { --jump-height: max(44px, var(--ctl-h)) }
 /* Puts the keyboard away; there while the composer has it up. */
 body.mobile .mb-kbdhide { display: none; order: 7; flex: none; margin-left: auto; width: 38px; height: 38px; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--muted) }
@@ -226,12 +204,10 @@ body.mobile .ag-workline { display: flex; align-items: center; gap: 8px; width: 
 body.mobile .ag-workline i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
 body.mobile .ag-workline span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 body.mobile .ag-workline svg { flex: none; color: var(--dim) }
-body.mobile .ag-work:not(:has(.ag-workline[aria-expanded="true"])) .ag-worklist .ag-queue { display: none }
 body.mobile :is(.ag-tasks, .ag-plan) { display: flex; width: 100%; min-height: 36px; margin: 0; padding: 0 14px; border: 0; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; text-align: left }
 body.mobile :is(.ag-tasks, .ag-plan) > span:not(.ddot, .drun, .dspin) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 body.mobile .ag-work:has(.ag-workline[aria-expanded="true"]) > .ag-worklist { display: block; position: absolute; z-index: 6; left: 8px; right: 8px; bottom: calc(100% + 6px); max-height: calc(var(--mb-vv-height, 100dvh) * .5); padding: 4px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--elev); box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 40%, transparent) }
 body.mobile .ag-worklist :is(.ag-queue, .ag-steps) .it { min-height: 36px; padding: 0 6px 0 12px; border: 0 }
-body.mobile .ag-worklist .ag-queue .w { display: none }
 body.mobile .ag-worklist .ag-queue button { min-height: 32px; padding: 0 8px; align-items: center }
 /* The log never scrolls sideways; wide code and tables scroll inside themselves. */
 body.mobile .dbody { overflow-x: hidden; overscroll-behavior-x: none }
@@ -246,7 +222,7 @@ body.mobile .dfoldpics { padding-left: 0 }
 .pair-code { width: 100%; min-height: 112px; box-sizing: border-box; resize: none; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: 16px/22px var(--mono) }
 .pair-code:focus { outline: 2px solid var(--accent); outline-offset: 0 }
 .pair-error { margin: 0; font-size: 14px; line-height: 20px; color: var(--err) }
-.pair-error[hidden] { display: none }
+body.mobile .ag-worklist .ag-queue .w, .pair-error[hidden] { display: none }
 .pair-body .dbtn { width: 100%; min-height: 48px; justify-content: center; font-size: 16px; font-weight: 600 }
 .pair-body .dbtn:disabled { opacity: .5 }
 .pair-scan { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px calc(16px + env(safe-area-inset-bottom)); background: var(--ink) }
@@ -258,26 +234,21 @@ html:has(.pair.scanning), html:has(.pair.scanning) body, .pair.scanning { backgr
 
 /* A session: the head's second line is its meta (state, folder, branch, machine, usage), and
    Log, Files, Changes... show one pane at a time. */
-body.mobile .agshell:not(.narrow) .agmnav { display: none }
 body.mobile .dhead { flex-wrap: wrap; row-gap: 5px; column-gap: 6px; padding: 8px 12px }
 body.mobile .dhead > .tt, body.mobile .dhead .aglocation, body.mobile .dhead .agfolder { display: contents }
 body.mobile .dhead #agtitle { order: 1; flex: 1 1 calc(100% - 56px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-body.mobile .dhead .aglocation > span:nth-child(2) { display: none }
 body.mobile .dhead :is(#agstate, #agproj, #agbranch, #aghere, #aguse) { order: 2; flex: none; max-width: 100%; margin: 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 body.mobile .dhead #agstate { order: 2; padding: 0; border: 0 }
-body.mobile .dhead :is(#agbranch, #aguse):empty { display: none }
 body.mobile .dhead #aghere::before { content: "@" }
 body.mobile .agmnav { flex: none; display: flex; gap: 4px; padding: 3px 10px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: none }
 body.mobile .agmnav button { flex: none; min-height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: 14px; color: var(--muted) }
 body.mobile .agmnav button[aria-selected="true"] { background: var(--elev); color: var(--fg) }
 body.mobile .agshell.mb-log .agpane, body.mobile .agshell.mb-log .agpstrip { display: none !important }
-body.mobile .agshell:not(.mb-log) .agconv { display: none }
 body.mobile .agshell:not(.mb-log) .agpane { flex: 1 1 0 !important; max-height: none }
-body.mobile .agpane .agphead :is(.agtabs, .agaddterm, [data-pact]) { display: none }
+body.mobile .dhead .aglocation > span:nth-child(2), body.mobile .dhead :is(#agbranch, #aguse):empty, body.mobile .agshell:not(.mb-log) .agconv, body.mobile .agpane .agphead :is(.agtabs, .agaddterm, [data-pact]), body.mobile .agrail, body.mobile.mb-kbd .cwin:has(#agfield:focus-within) :is(.cc-top > *, #agmnav, .dhead :is(#agstate, #agproj, #agbranch, #aghere, #aguse)) { display: none }
 
 body.mobile .bd-lanes { flex-direction: column; align-items: stretch }
 body.mobile .bd-lanes > .bd-lane { flex: none; max-width: none }
-body.mobile .agrail { display: none }
 
 /* Landscape on a phone: the tabs are a rail on the left, the top bar and a session's head are
    one short line, and the board's lanes sit side by side, so pages keep the little height
@@ -300,25 +271,20 @@ body.mobile .agrail { display: none }
 
 /* ----- The desktop's look on the phone: chrome in the mono face, cards without outlines but with
    the lit top edge, small mono section labels, and the dawn band over Home and Projects ----- */
-body.mobile { --radius: 6px; --radius-sm: 4px;
-  --lit: linear-gradient(90deg, transparent, var(--lit-edge) 30%, var(--lit-peak) 50%, var(--lit-edge) 70%, transparent) top / 100% 1px no-repeat }
 body.mobile :is(.cc-tabs button, .mb-tabs button, #agmnav button, .cc-set .dset-pages .cc-si, .cc-set .dset-tabs button, .dbtn, .dchip, .agc-pill, .bd-card .sub, .bd-card .ft, .pj-card .f, .pj-card .h .run, .pj-org h3, .cc-mstrip > .m > span, .cc-tabbar > .hv-seg, .ag-head .tt small, .bd-tag) { font-family: var(--mono); letter-spacing: 0 }
 body.mobile :is(.bd-card .sub, .bd-card .ft, .pj-card .f, .cc-mstrip > .m > span, .bd-projects .cc-line .t > span) { font-size: 12px }
-body.mobile .mb-tabs button { font-size: 10.5px }
 body.mobile :is(.bd-lane > h4, .cc-set .dset-h, .cc-set .dsec) { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase }
 body.mobile .pj-org h3 { font-size: 12.5px; font-weight: 500; color: var(--muted) }
 body.mobile :is(.bd-card, .pj-card, .mcard, .cc-mstrip > .m, .cc-tabs, .cc-set .dbox, .cc-set .dset-box) { border-color: transparent; background: var(--lit), var(--card-fill) }
 :root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="warm"]) body.mobile :is(.bd-card, .pj-card, .mcard, .cc-mstrip > .m, .cc-set .dbox, .cc-set .dset-box) { box-shadow: inset 0 0 0 1px var(--border) }
 body.mobile .cc-tabs { background: color-mix(in srgb, var(--fg) 4%, transparent) }
 body.mobile .cc-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--fg) 9%, transparent) }
-body.mobile .pj-org ~ .pj-add { display: none }
 body.mobile .cc-view:has(.painted-art.haze) { position: relative; isolation: isolate }
 body.mobile .cc-view .painted-art.haze { display: var(--paintings); position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 130px; opacity: .4; pointer-events: none; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent) }
 
 /* While typing in a session the keyboard leaves little room: the top bar keeps only the safe
    area, the head only its title, and the tab strip goes, so the chat has what is left. */
 body.mobile.mb-kbd .cwin:has(#agfield:focus-within) .cc-top { min-height: 0; padding: env(safe-area-inset-top) 0 0 }
-body.mobile.mb-kbd .cwin:has(#agfield:focus-within) :is(.cc-top > *, #agmnav, .dhead :is(#agstate, #agproj, #agbranch, #aghere, #aguse)) { display: none }
 body.mobile.mb-kbd .cwin:has(#agfield:focus-within) .dhead { padding-block: 4px }
 
 /* Machines: chips wrap instead of sharing desktop's column grid. */
@@ -326,9 +292,8 @@ body.mobile .dmt { display: block }
 body.mobile .dmt > .dmach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
 body.mobile .dmt > .dmach > :is(.l1, .l3, .none, .ask, .dmad) { flex: 1 1 100% }
 body.mobile .dmt .ch { display: none }
-body.mobile .dmc-head { flex-wrap: wrap }
+body.mobile .dmc-head, body.mobile :is(.fs-conflict, .fs-conflict .acts) { flex-wrap: wrap }
 body.mobile .mtop { flex-wrap: wrap; row-gap: 6px }
-body.mobile :is(.fs-conflict, .fs-conflict .acts) { flex-wrap: wrap }
 body.mobile .fs-conflict .t { flex-basis: 100% }
 body.mobile .fs-conflict .acts { flex: 1 1 100% }
 body.mobile .cc-top .tools:has(> .dbtn:only-child) { flex: none }

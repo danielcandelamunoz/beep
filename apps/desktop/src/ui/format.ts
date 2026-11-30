@@ -101,7 +101,7 @@ export function reason(e: unknown) {
 }
 
 
-export function base(path: string | null | undefined) { return String(path || "").split("/").filter(Boolean).pop() || ""; }
+export function base(path: string | null | undefined) { return String(path || "").split(/[\\/]/).filter(Boolean).pop() || ""; }
 
 /// A size in bytes, decimal as disks are sold: "850 MB", "4.3 GB",
 /// "212 GB", "1.2 TB".

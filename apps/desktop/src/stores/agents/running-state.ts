@@ -1,6 +1,7 @@
 // What Home and the Projects page say about coding agents running or waiting:
 // their rows, lines and keys, apart from the DOM so it can be tested.
 import { base, formatAgo } from "../../ui/format.ts";
+import { agentKind } from "./agent-kind.ts";
 import type { AgentSession, OpenAgent, Persona } from "./agents-state.ts";
 import type { ProjectRow } from "../project/projects-state.ts";
 
@@ -24,10 +25,8 @@ export interface AgentQuestion {
   options: { id: string; name: string; allow: boolean }[];
 }
 
-const AGENTS: Record<string, string> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", pi: "pi", flsh: "flsh", opencode: "OpenCode", hermes: "Hermes" };
-
 export function agentName(name: string | null | undefined) {
-  return AGENTS[name ?? ""] || name || "Agent";
+  return agentKind(name ?? "").name;
 }
 
 /// A Running now row: a title and one muted line.
@@ -85,7 +84,7 @@ export function remotePath(url: string | null | undefined) {
 export function repoOf(r: Pick<RunningAgent, "machine_id" | "cwd">, projects: readonly ProjectFolder[] = []) {
   const p = projectOf(r, projects);
   if (!p) return base(r.cwd);
-  return p.display_name ?? remotePath(p.url) ?? p.name.split("/").pop();
+  return p.display_name ?? remotePath(p.url) ?? base(p.name);
 }
 
 /// `path` without trailing slashes: a moved session's folder can end in one.

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { attachmentPictures, promptAttachments } from "../../stores/agents/promptparts-state.ts";
 // A coding agent session's log as the bar draws it: turns, tool steps,
 // thoughts, subagents and questions, and where it scrolls.
@@ -9,7 +10,7 @@ import { beepCall, beepLine, commandOf, duration, keptSteps, liveThought, onlyNo
 import { cachedCommandHtml } from "../../stores/agents/command-state.ts";
 import { sessionProject } from "../project/sessionproject.ts";
 import { drawPane } from "./media-draw.ts";
-import type { SubagentRow } from "./subagents-view.tsx";
+import { SubagentsView, type SubagentRow } from "./subagents-view.tsx";
 import type { ActivityRow, ToolActivity, ToolBody } from "./activity-view.tsx";
 import { followAgent } from "../../stores/agentpane/worktree.ts";
 import { followDeviceCalls } from "./device.ts";
@@ -19,8 +20,9 @@ import { attachLive, trackLive } from "../../stores/agents/thoughtlive.ts";
 import { groupThoughts, mergedThought } from "../../stores/agents/thoughts-state.ts";
 import { showLogShell } from "./log-shell.tsx";
 import type { LogShell } from "./log-shell-view.tsx";
-import { PlanTray, type PlanRow } from "./plan-view.tsx";
 import { stepAt } from "../../stores/agents/plan-state.ts";
+import { Icon } from "../../ui/icons.tsx";
+import { Spinner } from "../../ui/kit.tsx";
 import { connectingNote } from "../../stores/agents/reconnect-state.ts";
 import { fillLog, pinEnd, type Unit, type TranscriptRow } from "./logwindow.tsx";
 import { answerHtml, blockedReply } from "./turnrows.ts";
@@ -859,4 +861,29 @@ function restoreScroll(b: HTMLElement, a: ScrollAnchor) {
 function thoughtLine(text: string) {
   const line = text.split("\n").map(l => l.trim()).find(Boolean) ?? "";
   return line.replace(/^#+\s*/, "").replace(/\*\*/g, "").trim();
+}
+
+interface PlanRow { status: string; content: string; count: number; subs: readonly SubagentRow[] | null }
+
+function PlanTray({ plan, open, asking, toggle, toggleStep }: {
+  plan: readonly PlanRow[]; open: boolean; asking: boolean; toggle: () => void; toggleStep: (index: number) => void;
+}) {
+  const done = plan.filter(item => item.status === "completed").length;
+  const running = plan.find(item => item.status === "in_progress");
+  return <>
+    <button type="button" className="ag-plan" aria-expanded={open} onMouseDown={e => e.preventDefault()} onClick={toggle}>
+      {running && !asking ? <Spinner dot /> : <span className={done === plan.length ? "ddot" : "ddot off"} />}
+      <span>Plan {done}/{plan.length}{running && <b>{running.content}</b>}</span>
+      <Icon name="chev" />
+    </button>
+    {open && <div className="ag-steps">{plan.map((item, index) => {
+      const mark = item.status === "completed" ? <span className="dok"><Icon name="check" /></span> : item.status === "in_progress" && !asking ? <Spinner dot /> : <span className={item.status === "in_progress" ? "ddot hot" : "ddot off"} />;
+      const line = <><span className="dmark">{mark}</span><span className={item.status === "pending" ? "t dmut" : "t"}>{item.content}</span></>;
+      if (!item.count) return <div key={index} className="it">{line}</div>;
+      return <Fragment key={index}>
+        <button type="button" className="it" aria-expanded={item.subs !== null} onMouseDown={e => e.preventDefault()} onClick={() => toggleStep(index)}>{line}<small>{plural(item.count, "agent", "agents")}</small><Icon name="chev" /></button>
+        {item.subs && <div className="subs"><SubagentsView rows={item.subs} /></div>}
+      </Fragment>;
+    })}</div>}
+  </>;
 }

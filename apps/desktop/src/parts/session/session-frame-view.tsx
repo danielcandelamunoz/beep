@@ -1,5 +1,4 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { createPortal } from "react-dom";
 import { useStore, type StoreApi } from "zustand";
 import { HintView } from "../bar/hints-view.tsx";
 import { StashActions, StashIndicator } from "./stash-hints.tsx";
@@ -9,15 +8,10 @@ import { conversationAppearance } from "../../ui/conversation-appearance.ts";
 import { PaneDock, PaneDropZone, PaneMain, PaneRight, PaneShell } from "./dock-view.tsx";
 import { onLogDrawn, promptMarks, revealLogUnit } from "./logwindow.tsx";
 import { syncJump } from "./logview.tsx";
-import type { AgentHintsModel, FrameState, Slot } from "../../stores/agents/session-frame-state.ts";
-
-const SlotView = memo(function SlotView({ slot }: { slot: Slot }) {
-  const view = useStore(slot.view);
-  return slot.host ? createPortal(view, slot.host) : view;
-});
+import type { AgentHintsModel, FrameState } from "../../stores/agents/session-frame-state.ts";
 
 /// The bar's session page, drawn from its frame's store. Each slot subscribes to
-/// its own slice so head, hints or portal updates leave the log, composer and pane alone.
+/// its own slice so head or hints updates leave the log, composer and pane alone.
 export function SessionFrame({ store }: { store: StoreApi<FrameState> }) {
   return <>
     <SessionHeadSlot store={store} />
@@ -32,7 +26,6 @@ export function SessionFrame({ store }: { store: StoreApi<FrameState> }) {
       </PaneRight>
       <PaneDropZone />
     </PaneShell>
-    <SessionSlots store={store} />
   </>;
 }
 
@@ -50,11 +43,6 @@ const SessionConversation = memo(function SessionConversation({ store }: { store
 const SessionHintsSlot = memo(function SessionHintsSlot({ store }: { store: StoreApi<FrameState> }) {
   const hints = useStore(store, state => state.frame.hints);
   return <AgentHints value={hints} />;
-});
-
-const SessionSlots = memo(function SessionSlots({ store }: { store: StoreApi<FrameState> }) {
-  const slots = useStore(store, state => state.slots);
-  return <>{slots.map(entry => <SlotView key={entry.key} slot={entry} />)}</>;
 });
 function BodySlot({ body }: { body: ChatBody }) {
   const host = useRef<HTMLDivElement>(null);

@@ -6,8 +6,8 @@ import { syncedBySyncthing } from "../../stores/project/projects-state.ts";
 import type { invoke as Invoke } from "../../ui/tauri.ts";
 import type { AgentButtonItem } from "../review/feedback-view.tsx";
 import type { TileData, TileRow } from "../../screens/project/board.ts";
-import { PageCache, type SectionStore } from "../../ui/pagecache.ts";
-import { bytes, plural, reason } from "../../ui/format.ts";
+import { makeSectionLoader, PageCache, type SectionStore } from "../../ui/pagecache.ts";
+import { base, bytes, plural, reason } from "../../ui/format.ts";
 import type { DiffViewHandle } from "../review/diff.tsx";
 import { compareFiles } from "../../stores/project/compare.ts";
 import { loadClocks } from "../../stores/machines/clock.ts";
@@ -108,11 +108,8 @@ type CompareEntry =
 export function makeFileSync(deps: FileSyncDeps) {
   const { invoke, redraw } = deps;
   const all = new Map<string, ProjectSyncState>();
-  const loads = new Map<string, Promise<void>>();
   /// The projects whose detail this launch has read or been pushed.
   const current = new Set<string>();
-  /// How many details each project was pushed.
-  const pushed = new Map<string, number>();
   const compared = new Map<string, CompareEntry>();
 
   const kept = deps.kept ?? new PageCache(null).section<SyncDetail>("filesync");
@@ -125,46 +122,29 @@ export function makeFileSync(deps: FileSyncDeps) {
     return s;
   };
 
-  function load(name: string): Promise<void> {
-    const pending = loads.get(name);
-    if (pending) return pending;
-    const read = readList(name);
-    loads.set(name, read);
-    return read;
-  }
-
-  async function readList(name: string) {
-    const s = of(name), pushes = pushed.get(name);
+  const { load, bumpPush, loading } = makeSectionLoader(kept, async (name, _force, isCurrent) => {
+    const s = of(name);
     const was = JSON.stringify([s.detail, s.error]);
     const wasDetail = JSON.stringify(s.detail);
-
     try {
       const detail = await invoke<SyncDetail>("project_sync_detail", { project: name });
       await loadClocks(invoke);
       s.error = "";
-
-      // A detail pushed while this was read is newer than its answer.
-      if (pushed.get(name) === pushes) {
-        // An unchanged detail keeps its object, so what shows it can skip a draw.
+      if (isCurrent()) {
         if (JSON.stringify(detail) !== wasDetail) s.detail = detail;
         kept.put(name, detail);
       }
-
       current.add(name);
     } catch (e) {
       s.error = reason(e);
-    } finally {
-      loads.delete(name);
     }
-
-    // A read that found nothing new draws nothing.
     if (was !== JSON.stringify([s.detail, s.error])) redraw();
-  }
+  }, { queueReload: false });
 
   /// Reads `name` once in this launch, as a phone shows no project sync, so it reads none: each
   /// read waits on every machine of the project. The `sync` updates carry it after that.
   function ensure(name: string): Promise<void> | undefined {
-    if (!onPhone() && !current.has(name) && !loads.has(name)) return load(name);
+    if (!onPhone() && !current.has(name) && !loading(name)) return load(name);
   }
 
   function forTile(name: string) {
@@ -176,9 +156,8 @@ export function makeFileSync(deps: FileSyncDeps) {
   function take(name: string, detail: SyncDetail) {
     const s = of(name);
     current.add(name);
-    pushed.set(name, (pushed.get(name) ?? 0) + 1);
+    bumpPush(name);
     if (JSON.stringify(detail) === JSON.stringify(s.detail) && !s.error) return;
-
     s.detail = detail;
     s.error = "";
     kept.put(name, detail);
@@ -242,10 +221,10 @@ export function makeFileSync(deps: FileSyncDeps) {
     if (typeof done === "string") {
       compared.set(key, { kind: "note", text: done });
     } else {
-      const [{ windowDiffOwner }, { diffView }] = await Promise.all([import("../review/diff-owner.ts"), import("../review/diff.tsx")]);
+      const { diffView } = await import("../review/diff.tsx");
       const after = compared.get(key);
       if (after?.kind !== "reading" || after.token !== token) return;
-      const view = diffView({ owner: windowDiffOwner(), load: async () => done,
+      const view = diffView({ load: async () => done,
         review: { key: "compare", heading: () => "Review", send: async () => "Comments are not sent from here" } });
       compared.set(key, { kind: "diff", view });
     }
@@ -277,7 +256,7 @@ export function rateText(rate: number | null | undefined) {
 
 /// "pack-1a2b.pack: 12 MB of 40 MB" for the file a sync waits on, or "".
 export function fileText(file: FileProgress | null) {
-  return file ? `${file.path.slice(file.path.lastIndexOf("/") + 1)}: ${bytes(file.done)} of ${bytes(file.size)}` : "";
+  return file ? `${base(file.path)}: ${bytes(file.done)} of ${bytes(file.size)}` : "";
 }
 
 /// "under a minute", "about 1 min", "about 12 min", "about 2 h", or ""
