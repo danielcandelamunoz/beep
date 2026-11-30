@@ -128,7 +128,7 @@ async fn importing_a_blob_leaves_the_staged_file_for_the_parts_fallback() {
     let staged = dir.path().join("staged");
     std::fs::write(&staged, b"bytes").expect("staged");
 
-    uploads.import(&staged).await.expect("imported");
+    let _tag = uploads.import(&staged).await.expect("imported");
 
     // `parts` opens the staged file after a node that cannot fetch.
     assert_eq!(std::fs::read(&staged).expect("still staged"), b"bytes");

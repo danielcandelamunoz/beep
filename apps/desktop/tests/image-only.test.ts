@@ -86,9 +86,10 @@ test("a refused message stays in the field with its image when the session ended
 function pendingRead() {
   let finish = () => {};
   const ready = new Promise<void>(resolve => { finish = resolve; });
-  const batch = { local: true, paths: [] as string[], images: [] as Attached[], ready, size: 0, done: 0 };
+  const batch = { local: true, paths: [] as string[], images: [] as Attached[], ready, failed: "", size: 0, done: 0 };
   MN.pending.add(batch);
   return {
+    fail(message: string) { batch.failed = message; },
     finish() { MN.pending.delete(batch); finish(); },
     picture(image: typeof png) { batch.images.push(image); AG.att.push(image); },
     attach(path: string) {
@@ -295,4 +296,22 @@ test("only a small supported picture goes inline without a file copy", () => {
   assert.equal(staysInline(file(2 * 1024 * 1024, "image/png")), false);
   assert.equal(staysInline(file(1024, "image/heic")), false);
   assert.equal(staysInline(file(1024, "text/plain")), false);
+});
+
+test("a message whose file did not upload is cancelled and put back in the field", async () => {
+  openSession("idle");
+  answers.agent_steer = [];
+  calls.length = 0;
+  const read = pendingRead(), input = field();
+  input.value = "Describe this";
+  await sendAgentMessage();
+
+  read.fail("report.txt did not upload: the machine is offline");
+  read.finish();
+  await later();
+
+  assert.deepEqual(attached(), []);
+  assert.equal(calls.filter(c => c.cmd === "outbox_cancel").length, 1);
+  assert.equal(input.value, "Describe this");
+  assert.equal(AG.attError, "report.txt did not upload: the machine is offline");
 });

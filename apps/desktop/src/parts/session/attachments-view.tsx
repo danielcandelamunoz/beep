@@ -10,7 +10,7 @@ import { AG } from "../../stores/agents/agents-state.ts";
 import { folderName } from "../../stores/agents/agent-kind.ts";
 import { previewsOf } from "./images.tsx";
 import { UploadTile } from "./upload-tile.tsx";
-import { answerUpload } from "./workdrop.ts";
+import { answerUpload, cancelUpload } from "./workdrop.ts";
 import { MN, removeAttached, removeMention, setAttachError } from "../../stores/agents/mentions.ts";
 import { showAgentAttachments } from "./composer-ui.tsx";
 import { S } from "../../stores/bar/core.ts";
@@ -56,13 +56,13 @@ function AgentAttachments() {
   useLayoutEffect(() => { if (ask) queueMicrotask(() => { if (MN.ask === ask) there.current?.focus(); }); }, [ask]);
   const machine = paneSession()?.machine_name ?? "the machine";
   const loose = MN.paths.filter(path => !AG.att.some(image => image.original === path));
-  const batches = [...MN.pending].filter(batch => !batch.local), uploading = batches.length ? batches : MN.uploads;
+  const batches = [...MN.pending], uploading = batches.length ? batches : MN.uploads;
   const size = uploading.reduce((n, u) => n + u.size, 0), done = uploading.reduce((n, u) => n + u.done, 0);
   const uploaded = size ? Math.round(done / size * 100) : 0;
   // A picture on its way shows as a tile above the field, the rest as chips in the batch.
   const tiles = MN.uploads.filter(upload => upload.file.type.startsWith("image/")), chips = MN.uploads.filter(upload => !tiles.includes(upload));
   return <>{uploaded > 0 && <ProgressBar pct={uploaded} label={`Uploading to ${machine}`} />}
-    {tiles.length > 0 && <div className="uptiles">{tiles.map(upload => <UploadTile key={upload.id} upload={upload} />)}</div>}
+    {tiles.length > 0 && <div className="uptiles">{tiles.map(upload => <UploadTile key={upload.id} upload={upload} remove={() => cancelUpload(upload)} />)}</div>}
     <AttachmentBatch count={AG.att.length + loose.length + chips.length}>{AG.att.map((image, i) => <span className="att" key={identity(image)}><ImagePreview images={previewsOf(AG.att)} index={i} listed /><RemoveChip name={image.name} data="data-agatt" index={i} remove={() => removeImage(i)} /></span>)}
     {MN.paths.map((path, i) => {
       if (AG.att.some(image => image.original === path)) return null;
@@ -75,7 +75,7 @@ function AgentAttachments() {
         <RemoveChip name={name} data="data-agment" index={i} remove={() => removeMention(i)} />
       </span>;
     })}
-    {chips.map(upload => <span className="agment up" key={upload.id} title={`Uploading to ${machine}`}><Spinner /><span className="nm">{upload.name}</span><small>{upload.done ? `${Math.round(upload.done / upload.size * 100)}%${speedNote(upload)}` : "uploading"}</small></span>)}
+    {chips.map(upload => <span className="agment up" key={upload.id} title={`Uploading to ${machine}`}><Spinner /><span className="nm">{upload.name}</span><small>{upload.done ? `${Math.round(upload.done / upload.size * 100)}%${speedNote(upload)}` : "uploading"}</small><RemoveChip name={upload.name} data="data-agupload" index={MN.uploads.indexOf(upload)} remove={() => cancelUpload(upload)} /></span>)}
     </AttachmentBatch>
     {ask && <div className="agupask"><span>Upload {ask.files.length === 1 ? <b>{ask.files[0].name}</b> : `${ask.files.length} files`} ({shortSize(ask.files.reduce((n, f) => n + f.size, 0))}) to {machine}:</span><Button ref={there} look="primary" data-agup="there" onClick={() => answerUpload("there")}>Into {ask.folder ? `${ask.folder}/` : "the session's folder"}</Button><Button data-agup="default" title="Outside the project. Deleted when this session is closed." onClick={() => answerUpload("default")}>Temporary attachments</Button><Button look="quiet" data-agup="cancel" onClick={() => answerUpload("cancel")}>Cancel</Button></div>}
     {AG.attError && <span className="derr">{AG.attError}</span>}</>;

@@ -11,6 +11,8 @@ import { NEW_THREAD } from "../../stores/agents/threads-state.ts";
 import { conversationKey } from "../../stores/agents/conversation-state.ts";
 import { S } from "../../stores/bar/core.ts";
 import { withMentions } from "../../stores/agentpane/files-state.ts";
+import { bytesOf } from "../../stores/agentpane/media-state.ts";
+import { uploadDropped } from "./workdrop.ts";
 import { StartFiles } from "../../stores/agents/start-files.ts";
 import { paneSession } from "../../stores/agentpane/pane-state.ts";
 import { MN, attachReads, currentMentions, mentionImages, releaseFile, setAttachError, setAttached, setMentionImages, type MentionState } from "../../stores/agents/mentions.ts";
@@ -105,7 +107,7 @@ function takeMessage(input: HTMLTextAreaElement | null, reading = false): Waitin
 }
 
 /// Puts `q` back in the field, before what is typed there.
-export type Draft = Pick<Waiting, "typed" | "paths" | "images" | "files">;
+export type Draft = Pick<Waiting, "typed" | "paths" | "images" | "files"> & { legacy?: File[] };
 
 function backInField(q: Draft, sep = "\n") {
   const input = agentMessage.current;
@@ -114,6 +116,7 @@ function backInField(q: Draft, sep = "\n") {
   for (const { path, file } of q.files ?? []) MN.files.set(path, file);
   setAttached([...q.images, ...AG.att]);
   drawAgentAttached();
+  if (q.legacy?.length) void uploadDropped(q.legacy);
   input?.focus();
 }
 
@@ -457,6 +460,15 @@ async function joinRead(draft: Waiting, reads: ReturnType<typeof attachReads>, s
   state.paths = state.paths.filter(path => !paths.includes(path));
   setMentionImages(state, mentionImages(state).filter(image => !images.includes(image)));
   if (currentMentions() === state) drawAgentAttached();
+
+  // A file that did not upload is not left out of a message that goes: it is back in the field with the reason.
+  const failed = reads.find(batch => batch.failed)?.failed;
+  if (failed) {
+    state.error = failed;
+    restoreDraft(draft, state, session);
+    return false;
+  }
+
   if (!draft.typed && !draft.images.length && !draft.paths.length) return false;
 
   try {
@@ -750,7 +762,8 @@ export function resumeEndedSession(session: OpenAgent, opened: (started: AgentSe
 // ----- The outbox: messages waiting on this device for their machine -----
 
 /// A waiting message as `outbox_take` gives it back.
-interface Taken { text: string; images: SentImage[]; mentions: string[] }
+/// `files` are those of a message queued before attachments uploaded at once.
+interface Taken { text: string; images: SentImage[]; files: SentImage[]; mentions: string[] }
 
 /// What `outbox-changed` tells every window. A session that ended and was
 /// resumed for a message comes as `resumed`, the session that goes on from it.
@@ -840,7 +853,10 @@ export async function drainOutbox(o: OpenAgent): Promise<Draft[]> {
   }
 }
 
-const draftOf = ({ text, images, mentions }: Taken): Draft => ({ typed: text, paths: mentions, images: imagesOf(images) });
+const draftOf = ({ text, images, files, mentions }: Taken): Draft => ({
+  typed: text, paths: mentions, images: imagesOf(images),
+  legacy: files.map(({ name, mime, data }) => new File([bytesOf(data)], name, { type: mime })),
+});
 
 const imagesOf = (images: SentImage[]): Attached[] =>
   images.map(({ name, mime, data }) => ({ name, mime, data, size: Math.floor(data.length * 3 / 4), url: `data:${mime};base64,${data}`, original: null }));

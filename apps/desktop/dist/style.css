@@ -1463,6 +1463,9 @@ mark.chat-match.current{background:#f0c14b;color:#181818}
 .attachment-file { cursor: default; text-align: left; font-family: inherit; display: block; max-width: min(200px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elev); font-size: 12px; color: var(--muted) }
 .uptiles { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 }
 .uptile { display: block; width: 168px; padding: 4px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--elev) }
+.uptile { position: relative }
+.uptile > button { position: absolute; top: 6px; right: 6px; border: 0; border-radius: var(--radius-sm); background: var(--elev); color: var(--muted); padding: 2px; display: grid }
+.uptile > button:hover { color: var(--fg) }
 .uptile canvas { display: block; width: 158px; height: 100px; border-radius: var(--radius-sm); background: var(--ink) }
 .uptile .meta { display: flex; justify-content: space-between; gap: 6px; padding: 5px 2px 1px; font: 11px var(--mono); color: var(--muted) }
 .uptile .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg) }

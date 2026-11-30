@@ -26,7 +26,7 @@ export function answerUpload(choice: "there" | "default" | "cancel") {
 export async function uploadDropped(files: PastedFiles, folder: string | null = null, root = paneSession()?.cwd ?? "", preview = false) {
   const state = currentMentions(), session = paneSession();
   const pending = state.pending;
-  const batch: UploadBatch = { local: folder === null, paths: [], images: [], ready: Promise.resolve(), size: 0, done: 0 };
+  const batch: UploadBatch = { local: folder === null, paths: [], images: [], ready: Promise.resolve(), failed: "", size: 0, done: 0 };
   pending.add(batch);
   const attach = (dropped: File[]) => {
     batch.size = dropped.reduce((n, f) => n + f.size, 0);
@@ -45,6 +45,8 @@ async function attachFiles(files: File[], preview: boolean, batch: UploadBatch, 
   state.error = "";
 
   for (const f of files) {
+    const start = batch.done;
+
     try {
       state.reading++;
       if (preview && staysInline(f)) {
@@ -63,7 +65,8 @@ async function attachFiles(files: File[], preview: boolean, batch: UploadBatch, 
         continue;
       }
 
-      const path = await uploadOne(f, { attachment: { agent: session.agent, session: session.id } }, session, state);
+      const path = await uploadOne(f, { attachment: { agent: session.agent, session: session.id } }, session, state, batch);
+      if (!path) continue;
       state.paths.push(path);
       state.files.set(path, { name: f.name || "file", mime: f.type || "application/octet-stream", size: f.size, preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : null });
       batch.paths.push(path);
@@ -74,12 +77,14 @@ async function attachFiles(files: File[], preview: boolean, batch: UploadBatch, 
       }
     } catch (e) {
       const message = `${f.name || "That file"} did not upload: ${reason(e)}`;
+      // The message waiting on this batch goes back to the field rather than without the file.
+      batch.failed ||= message;
       state.error = message;
       if (state === currentMentions()) MN.error(message);
       setTimeout(() => { if (state.error === message) state.error = ""; }, ERROR_SHOWN_MS);
     } finally {
       state.reading--;
-      batch.done += f.size;
+      batch.done = start + f.size;
       redrawUploads(state);
     }
   }
@@ -120,7 +125,7 @@ type Target = { folder: string; root: string } | { attachment: { agent: string; 
 /// The file crosses to the app in parts, then the app has the machine fetch it.
 async function uploadOne(file: File, target: Target, s = paneSession(), state = currentMentions(), batch: UploadBatch | null = null) {
   if (!s) return "";
-  const up: Upload = { id: crypto.randomUUID(), name: file.name || "file", file, started: Date.now(), size: file.size, done: 0 };
+  const up: Upload = { id: crypto.randomUUID(), name: file.name || "file", file, started: Date.now(), size: file.size, done: 0, cancelled: false };
   const before = batch?.done ?? 0;
   state.uploads.push(up);
   followUpload(up.id, ({ done }) => {
@@ -132,6 +137,7 @@ async function uploadOne(file: File, target: Target, s = paneSession(), state = 
 
   try {
     for (const part of uploadParts(file.size)) {
+      if (up.cancelled) return "";
       let data: string;
 
       try { data = await fileBase64(file.slice(part.offset, part.offset + part.len)); }
@@ -140,6 +146,7 @@ async function uploadOne(file: File, target: Target, s = paneSession(), state = 
       await invoke("agent_upload_stage", { id: up.id, offset: part.offset, size: file.size, data });
     }
 
+    if (up.cancelled) return "";
     const to = "folder" in target
       ? { root: target.root, path: joinPath(target.folder, up.name), agent: "" }
       : { root: s.cwd, path: up.name, agent: target.attachment.agent };
@@ -148,9 +155,16 @@ async function uploadOne(file: File, target: Target, s = paneSession(), state = 
     return "folder" in target ? mentioned(target.root, s.cwd, path) : path;
   } catch (e) {
     void invoke("agent_upload_cancel", { id: up.id }).catch(() => {});
+    if (up.cancelled) return "";
     throw e;
   } finally {
     unfollowUpload(up.id);
     state.uploads = state.uploads.filter(u => u !== up);
   }
+}
+
+/// Stops `upload` on the user's say; the file is not attached and nothing fails.
+export function cancelUpload(upload: Upload) {
+  upload.cancelled = true;
+  void invoke("agent_upload_cancel", { id: upload.id }).catch(() => {});
 }

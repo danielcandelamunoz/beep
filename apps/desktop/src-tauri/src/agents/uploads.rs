@@ -164,6 +164,8 @@ impl Uploads {
         }
 
         file.write_all(data).await?;
+        // A tokio file drops with its write unfinished, and the next part reads the length.
+        file.flush().await?;
         Ok(())
     }
 

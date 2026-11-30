@@ -12,6 +12,8 @@ export interface Upload extends Transfer {
   id: string;
   name: string;
   file: File;
+  /// Set when the user removed it: its upload ends without an error.
+  cancelled: boolean;
 }
 
 /// How far an upload has come, as the app pushes it.
@@ -33,6 +35,8 @@ export interface UploadBatch {
   paths: string[];
   images: Attached[];
   ready: Promise<void>;
+  /// Why a file of it did not upload; empty while none failed.
+  failed: string;
   size: number;
   done: number;
 }

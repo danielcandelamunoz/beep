@@ -16,6 +16,8 @@ export interface PendingFile {
   path: string | null;
   done: number;
   error: string | null;
+  /// The id of its upload in flight.
+  upload: string | null;
 }
 
 const absolute = (root: string) => /^(?:\/|[A-Za-z]:[\\/])/.test(root);
@@ -37,7 +39,7 @@ export class StartFiles {
   }
 
   add(files: Iterable<File>) {
-    for (const file of files) this.pending.push({ file, started: Date.now(), at: null, path: null, done: 0, error: null });
+    for (const file of files) this.pending.push({ file, started: Date.now(), at: null, path: null, done: 0, error: null, upload: null });
     this.changed();
     void this.pump();
   }
@@ -120,6 +122,7 @@ export class StartFiles {
     this.changed();
     const name = entry.file.name || "file";
     const id = crypto.randomUUID();
+    entry.upload = id;
     const gone = () => !this.pending.includes(entry) || this.where !== where;
     followUpload(id, ({ done }) => { entry.done = done; this.changed(); });
 
@@ -152,6 +155,7 @@ export class StartFiles {
         this.failed(entry.error);
       }
     } finally {
+      entry.upload = null;
       unfollowUpload(id);
     }
 
@@ -159,6 +163,7 @@ export class StartFiles {
   }
 
   private discard(entry: PendingFile) {
+    if (entry.upload) void invoke("agent_upload_cancel", { id: entry.upload }).catch(() => {});
     if (entry.at && entry.path) this.removeUpload(entry.at.machine, entry.path);
     entry.at = null;
     entry.path = null;
