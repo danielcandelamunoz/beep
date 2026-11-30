@@ -165,16 +165,11 @@ impl Repo {
         peer: &EndpointId,
         tips: &[BranchTip],
     ) -> Result<Vec<BranchTip>> {
-        let prefix = format!("refs/remotes/beep/{peer}/");
-        let held = self
-            .refs()?
+        let held: HashMap<_, _> = self
+            .cached_branches(peer)?
             .into_iter()
-            .filter_map(|reference| {
-                let name = reference.found.path.trim_start_matches(".git/");
-                let branch = name.strip_prefix(&prefix)?;
-                Some((format!("{HEADS}{branch}"), reference.oid))
-            })
-            .collect::<HashMap<_, _>>();
+            .map(|tip| (tip.name, tip.commit))
+            .collect();
 
         let changed = tips
             .iter()

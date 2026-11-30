@@ -1,7 +1,9 @@
 //! Per-project Syncthing exclusions, stored in the shared folder's ignore file.
 
+#[cfg(test)]
+use super::real;
 use super::stignore::{BEGIN, END};
-use super::{Gui, Managed, Syncthing, TIMEOUT, get, query_value, real, timeout};
+use super::{Gui, Syncthing, TIMEOUT, get, query_value, syncthing, timeout};
 use anyhow::{Context, Result, bail};
 use beep_proto::node::sync::SyncthingFiles;
 use serde::{Deserialize, Serialize};
@@ -21,41 +23,8 @@ impl Syncthing {
         folder: &Path,
         enabled: Option<bool>,
     ) -> Result<SyncthingFiles> {
-        let folder = folder.to_owned();
-        let folder = tokio::task::spawn_blocking(move || real(&folder)).await?;
-        let listed = match self.gui().await {
-            Ok(gui) => match timeout(TIMEOUT, super::fetch(&gui)).await {
-                Ok(Ok(mut raw)) => {
-                    for folder in &mut raw {
-                        folder.paused = false;
-                    }
-
-                    let home = self.home.clone();
-                    Some(
-                        tokio::task::spawn_blocking(move || super::resolve(raw, home.as_deref()))
-                            .await?,
-                    )
-                }
-                _ => None,
-            },
-            Err(_) => None,
-        };
-        let managed = match listed {
-            Some(listed) => listed
-                .iter()
-                .filter(|share| share.holds(&folder.to_string_lossy()))
-                .max_by_key(|share| share.path.len())
-                .map(|share| Managed {
-                    id: Some(share.id.clone()),
-                    label: share.name().to_owned(),
-                    root: share.path.clone().into(),
-                }),
-            None => {
-                let folder = folder.clone();
-                let home = self.home.clone();
-                tokio::task::spawn_blocking(move || super::marked(&folder, home.as_deref())).await?
-            }
-        };
+        let listed = syncthing::folders_with(&self.homes, self.home.as_deref(), true).await;
+        let (folder, managed) = self.find_managed(folder, listed).await?;
         let Some(managed) = managed else {
             return Ok(SyncthingFiles {
                 available: false,

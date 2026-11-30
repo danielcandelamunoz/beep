@@ -17,10 +17,6 @@ pub(super) fn read(
     scope: Scope,
     start: Option<i64>,
 ) -> Result<()> {
-    if !scope.unit_path()?.exists() {
-        bail!("the node's service is not installed here: there is no {UNIT}");
-    }
-
     let since = match start {
         Some(start) => format!("@{start}"),
         None => format!("-{}s", options.since.as_secs()),

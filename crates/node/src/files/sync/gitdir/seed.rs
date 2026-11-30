@@ -1,6 +1,6 @@
 //! Recovery objects stay local even when a new machine imports this repository.
 
-use super::{GIT, RefNow, Repo};
+use super::{GIT, RefNow, Repo, is_hex};
 use crate::files::sync::disk::{Found, Stat};
 use anyhow::{Context, Result};
 use std::{fs, io::Write, path::Path, process::Stdio};
@@ -27,7 +27,7 @@ impl Repo {
             .and_then(|b| serde_json::from_slice(&b).ok());
         let pack = match cached.filter(|(saved, pack)| {
             saved == &key
-                && valid_pack(pack)
+                && is_hex(pack)
                 && cache.join(format!("pack-{pack}.pack")).is_file()
                 && cache.join(format!("pack-{pack}.idx")).is_file()
         }) {
@@ -52,7 +52,7 @@ impl Repo {
                     "Git could not prepare the committed checkout for import"
                 );
                 let pack = String::from_utf8(output.stdout)?.trim().to_owned();
-                anyhow::ensure!(valid_pack(&pack), "Git returned an invalid pack name");
+                anyhow::ensure!(is_hex(&pack), "Git returned an invalid pack name");
                 crate::fs::note::write_json(&manifest, &(key, &pack))?;
                 pack
             }
@@ -64,7 +64,7 @@ impl Repo {
             let name = name.to_string_lossy();
 
             if let Some((old, ext)) = name.strip_prefix("pack-").and_then(|s| s.rsplit_once('.'))
-                && valid_pack(old)
+                && is_hex(old)
                 && old != pack
                 && matches!(ext, "pack" | "idx")
             {
@@ -84,8 +84,4 @@ impl Repo {
             })
             .collect()
     }
-}
-
-fn valid_pack(name: &str) -> bool {
-    matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit())
 }

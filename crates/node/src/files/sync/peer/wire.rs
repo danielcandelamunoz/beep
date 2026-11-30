@@ -27,9 +27,6 @@ const MAX_PACK: u64 = 2 << 30;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub(super) enum Request {
-    Handoff {
-        project: String,
-    },
     /// Sends `project`'s changes after `since`, when `replica` is the
     /// peer's replica, or all of them, then each change as it happens.
     Pull {
@@ -68,9 +65,6 @@ pub(super) enum Request {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub(super) enum Reply {
-    Handoff {
-        snapshot: beep_proto::node::sync::HandoffSnapshot,
-    },
     /// Sent first: the commit the peer's checkout is at, if it has one.
     Head {
         commit: Option<Oid>,
@@ -134,7 +128,9 @@ pub(super) async fn receive_objects(
         scope,
     } = want;
     // Peers before `haves` read only `have`: the closest commit.
-    let have = haves.first().copied();
+    let mut haves = haves.into_iter();
+    let have = haves.next();
+    let haves = haves.collect();
     let request = match scope {
         ObjectScope::Checkout => Request::GitObjects {
             project: shared.name().to_owned(),

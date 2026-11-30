@@ -4,7 +4,7 @@
 //! Syncthing is not kept in step, so Beep syncs it until Syncthing resumes it.
 
 use crate::machine::env::syncthing::{
-    self, CHANGE_WAIT, Gui, TIMEOUT, fetch, get, query_value, real, request, resolve,
+    self, CHANGE_WAIT, Gui, TIMEOUT, get, query_value, real, request,
 };
 use anyhow::{Context, Result};
 use beep_proto::node::SyncthingFolder;
@@ -123,17 +123,30 @@ impl Syncthing {
             .unwrap_or_default()
     }
 
-    async fn decide(&self, folder: &Path, listed: Option<Vec<SyncthingFolder>>) -> Option<Managed> {
+    async fn find_managed(
+        &self,
+        folder: &Path,
+        listed: Option<Vec<SyncthingFolder>>,
+    ) -> Result<(PathBuf, Option<Managed>)> {
         let folder = folder.to_owned();
         let home = self.home.clone();
-        let decided = spawn_blocking(move || {
+        Ok(spawn_blocking(move || {
             let folder = real(&folder);
             let home = home.as_deref().map(real);
             let managed = match listed {
                 Some(listed) => holding(&listed, &folder),
                 None => marked(&folder, home.as_deref()),
             };
+            (folder, managed)
+        })
+        .await?)
+    }
 
+    async fn decide(&self, folder: &Path, listed: Option<Vec<SyncthingFolder>>) -> Option<Managed> {
+        let Ok((folder, managed)) = self.find_managed(folder, listed).await else {
+            return None;
+        };
+        spawn_blocking(move || {
             if let Some(managed) = &managed
                 && let Err(e) = protect_checkout(&managed.root)
             {
@@ -144,15 +157,9 @@ impl Syncthing {
                 !stignore::project_ignored(&folder, &managed.root).unwrap_or(false)
             })
         })
-        .await;
-
-        match decided {
-            Ok(managed) => managed,
-            Err(e) => {
-                log::warn!("the Syncthing check did not finish: {e}");
-                None
-            }
-        }
+        .await
+        .ok()
+        .flatten()
     }
 }
 

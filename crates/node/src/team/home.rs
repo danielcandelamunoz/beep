@@ -7,7 +7,7 @@ use crate::{
     process::spawn_env,
     process::{tail, tool_command},
 };
-use beep_mesh::{Key, Mesh};
+use beep_mesh::Mesh;
 use beep_projects::{
     commands::{OpenIssue, parse_open_issues, parse_open_prs},
     github_owner_var,
@@ -21,10 +21,7 @@ use beep_projects::{
 };
 use beep_proto::{
     GITHUB_ENV_VAR, lenient,
-    node::{
-        mesh_state::{Place, ProjectRecord, StateValue},
-        tools::TeamInviteArgs,
-    },
+    node::tools::TeamInviteArgs,
     team::{ContactRecord, ForgeLogin, TeamRepo},
 };
 use futures::future::BoxFuture;
@@ -150,22 +147,7 @@ pub(crate) fn picks_up(mesh: &Mesh, repo: &TeamRepo) -> bool {
 
 pub(crate) fn read(mesh: &Mesh) -> Home {
     let me = mesh.me();
-    let mut records = BTreeMap::new();
-    let mut places: BTreeMap<String, Vec<(EndpointId, Place)>> = BTreeMap::new();
-
-    for (key, bytes) in mesh.scan("project/") {
-        let Key::Project(name) = key else { continue };
-
-        if let Some((project, machine)) = name.rsplit_once('/')
-            && let Ok(machine) = machine.parse::<EndpointId>()
-            && let Ok(place) = Place::from_bytes(&bytes)
-        {
-            let places = places.entry(project.to_owned()).or_default();
-            places.push((machine, place));
-        } else if let Ok(record) = ProjectRecord::from_bytes(&bytes) {
-            records.insert(name, record);
-        }
-    }
+    let (records, mut places) = crate::membership::scan_projects(mesh);
 
     let projects = records
         .into_iter()

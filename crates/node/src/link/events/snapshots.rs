@@ -743,13 +743,13 @@ impl Snapshots {
                     .as_ref()
                     .filter(|_| after != 0)
                     .and_then(|before| {
-                        if self.deltas && lists_sessions(&key) {
-                            delta_of(before, &value, after)
-                        } else if self.query_deltas && lists_external(&key) {
-                            external_delta_of(before, &value, after)
-                        } else {
-                            None
-                        }
+                        delta_of(
+                            before,
+                            &value,
+                            after,
+                            self.deltas && lists_sessions(&key),
+                            self.query_deltas && lists_external(&key),
+                        )
                     });
                 entry.bytes = bytes;
                 entry.previous = Some(value.clone());
@@ -872,36 +872,33 @@ fn shown(key: &Key, value: Value) -> Value {
     }
 }
 
-/// What takes the session list `before` to `now`, when that is less to send
-/// than `now`.
-fn delta_of(before: &Value, now: &Value, after: u64) -> Option<Value> {
+/// What takes the session or external-session list `before` to `now`, when
+/// that is less to send than `now`.
+fn delta_of(
+    before: &Value,
+    now: &Value,
+    after: u64,
+    sessions: bool,
+    external: bool,
+) -> Option<Value> {
     let (Value::Sessions(before), Value::Sessions(now)) = (before, now) else {
         return None;
     };
-    let (SessionsReply::Sessions { sessions: before }, SessionsReply::Sessions { sessions: now }) =
-        (before.as_ref(), now.as_ref())
-    else {
-        return None;
-    };
-    let delta = SessionsDelta::between(before, now, after);
-
-    (delta.changed.len() < now.len()).then(|| Value::SessionsDelta(Box::new(delta)))
-}
-
-/// What takes the external session list `before` to `now`, when that is less
-/// to send than `now`.
-fn external_delta_of(before: &Value, now: &Value, after: u64) -> Option<Value> {
-    let (Value::Sessions(before), Value::Sessions(now)) = (before, now) else {
-        return None;
-    };
-    let (SessionsReply::External { sessions: before }, SessionsReply::External { sessions: now }) =
-        (before.as_ref(), now.as_ref())
-    else {
-        return None;
-    };
-    let delta = ExternalDelta::between(before, now, after);
-
-    (delta.changed.len() < now.len()).then(|| Value::ExternalDelta(Box::new(delta)))
+    match (before.as_ref(), now.as_ref()) {
+        (SessionsReply::Sessions { sessions: b }, SessionsReply::Sessions { sessions: n })
+            if sessions =>
+        {
+            let delta = SessionsDelta::between(b, n, after);
+            (delta.changed.len() < n.len()).then(|| Value::SessionsDelta(Box::new(delta)))
+        }
+        (SessionsReply::External { sessions: b }, SessionsReply::External { sessions: n })
+            if external =>
+        {
+            let delta = ExternalDelta::between(b, n, after);
+            (delta.changed.len() < n.len()).then(|| Value::ExternalDelta(Box::new(delta)))
+        }
+        _ => None,
+    }
 }
 
 fn is_unkeyed_agent(topic: &Topic) -> bool {
@@ -957,16 +954,10 @@ async fn read_value(offers: Offers, caller: iroh::EndpointId, read: Read) -> Res
                 _ => bail!("unexpected snapshot reply"),
             }
         }
-        Read::SignIn { tool } => {
-            let state = ask(
-                &beep_proto::node::sign_in::Request::State { tool },
-                crate::machine::sign_in::serve,
-            )
-            .await?;
-            Ok(Value::SignIn(
-                state.context("sign-in state closed without a reply")?,
-            ))
-        }
+        Read::SignIn { tool } => Ok(Value::SignIn(
+            crate::machine::sign_in::answer(beep_proto::node::sign_in::Request::State { tool })
+                .await,
+        )),
         Read::Process(request) => Ok(Value::Process(
             crate::run::tasks::answer(crate::run::tasks::Table::Shared, request).await,
         )),

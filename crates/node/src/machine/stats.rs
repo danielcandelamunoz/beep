@@ -168,7 +168,12 @@ async fn memory() -> Result<Memory> {
         let meminfo = tokio::fs::read_to_string("/proc/meminfo")
             .await
             .context("/proc/meminfo")?;
-        meminfo_memory(&meminfo).context("/proc/meminfo has no MemTotal or MemAvailable")
+        let (total_mb, Some(used_mb)) =
+            env::meminfo_mb(&meminfo).context("/proc/meminfo has no MemTotal or MemAvailable")?
+        else {
+            anyhow::bail!("/proc/meminfo has no MemTotal or MemAvailable");
+        };
+        Ok(Memory { used_mb, total_mb })
     }
 }
 
@@ -177,22 +182,6 @@ async fn memory() -> Result<Memory> {
     let (used_mb, total_mb) = crate::machine::env::windows_memory_mb()?;
 
     Ok(Memory { used_mb, total_mb })
-}
-
-#[cfg_attr(windows, allow(dead_code))]
-/// Used and total memory from `/proc/meminfo`, which gives kB. Used is
-/// what the kernel cannot hand out without swapping.
-fn meminfo_memory(meminfo: &str) -> Option<Memory> {
-    let field = |name: &str| -> Option<u64> {
-        let line = meminfo.lines().find(|line| line.starts_with(name))?;
-        line[name.len()..].split_whitespace().next()?.parse().ok()
-    };
-    let total_kb = field("MemTotal:")?;
-    let available_kb = field("MemAvailable:")?;
-    Some(Memory {
-        used_mb: total_kb.saturating_sub(available_kb) / 1024,
-        total_mb: total_kb / 1024,
-    })
 }
 
 #[cfg_attr(windows, allow(dead_code))]

@@ -3,7 +3,6 @@
 //! running it, as rerunning `install.sh` or `install.ps1` does.
 
 mod archive;
-mod http;
 mod install;
 pub mod reexec;
 mod release;
@@ -16,9 +15,8 @@ use crate::{
     upkeep::restart::{self, Drained},
 };
 use beep_proto::node::update::ReleaseChannel;
-use http::{base, client};
 use install::this_binary;
-use release::{Newest, download, newest, said};
+use release::{Newest, base, client, download, newest, said};
 use std::{
     cmp::Ordering,
     path::{Path, PathBuf},
@@ -113,16 +111,9 @@ async fn restarted(
 }
 
 /// The version of the node running from `dir`, if one runs and says it.
-#[cfg(feature = "cli")]
 async fn running(dir: &Path) -> Option<Version> {
     let status = crate::upkeep::local_status(dir).await.ok()??;
     status.version.parse().ok()
-}
-
-/// Only the CLI reads the running node.
-#[cfg(not(feature = "cli"))]
-async fn running(_dir: &Path) -> Option<Version> {
-    None
 }
 
 /// Asks the running node to finish its agents' turns,

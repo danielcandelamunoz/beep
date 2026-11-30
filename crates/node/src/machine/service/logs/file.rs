@@ -20,15 +20,9 @@ struct LogFiles {
 
 #[cfg(target_os = "linux")]
 fn files(_cutoff: i64) -> Result<LogFiles> {
-    use crate::machine::service::initd::{LOG, SCRIPT};
-
-    if !std::path::Path::new(SCRIPT).exists() {
-        bail!("the node's service is not installed here: there is no {SCRIPT}");
-    }
-
     Ok(LogFiles {
         older: Vec::new(),
-        current: PathBuf::from(LOG),
+        current: PathBuf::from(crate::machine::service::initd::LOG),
     })
 }
 

@@ -175,9 +175,11 @@ pub(super) fn validate(name: &str, args: &Value) -> Result<(), String> {
                 let listed = listed.as_array().ok_or("Invalid tool catalog")?;
                 for tool in listed.iter().chain(&team()) {
                     let name = tool["name"].as_str().ok_or("Tool has no name")?;
-                    let v = jsonschema::validator_for(&tool["inputSchema"])
-                        .map_err(|e| e.to_string())?;
-                    validators.insert(name.to_owned(), v);
+                    if !validators.contains_key(name) {
+                        let v = jsonschema::validator_for(&tool["inputSchema"])
+                            .map_err(|e| e.to_string())?;
+                        validators.insert(name.to_owned(), v);
+                    }
                 }
             }
 

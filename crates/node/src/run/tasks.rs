@@ -431,14 +431,10 @@ impl Entry {
 
     fn status(&self) -> Reply {
         // Before the lines: the final state is set after the last of them.
-        let state = watched::read(&self.state, |state| *state);
+        let task = self.task();
         let shared = lock(&self.shared);
         Reply::Status {
-            task: Task {
-                id: self.id,
-                command: self.command.clone(),
-                state,
-            },
+            task,
             lines: shared.lines.iter().cloned().collect(),
             earlier: shared.earlier,
         }
@@ -482,32 +478,16 @@ async fn follow(
     state_tx: watch::Sender<TaskState>,
     deadline: Option<Instant>,
 ) {
-    let deadline = async {
-        match deadline {
-            Some(deadline) => sleep_until(deadline).await,
-            None => std::future::pending().await,
-        }
-    };
-    tokio::pin!(deadline);
-    let mut stdout = BufReader::new(stdout);
-    let mut line = Vec::new();
-    // Past the first piece of a long line: the rest is dropped, as `keep`
-    // only holds the start of a line anyway.
-    let mut cut = false;
-    let mut stopped = false;
+    let read_and_wait = async {
+        let mut stdout = BufReader::new(stdout);
+        let mut line = Vec::new();
+        // Past the first piece of a long line: the rest is dropped, as `keep`
+        // only holds the start of a line anyway.
+        let mut cut = false;
 
-    loop {
-        line.clear();
-        tokio::select! {
-            () = &mut deadline => {
-                stopped = true;
-                break;
-            }
-            () = stop.cancelled() => {
-                stopped = true;
-                break;
-            }
-            read = read_piece(&mut stdout, &mut line) => match read {
+        loop {
+            line.clear();
+            match read_piece(&mut stdout, &mut line).await {
                 Ok(0) => break,
                 Ok(_) => {
                     if !cut {
@@ -519,30 +499,33 @@ async fn follow(
                     log::debug!("reading a background task failed: {e}");
                     break;
                 }
-            },
+            }
         }
-    }
 
-    let state = if stopped {
-        leader.stop(STOP_GRACE).await;
-        TaskState::Stopped
-    } else {
-        tokio::select! {
-            () = &mut deadline => {
-                leader.stop(STOP_GRACE).await;
-                TaskState::Stopped
-            }
-            () = stop.cancelled() => {
-                leader.stop(STOP_GRACE).await;
-                TaskState::Stopped
-            }
-            status = leader.child_mut().wait() => match status {
-                Ok(status) => TaskState::Exited { code: status.code() },
-                Err(e) => {
-                    log::warn!("could not wait for a background task: {e}");
-                    TaskState::Exited { code: None }
-                }
+        match leader.child_mut().wait().await {
+            Ok(status) => TaskState::Exited {
+                code: status.code(),
             },
+            Err(e) => {
+                log::warn!("could not wait for a background task: {e}");
+                TaskState::Exited { code: None }
+            }
+        }
+    };
+    let state = tokio::select! {
+        state = read_and_wait => state,
+        () = async {
+            match deadline {
+                Some(deadline) => sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
+        } => {
+            leader.stop(STOP_GRACE).await;
+            TaskState::Stopped
+        }
+        () = stop.cancelled() => {
+            leader.stop(STOP_GRACE).await;
+            TaskState::Stopped
         }
     };
     state_tx.send_replace(state);

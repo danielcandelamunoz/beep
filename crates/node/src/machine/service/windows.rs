@@ -198,7 +198,7 @@ fn task_xml(launch: &Launch, user: &str, conhost: &Path, log: &Path) -> String {
             plain(log),
             "--with-parent".to_owned(),
         ])
-        .chain(launch.args_shown(plain))
+        .chain(launch.args())
         .map(|arg| quote_arg(&arg))
         .collect::<Vec<_>>()
         .join(" ");

@@ -7,7 +7,7 @@
 //! folders with a time limit.
 
 use beep_node::files::{Folders, syncthing::Syncthing, transfer::Transfers};
-use beep_proto::node::sync::{Keep, Project, ProjectStatus, Refused, Rule, State};
+use beep_proto::node::sync::{Keep, Project, ProjectStatus, Refused, State};
 use beep_proto::watched;
 use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
 use std::{
@@ -232,24 +232,6 @@ fn data(len: usize, seed: u8) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_node_does_not_count_a_peer_it_cannot_reach_as_caught_up() {
-    let (mut a, b) = pair().await;
-    let a_id = a.addr().id;
-    a.stop().await;
-    let waited = timeout(
-        Duration::from_secs(3),
-        b.running().transfers.syncs().have_all_from(
-            PROJECT,
-            &a_id,
-            tokio::time::Instant::now(),
-            |_| {},
-        ),
-    )
-    .await;
-    assert!(waited.is_err(), "it ended without hearing from the peer");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_folder_syncs_both_ways_and_build_output_stays() {
     let (a, b) = pair().await;
     a.pause(&b, true).await;
@@ -305,21 +287,6 @@ async fn a_folder_syncs_both_ways_and_build_output_stays() {
         ["Cargo.toml", "assets/big.bin", "src/main.rs"]
     );
 
-    let skipped = a
-        .running()
-        .transfers
-        .syncs()
-        .skipped(PROJECT, 100)
-        .await
-        .unwrap();
-    let target = skipped
-        .paths
-        .iter()
-        .find(|path| path.path == "target")
-        .expect("target is listed as left out");
-    assert!(target.folder);
-    assert_eq!(target.rule, Rule::Default);
-    assert_eq!(target.marker.as_deref(), Some("Cargo.toml"));
     let status = a.running().transfers.syncs().status();
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].files, 3);
@@ -540,11 +507,8 @@ async fn a_folder_replaced_while_syncing_starts_over_and_deletes_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_taken_out_of_a_project_stops_getting_its_changes() {
     let (a, b) = pair().await;
+    synced_file(&a, &b).await;
     let syncs = a.running().transfers.syncs();
-    eventually("the second node to pull from the first", || {
-        syncs.pulls_served() == 1
-    })
-    .await;
     // The first node syncs the project with nobody now.
     let refused = syncs
         .configure(vec![Project {
@@ -556,8 +520,9 @@ async fn a_node_taken_out_of_a_project_stops_getting_its_changes() {
         }])
         .await;
     assert!(refused.is_empty(), "{refused:?}");
-    eventually("the pull to end", || syncs.pulls_served() == 0).await;
-    drop(b);
+    write(&a.path("after.txt"), "secret");
+    b.running().transfers.syncs().rescan(PROJECT).await.unwrap();
+    assert!(!b.path("after.txt").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1019,18 +984,13 @@ async fn file_round(source: &Node, target: &Node) {
         .rescan(PROJECT)
         .await
         .unwrap();
-    timeout(
-        LIMIT,
-        target.running().transfers.syncs().have_all_from(
-            PROJECT,
-            &source.addr().id,
-            tokio::time::Instant::now(),
-            |_| {},
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    target
+        .running()
+        .transfers
+        .syncs()
+        .rescan(PROJECT)
+        .await
+        .unwrap();
 }
 
 async fn in_step(a: &Node, b: &Node) {
@@ -2360,18 +2320,7 @@ async fn concurrent_ignored_model_edits_keep_both_versions_and_can_be_resolved()
     })
     .await;
     let name = beep_proto::node::sync::ignored_project(PROJECT, "assets/models");
-    timeout(
-        LIMIT,
-        a.running().transfers.syncs().have_all_from(
-            &name,
-            &b.addr().id,
-            tokio::time::Instant::now(),
-            |_| {},
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    a.running().transfers.syncs().rescan(&name).await.unwrap();
     let conflict = ignored_status(&a).conflicts[0].clone();
     a.running()
         .transfers

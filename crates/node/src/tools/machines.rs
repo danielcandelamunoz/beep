@@ -37,29 +37,6 @@ const MAX_SEND: usize = 20;
 /// How often a session is shown how far its files have gone.
 const SHOW_SENT_EVERY: Duration = Duration::from_secs(1);
 
-/// The refusal for a `remote_run` that names, by name or id, the machine the
-/// agent runs on: it runs commands on other machines only.
-pub(super) fn run_here(mesh: &Mesh, request: &Request) -> Option<Reply> {
-    if request.tool != Tool::RunOn {
-        return None;
-    }
-
-    let args: Value = serde_json::from_str(&request.args).ok()?;
-    let named = args.get("machine")?.as_str()?.trim();
-    let me = mesh.me();
-    let here = machines(mesh).into_iter().find(|m| m.id == me)?;
-
-    if here.name != command_name(named) && named != me.to_string() {
-        return None;
-    }
-
-    Some(fail(format!(
-        "{REMOTE_RUN} runs a command on another machine; {} is this machine. Run the \
-         command here with your own shell tool.",
-        here.name
-    )))
-}
-
 /// The reply for `request`, a tool between the machines of `mesh`.
 pub(super) async fn call(node: &Node, mesh: &Mesh, request: &Request) -> Reply {
     dispatch(node, mesh, request).await.unwrap_or_else(fail)
@@ -79,6 +56,12 @@ async fn dispatch(node: &Node, mesh: &Mesh, request: &Request) -> Result<Reply, 
 
             if request.tool == Tool::SendFiles {
                 send_files(node, mesh, &target, request, &args).await
+            } else if target.id == mesh.me() {
+                Err(format!(
+                    "{REMOTE_RUN} runs a command on another machine; {} is this machine. Run the \
+                     command here with your own shell tool.",
+                    target.name
+                ))
             } else {
                 Ok(to_machine(node, mesh, &target, request).await)
             }

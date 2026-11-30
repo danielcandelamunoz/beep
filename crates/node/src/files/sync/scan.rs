@@ -7,7 +7,6 @@ use super::{
     gitdir,
     rules::{Rules, Skip},
 };
-use crate::fs::fsat;
 use anyhow::{Context, Result, ensure};
 use beep_proto::node::sync::{Rule, SkippedPath};
 use iroh_blobs::{
@@ -19,7 +18,6 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
 };
-use tokio::task::spawn_blocking;
 
 /// The most files one project syncs, and their bytes. A bigger project
 /// should be pinned to its machine.
@@ -283,10 +281,7 @@ pub(super) async fn import_copy(store: &Store, found: &Found) -> Result<TempTag>
 
 async fn import_as(store: &Store, found: &Found, mode: ImportMode) -> Result<TempTag> {
     let identity = found.stat.id();
-    let check = |path: PathBuf| async move {
-        spawn_blocking(move || fsat::check_same(&path, identity)).await?
-    };
-    check(found.abs.clone()).await?;
+    crate::files::place::check_same(&found.abs, identity).await?;
     let tag = store
         .blobs()
         .add_path_with_opts(AddPathOptions {
@@ -297,7 +292,7 @@ async fn import_as(store: &Store, found: &Found, mode: ImportMode) -> Result<Tem
         .temp_tag()
         .await
         .with_context(|| format!("hashing {}", found.path))?;
-    check(found.abs.clone()).await?;
+    crate::files::place::check_same(&found.abs, identity).await?;
     Ok(tag)
 }
 

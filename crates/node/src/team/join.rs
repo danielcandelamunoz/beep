@@ -64,8 +64,8 @@ pub(super) struct Sent {
 pub(crate) async fn answer(link: Option<&TeamLink>, request: &Request) -> Reply {
     let joined = async {
         let link = link.ok_or("Teams are joined from a desktop of the mesh")?;
-        let args: TeamJoinArgs = serde_json::from_str(&request.args)
-            .map_err(|e| format!("The arguments do not fit: {e}"))?;
+        let args: TeamJoinArgs = crate::agents::reply::parse(&request.args)
+            .map_err(|e| format!("The arguments do not fit: {e:#}"))?;
         let ticket = TeamTicket::parse(&args.ticket).map_err(|e| e.to_string())?;
         let checkout = checkout_for(link, &ticket.repo)
             .await
@@ -79,11 +79,8 @@ pub(crate) async fn answer(link: Option<&TeamLink>, request: &Request) -> Reply 
     };
 
     match joined.await {
-        Ok(text) => Reply::Done {
-            text,
-            failed: false,
-        },
-        Err(text) => Reply::Done { text, failed: true },
+        Ok(text) => crate::agents::reply::ok(text),
+        Err(text) => crate::agents::reply::fail(text),
     }
 }
 

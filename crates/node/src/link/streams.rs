@@ -369,7 +369,7 @@ pub(super) async fn serve_open(
                     Who::Everything(_) => super::events::Reach::Whole,
                     Who::Node { .. } => super::events::Reach::Node,
                 };
-                super::subscriptions::serve_open(tx, rx, offers, who.id(), local, reach).await
+                super::events::serve_open(tx, rx, offers, who.id(), local, reach).await
             }
             SessionProtocol::Events => super::events::serve(tx, rx, offers, who.id(), local).await,
             SessionProtocol::AgentFollow => {

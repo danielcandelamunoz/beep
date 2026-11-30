@@ -193,37 +193,25 @@ impl Syncs {
     pub async fn handoff_snapshot(&self, project: &str) -> Result<HandoffSnapshot> {
         let project = project.to_owned();
         self.change("handoff_snapshot", move |syncs| async move {
-            syncs.do_handoff_snapshot(&project).await
+            let _gate = syncs.inner.projects.gate(&project).await;
+            let root = syncs.handoff_root(&project).await?;
+            spawn_blocking(move || snapshot(&root)).await?
         })
         .await
         .unwrap_or_else(|why| bail!(why))
-    }
-
-    pub(super) async fn do_handoff_snapshot(&self, project: &str) -> Result<HandoffSnapshot> {
-        let _gate = self.inner.projects.gate(project).await;
-        let root = self.handoff_root(project).await?;
-        spawn_blocking(move || snapshot(&root)).await?
     }
 
     /// Applies a handoff only to a clean checkout at its exact base commit.
     pub async fn handoff_apply(&self, project: &str, snapshot: HandoffSnapshot) -> Result<()> {
         let project = project.to_owned();
         self.change("handoff_apply", move |syncs| async move {
-            syncs.do_handoff_apply(&project, snapshot).await
+            let _gate = syncs.inner.projects.gate(&project).await;
+            let root = syncs.handoff_root(&project).await?;
+            spawn_blocking(move || apply(&root, snapshot)).await??;
+            Ok(())
         })
         .await
         .unwrap_or_else(|why| bail!(why))
-    }
-
-    pub(super) async fn do_handoff_apply(
-        &self,
-        project: &str,
-        snapshot: HandoffSnapshot,
-    ) -> Result<()> {
-        let _gate = self.inner.projects.gate(project).await;
-        let root = self.handoff_root(project).await?;
-        spawn_blocking(move || apply(&root, snapshot)).await??;
-        Ok(())
     }
 }
 

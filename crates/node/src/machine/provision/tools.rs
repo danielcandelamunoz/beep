@@ -21,6 +21,8 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// A tool the node installs when the machine lacks it.
 pub(super) struct Pinned {
     pub(super) name: &'static str,
+    release: Option<(Tool, &'static str)>,
+    sums: &'static [(&'static str, &'static str, &'static str)],
     assets: &'static [Asset],
 }
 
@@ -40,78 +42,64 @@ struct Asset {
 /// gh 2.103.3, from <https://github.com/cli/cli/releases>.
 const GH: Pinned = Pinned {
     name: "gh",
-    assets: &[
-        Asset {
-            os: "linux",
-            arch: "x86_64",
-            url: "https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz",
-            sha256: "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d",
-            member: Some("gh_2.103.3_linux_amd64/bin/gh"),
-        },
-        Asset {
-            os: "linux",
-            arch: "aarch64",
-            url: "https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_arm64.tar.gz",
-            sha256: "ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63",
-            member: Some("gh_2.103.3_linux_arm64/bin/gh"),
-        },
-        Asset {
-            os: "macos",
-            arch: "x86_64",
-            url: "https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_macOS_amd64.zip",
-            sha256: "a2f86418f4350ae6e9ec60d5000bdf7665728436946a97fc27fe50e6ae752682",
-            member: Some("gh_2.103.3_macOS_amd64/bin/gh"),
-        },
-        Asset {
-            os: "macos",
-            arch: "aarch64",
-            url: "https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_macOS_arm64.zip",
-            sha256: "d700207eae9ae98fe2b89535c2c087c07823d4628c56364695a5a07ef311c062",
-            member: Some("gh_2.103.3_macOS_arm64/bin/gh"),
-        },
+    release: Some((Tool::Gh, "2.103.3")),
+    sums: &[
+        (
+            "linux",
+            "x86_64",
+            "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d",
+        ),
+        (
+            "linux",
+            "aarch64",
+            "ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63",
+        ),
+        (
+            "macos",
+            "x86_64",
+            "a2f86418f4350ae6e9ec60d5000bdf7665728436946a97fc27fe50e6ae752682",
+        ),
+        (
+            "macos",
+            "aarch64",
+            "d700207eae9ae98fe2b89535c2c087c07823d4628c56364695a5a07ef311c062",
+        ),
     ],
+    assets: &[],
 };
 
 /// teacli 1.0.13, the Forgejo and Gitea command line.
 const TEACLI: Pinned = Pinned {
     name: "teacli",
-    assets: &[
-        Asset {
-            os: "linux",
-            arch: "x86_64",
-            url: "https://github.com/rayfish/teacli/releases/download/v1.0.13/teacli-linux-amd64",
-            sha256: "6592bcb433b4d58227c8c93edfe1594412809f9f2a170ced723c21d50ba19af3",
-            member: None,
-        },
-        Asset {
-            os: "linux",
-            arch: "aarch64",
-            url: "https://github.com/rayfish/teacli/releases/download/v1.0.13/teacli-linux-arm64",
-            sha256: "715078187efdefa9f9edebce95572f5ad254a611acfa4904b6966089c7387077",
-            member: None,
-        },
-        Asset {
-            os: "macos",
-            arch: "x86_64",
-            url: "https://github.com/rayfish/teacli/releases/download/v1.0.13/teacli-darwin-amd64",
-            sha256: "9f8d3a5a58e7f59bed83c354dd958e2fb7f816675dea94a946868c6eb6013097",
-            member: None,
-        },
-        Asset {
-            os: "macos",
-            arch: "aarch64",
-            url: "https://github.com/rayfish/teacli/releases/download/v1.0.13/teacli-darwin-arm64",
-            sha256: "604d8f1ef3979bbdc92a4b361e108dd2f7a567505909f70ba551432d4463d2d0",
-            member: None,
-        },
-        Asset {
-            os: "windows",
-            arch: "x86_64",
-            url: "https://github.com/rayfish/teacli/releases/download/v1.0.13/teacli-windows-amd64.exe",
-            sha256: "e252d66f8d5d946ce3934e7256077a6e1d188eb1f92df6fdbcfb8762192fcacd",
-            member: None,
-        },
+    release: Some((Tool::Teacli, "1.0.13")),
+    sums: &[
+        (
+            "linux",
+            "x86_64",
+            "6592bcb433b4d58227c8c93edfe1594412809f9f2a170ced723c21d50ba19af3",
+        ),
+        (
+            "linux",
+            "aarch64",
+            "715078187efdefa9f9edebce95572f5ad254a611acfa4904b6966089c7387077",
+        ),
+        (
+            "macos",
+            "x86_64",
+            "9f8d3a5a58e7f59bed83c354dd958e2fb7f816675dea94a946868c6eb6013097",
+        ),
+        (
+            "macos",
+            "aarch64",
+            "604d8f1ef3979bbdc92a4b361e108dd2f7a567505909f70ba551432d4463d2d0",
+        ),
+        (
+            "windows",
+            "x86_64",
+            "e252d66f8d5d946ce3934e7256077a6e1d188eb1f92df6fdbcfb8762192fcacd",
+        ),
     ],
+    assets: &[],
 };
 
 pub(super) const PINNED: &[Pinned] = &[GH, TEACLI];
@@ -119,6 +107,8 @@ pub(super) const PINNED: &[Pinned] = &[GH, TEACLI];
 /// sccache 0.19.0, from <https://github.com/mozilla/sccache/releases>.
 pub(super) const SCCACHE: Pinned = Pinned {
     name: "sccache",
+    release: None,
+    sums: &[],
     assets: &[
         Asset {
             os: "linux",
@@ -166,28 +156,31 @@ pub(super) const SCCACHE: Pinned = Pinned {
 };
 
 impl Pinned {
-    fn asset(&self) -> Option<&'static Asset> {
-        self.assets
-            .iter()
-            .find(|asset| asset.os == env::consts::OS && asset.arch == env::consts::ARCH)
-    }
-
     /// Downloads, checks against the pinned SHA-256 and installs the tool
     /// as `bin/<name>`.
     pub(super) async fn install(&self, bin: &Path) -> Result<PathBuf> {
-        let asset = self.asset().with_context(|| {
-            format!(
-                "no {} release for {} {}",
-                self.name,
-                env::consts::OS,
-                env::consts::ARCH
-            )
-        })?;
-        let download = Download {
-            name: self.name,
-            url: asset.url.to_owned(),
-            sha256: Sha256Of::Pinned(asset.sha256),
-            member: asset.member.map(str::to_owned),
+        let (os, arch) = (env::consts::OS, env::consts::ARCH);
+        let download = if let Some((tool, version)) = self.release {
+            let &(_, _, sha256) = self
+                .sums
+                .iter()
+                .find(|(o, a, _)| *o == os && *a == arch)
+                .with_context(|| format!("no {} release for {os} {arch}", self.name))?;
+            let mut download = release(tool, version, os, arch)?;
+            download.sha256 = Sha256Of::Pinned(sha256);
+            download
+        } else {
+            let asset = self
+                .assets
+                .iter()
+                .find(|asset| asset.os == os && asset.arch == arch)
+                .with_context(|| format!("no {} release for {os} {arch}", self.name))?;
+            Download {
+                name: self.name,
+                url: asset.url.to_owned(),
+                sha256: Sha256Of::Pinned(asset.sha256),
+                member: asset.member.map(str::to_owned),
+            }
         };
         download.install(bin).await
     }
@@ -402,7 +395,7 @@ pub(crate) fn listed_sha256<'a>(sums: &'a str, file: &str) -> Option<&'a str> {
         let mut words = line.split_whitespace();
         let sha256 = words.next()?;
         let name = words.next()?.trim_start_matches('*');
-        (name == file).then_some(sha256)
+        (name == file && words.next().is_none()).then_some(sha256)
     })
 }
 

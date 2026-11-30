@@ -27,13 +27,7 @@ pub(super) fn verify(archive: &str, packed: &[u8], sums: &str) -> Result<(), Err
 
 /// The checksum `sums` lists for `archive`, in either `sha256sum` mode.
 fn expected_sum(archive: &str, sums: &str) -> Option<String> {
-    sums.lines().find_map(|line| {
-        let mut fields = line.split_whitespace();
-        let sum = fields.next()?;
-        let name = fields.next()?;
-        let named = name == archive || name.strip_prefix('*') == Some(archive);
-        (named && fields.next().is_none()).then(|| sum.to_ascii_lowercase())
-    })
+    crate::machine::provision::listed_sha256(sums, archive).map(str::to_ascii_lowercase)
 }
 
 /// The binary inside the release archive.

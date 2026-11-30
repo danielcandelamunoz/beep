@@ -148,10 +148,7 @@ fn described(distro: &DistroName, found: Option<&Found>) -> WslDistro {
                     .collect()
             })
             .unwrap_or_default(),
-        node: None,
-        machine_id: None,
-        kept: false,
-        problem: None,
         probed: found.is_some(),
+        ..WslDistro::default()
     }
 }

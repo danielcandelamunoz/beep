@@ -536,6 +536,24 @@ fn watches_files(topics: &[Topic]) -> bool {
         .any(|topic| matches!(topic.name(), "files" | "*"))
 }
 
+pub(super) async fn serve_open(
+    tx: LinkTx,
+    mut rx: LinkRx,
+    offers: Offers,
+    caller: iroh::EndpointId,
+    local: bool,
+    reach: Reach,
+) -> Result<()> {
+    let open = timeout(
+        super::peers::CHANNEL_OPEN_WAIT,
+        rx.recv::<beep_proto::node::subscriptions::Open>(),
+    )
+    .await??
+    .context("the subscription stream closed before opening")?;
+    let compress = open.compress && !tx.is_zstd();
+    serve_subscriptions(tx, rx, offers, caller, local, reach, compress).await
+}
+
 #[cfg(test)]
 #[path = "../tests/link_events.rs"]
 mod tests;

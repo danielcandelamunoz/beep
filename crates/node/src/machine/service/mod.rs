@@ -299,13 +299,8 @@ pub async fn parent_exited() -> Result<()> {
         tokio::task::spawn_blocking(move || parent::wait(&parent)).await??;
         Ok(())
     }
-    // The parent holds the other end, as a Windows node does for the node
-    // it runs in WSL.
     #[cfg(not(windows))]
-    {
-        tokio::io::copy(&mut tokio::io::stdin(), &mut tokio::io::sink()).await?;
-        Ok(())
-    }
+    std::future::pending().await
 }
 
 /// Restarts the installed service, if it runs `exe` (canonical, as

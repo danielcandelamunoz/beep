@@ -1,7 +1,13 @@
 //! Authenticated command, subscription and forward connections, and the
 //! node's ALPNs on a router.
 
-use super::{Offers, commands, forward, peers::Peers, streams, subscriptions};
+use super::{
+    Offers, commands,
+    events::{self, Reach},
+    forward,
+    peers::Peers,
+    streams,
+};
 use anyhow::Result;
 use beep_mesh::{JOIN_ALPN, PEER_ALPN};
 use beep_proto::node::{commands::Open, link};
@@ -127,7 +133,12 @@ async fn serve_stream(
     match channel {
         Channel::Commands => serve_commands(peers, offers, peer, mesh, send, recv).await,
         Channel::Subscriptions => {
-            subscriptions::serve_stream(peers, offers, peer, mesh, send, recv).await
+            let (tx, rx) = link(send, recv);
+            anyhow::ensure!(
+                peers.controller_allowed(peer, mesh),
+                "only a controller may subscribe"
+            );
+            events::serve_open(tx, rx, offers, peer, false, Reach::Whole).await
         }
         Channel::Forward => forward::serve_stream(peers, peer, mesh, send, recv).await,
     }

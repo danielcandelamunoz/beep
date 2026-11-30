@@ -21,7 +21,6 @@ use crate::{
     },
     fs::note,
     peer_stream::{CallFailed, over_the_mesh},
-    process::tool_command,
 };
 use beep_mesh::Mesh;
 use beep_projects::commands::OpenIssue;
@@ -795,18 +794,13 @@ pub(crate) async fn still_runs(mesh: &Mesh, card: &str) -> Option<bool> {
     Some(views.iter().any(|view| view.id == session))
 }
 
-const GIT_LIMIT: Duration = Duration::from_secs(5);
-
 /// The branch checked out in `folder`; `None` when detached or unknown.
 pub(crate) async fn branch_of(folder: &str) -> Option<String> {
-    let args = ["-C", folder, "rev-parse", "--abbrev-ref", "HEAD"].map(str::to_owned);
-    let out = timeout(GIT_LIMIT, tool_command("git", &args).output())
+    let path = PathBuf::from(folder);
+    tokio::task::spawn_blocking(move || crate::fs::git_read::place(&path)?.branch)
         .await
-        .ok()?
-        .ok()?;
-    let branch = String::from_utf8(out.stdout).ok()?.trim().to_owned();
-
-    (out.status.success() && !branch.is_empty() && branch != "HEAD").then_some(branch)
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]

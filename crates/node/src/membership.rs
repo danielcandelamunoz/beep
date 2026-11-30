@@ -129,13 +129,12 @@ pub(crate) fn team_record(mesh: &Mesh, repo: &TeamRepo) -> Option<TeamRecord> {
     on_team(&record, mesh).then_some(record)
 }
 
-/// The repository of the team whose project has the checkout `folder` is
-/// in here: the project whose place on this machine holds `folder`, the
-/// deepest one when several do, and only while this mesh is on its team.
-pub(crate) fn team_repo_of(mesh: &Mesh, folder: &Path) -> Option<TeamRepo> {
-    let me = mesh.me();
+pub(crate) type ProjectPlaces = BTreeMap<String, Vec<(EndpointId, Place)>>;
+
+/// The project records and places in the mesh, keyed by project name.
+pub(crate) fn scan_projects(mesh: &Mesh) -> (BTreeMap<String, ProjectRecord>, ProjectPlaces) {
     let mut records = BTreeMap::new();
-    let mut here: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut places: ProjectPlaces = BTreeMap::new();
 
     for (key, bytes) in mesh.scan("project/") {
         let Key::Project(name) = key else { continue };
@@ -144,13 +143,24 @@ pub(crate) fn team_repo_of(mesh: &Mesh, folder: &Path) -> Option<TeamRepo> {
             && let Ok(machine) = machine.parse::<EndpointId>()
             && let Ok(place) = Place::from_bytes(&bytes)
         {
-            if machine == me {
-                here.insert(project.to_owned(), PathBuf::from(&place.folder));
-            }
+            places
+                .entry(project.to_owned())
+                .or_default()
+                .push((machine, place));
         } else if let Ok(record) = ProjectRecord::from_bytes(&bytes) {
             records.insert(name, record);
         }
     }
+
+    (records, places)
+}
+
+/// The repository of the team whose project has the checkout `folder` is
+/// in here: the project whose place on this machine holds `folder`, the
+/// deepest one when several do, and only while this mesh is on its team.
+pub(crate) fn team_repo_of(mesh: &Mesh, folder: &Path) -> Option<TeamRepo> {
+    let me = mesh.me();
+    let (records, mut places) = scan_projects(mesh);
 
     // As the team link's home reads them: of two projects on one repository the last
     // by name wins, whether or not it has a checkout here.
@@ -158,7 +168,11 @@ pub(crate) fn team_repo_of(mesh: &Mesh, folder: &Path) -> Option<TeamRepo> {
         .into_iter()
         .filter_map(|(name, record)| {
             let repo = record.url.parse::<TeamRepo>().ok()?;
-            Some((repo, here.remove(&name)))
+            let here = places
+                .remove(&name)
+                .and_then(|list| list.into_iter().find(|(m, _)| *m == me))
+                .map(|(_, place)| PathBuf::from(place.folder));
+            Some((repo, here))
         })
         .collect();
     deepest(

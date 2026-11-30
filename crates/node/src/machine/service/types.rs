@@ -52,11 +52,7 @@ impl Launch {
 
     /// The node's arguments after the binary.
     pub(super) fn args(&self) -> Vec<String> {
-        self.args_shown(|path| path.display().to_string())
-    }
-
-    /// The node's arguments, with paths written by `show`.
-    pub(super) fn args_shown(&self, show: impl Fn(&Path) -> String) -> Vec<String> {
+        let show = |path: &Path| paths::plain(path).display().to_string();
         let mut args = vec!["--dir".to_owned(), show(&self.dir)];
         if let Some(workspace) = &self.workspace {
             args.push("--workspace".to_owned());

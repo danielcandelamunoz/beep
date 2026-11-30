@@ -1,12 +1,11 @@
 //! Which runs of each project were told, kept in one small file so a
 //! restart tells none again.
 
-use anyhow::Context;
 use beep_proto::WorkflowRun;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, SystemTime},
 };
 
@@ -132,14 +131,8 @@ impl Books {
 /// Writes `bytes` at `path`, through a partial file so a reader never sees
 /// half.
 pub(super) async fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let mut partial: PathBuf = path.to_owned();
-    partial.as_mut_os_string().push(".part");
-    tokio::fs::write(&partial, bytes)
-        .await
-        .with_context(|| format!("writing {}", partial.display()))?;
-    tokio::fs::rename(&partial, path)
-        .await
-        .with_context(|| format!("replacing {}", path.display()))
+    let (path, bytes) = (path.to_owned(), bytes.to_vec());
+    tokio::task::spawn_blocking(move || crate::fs::note::write(&path, &bytes)).await?
 }
 
 /// Whether a run that ended at `at` ended lately. A host clock ahead of

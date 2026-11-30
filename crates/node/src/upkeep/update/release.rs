@@ -2,19 +2,65 @@
 
 use super::{
     archive::{unpack, verify},
-    http::{fetch, url},
     install::{replace, this_binary, writable},
     target::Target,
     types::{Error, Version},
 };
 use crate::machine::service::Restart;
 use beep_proto::node::update::ReleaseChannel;
-use reqwest::Client;
-use std::path::PathBuf;
+use reqwest::{Client, Url};
+use std::{env, path::PathBuf, time::Duration};
 use tokio::task::spawn_blocking;
 
 /// This binary's version.
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// Where releases are published; `BEEP_NODE_BASE` replaces it, as for the
+/// installers.
+const BASE: &str = "https://releases.flashmind.com/beep/node";
+
+/// The release folder, without a trailing slash.
+pub(super) fn base() -> String {
+    env::var("BEEP_NODE_BASE")
+        .ok()
+        .filter(|base| !base.trim().is_empty())
+        .map_or_else(
+            || BASE.to_owned(),
+            |base| base.trim_end_matches('/').to_owned(),
+        )
+}
+
+pub(super) fn url(base: &str, path: &str) -> Result<Url, Error> {
+    let text = format!("{base}/{path}");
+    Url::parse(&text).map_err(|source| Error::BadBase { text, source })
+}
+
+/// An HTTPS client with the same TLS setup iroh uses: ring, webpki roots.
+pub(super) fn client() -> Result<Client, Error> {
+    beep_proto::https::client()
+        .user_agent(concat!("beep-node/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(600))
+        .build()
+        .map_err(Error::Client)
+}
+
+pub(super) async fn fetch(client: &Client, url: &Url) -> Result<Vec<u8>, Error> {
+    let network = |source| Error::Network {
+        url: url.clone(),
+        source,
+    };
+    let response = client.get(url.clone()).send().await.map_err(network)?;
+    let status = response.status();
+
+    if !status.is_success() {
+        return Err(Error::Status {
+            url: url.clone(),
+            status,
+        });
+    }
+
+    Ok(response.bytes().await.map_err(network)?.to_vec())
+}
 
 /// This binary's version and the newest release's.
 pub(super) struct Newest {

@@ -19,11 +19,9 @@ mod forward;
 #[cfg(feature = "host")]
 mod streams;
 #[cfg(feature = "host")]
-pub use streams::local_session;
-#[cfg(feature = "host")]
-mod subscriptions;
-#[cfg(feature = "host")]
 pub(crate) use events::sources::Registry as EventSources;
+#[cfg(feature = "host")]
+pub use streams::local_session;
 #[cfg(feature = "host")]
 pub(crate) mod from_mesh;
 #[cfg(feature = "host")]

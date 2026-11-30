@@ -36,8 +36,6 @@ use tokio_util::sync::CancellationToken;
 const CHUNK: usize = 1 << 20;
 /// The largest list of names a folder may have.
 const MAX_NAMES: u64 = 64 << 20;
-/// What every disk keeps free beyond the transfer.
-const SPACE_MARGIN: u64 = 64 << 20;
 
 /// The error a cancelled fetch ends with.
 pub(super) const CANCELLED: &str = "the transfer was cancelled";
@@ -344,16 +342,7 @@ async fn probe(store: &Store, job: &Job, connection: &Connection) -> Result<Plan
 /// twice over when they are one disk, beside what the other running
 /// fetches hold; fails when they do not have it.
 async fn reserve_space(parts: &Parts, job: &Job, need: u64) -> Result<Reserved> {
-    let (store_dir, folder, room) = (
-        parts.store_dir.clone(),
-        job.folder.clone(),
-        parts.room.clone(),
-    );
-    spawn_blocking(move || {
-        let store = place::space_at(&store_dir)?;
-        room.reserve(need, store, folder.space()?, SPACE_MARGIN)
-    })
-    .await?
+    parts.reserve_space(&job.folder, need).await
 }
 
 /// Downloads the content into the store, sending progress.

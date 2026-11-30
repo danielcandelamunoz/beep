@@ -1,9 +1,39 @@
 //! Who calls a tool of this machine, and what it lets them do.
 
-use super::{Node, ProjectTools};
-use crate::{agents::Agents, files::transfer::Transfers, run::tasks::Table, team::link::TeamLink};
+use crate::{
+    agents::Agents,
+    files::transfer::{Sharing, Transfers},
+    machine::service::logs::Logs,
+    membership::Membership,
+    run::tasks::Table,
+    status::Own,
+    team::link::TeamLink,
+};
 use beep_mesh::Mesh;
+use beep_proto::node::tools::Reply;
+use futures::future::BoxFuture;
 use std::sync::Arc;
+
+/// What the desktop app gives its node to answer `Tool::Projects`.
+pub trait ProjectTools: Send + Sync {
+    /// The reply to one call, from its arguments as JSON text with the
+    /// action under `action`.
+    fn call(&self, args: String) -> BoxFuture<'_, Reply>;
+}
+
+/// What the tools read of this node, which `link` builds from what it
+/// serves: the sessions, the mesh and the node's own values.
+#[derive(Clone)]
+pub struct Node {
+    pub(crate) agents: Arc<Agents>,
+    pub(crate) mesh: Membership,
+    pub(crate) transfers: Sharing,
+    pub(crate) team: TeamLink,
+    pub(crate) project_tools: Option<Arc<dyn ProjectTools>>,
+    pub(crate) own: Own,
+    /// The node's log, which `beep_logs` reads through the report targets.
+    pub(crate) log: Logs,
+}
 
 /// `text` without surrounding blanks, or none when nothing else is left.
 pub(super) fn trimmed(text: Option<&str>) -> Option<&str> {

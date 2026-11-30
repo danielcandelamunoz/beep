@@ -200,10 +200,6 @@ enum MeshAction {
         /// The folder to look for git checkouts in, as for `setup`.
         #[arg(long)]
         search: Option<String>,
-        /// Waits for a node another process starts from this folder instead
-        /// of starting a service, as a Windows node does for its WSL machines.
-        #[arg(long, hide = true)]
-        no_service: bool,
     },
     /// Lists the mesh's devices and which are online.
     #[command(visible_alias = "peers")]
@@ -385,11 +381,7 @@ async fn run() -> Result<()> {
              Add a machine in the Beep desktop app."
         ),
         Command::Mesh { action } => match action {
-            MeshAction::Join {
-                ticket,
-                search,
-                no_service,
-            } => {
+            MeshAction::Join { ticket, search } => {
                 // Refused before the ticket is spent.
                 let search = search.as_deref().map(state::Search::from);
 
@@ -407,7 +399,7 @@ async fn run() -> Result<()> {
                 };
                 // A fresh machine has no node yet: start it in the background
                 // before the ticket is sent.
-                if !no_service && !peers::is_running(&dir) {
+                if !peers::is_running(&dir) {
                     // A service for another folder is not replaced.
                     let action = service::join_action(&dir)?;
                     // The service needs the folder and the key to exist.

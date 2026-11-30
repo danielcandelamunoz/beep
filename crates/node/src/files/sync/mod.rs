@@ -14,8 +14,8 @@ use anyhow::{Context, Result, bail};
 use beep_proto::node::{
     LinkRx, LinkTx,
     sync::{
-        CONTROLS, FOLDER_MISSING, Keep, PARENT_MISSING, PROTOCOL, Project, ProjectStatus, RESCAN,
-        Refused, Reply, Request, Skipped,
+        FOLDER_MISSING, Keep, PARENT_MISSING, PROTOCOL, Project, ProjectStatus, Refused, Reply,
+        Request,
     },
 };
 use futures::future::join_all;
@@ -27,13 +27,10 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, Weak,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex, Weak},
     time::Duration,
 };
-use tokio::{sync::oneshot, task::spawn_blocking, time::Instant};
+use tokio::{sync::oneshot, task::spawn_blocking};
 use tokio_util::task::AbortOnDropHandle;
 
 mod actor;
@@ -92,22 +89,11 @@ struct Inner {
     syncthing: Syncthing,
     /// Checks the folders against Syncthing's every so often.
     checking: Mutex<Option<AbortOnDropHandle<()>>>,
-    /// The pulls other nodes have open here.
-    serving: Arc<AtomicUsize>,
     /// The mesh this node is in, once it is in one: it names the projects,
     /// and its device list says who may sync them.
     mesh: Membership,
     /// Shared `beep-sync/7` connection per peer across all synced projects.
     sync_pool: SyncPool,
-}
-
-/// Counts one pull served while it lives.
-pub(super) struct Serving(Arc<AtomicUsize>);
-
-impl Drop for Serving {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
-    }
 }
 
 /// What `Syncs::changes` hands out.
@@ -212,7 +198,6 @@ impl Syncs {
                 projects: Projects::default(),
                 syncthing,
                 checking: Mutex::default(),
-                serving: Arc::default(),
                 mesh,
                 sync_pool: SyncPool::default(),
             }),
@@ -623,34 +608,23 @@ impl Syncs {
         .ok();
     }
 
-    async fn do_check_syncthing(&self) {
-        let running = self.entries(Phase::is_running);
-        let folders: Vec<PathBuf> = running
+    pub(super) async fn do_check_syncthing(&self) {
+        let entries = self.entries(|p| p.is_running() || p.is_held());
+        if entries.is_empty() {
+            return;
+        }
+        let folders: Vec<PathBuf> = entries
             .iter()
             .map(|entry| PathBuf::from(&entry.project.folder))
             .collect();
         let managed = self.inner.syncthing.check_all(&folders).await;
-        join_all(
-            running
-                .into_iter()
-                .zip(managed)
-                .filter_map(|(entry, managed)| Some(self.hold(entry, managed?))),
-        )
-        .await;
-
-        let held = self.entries(Phase::is_held);
-        let folders: Vec<PathBuf> = held
-            .iter()
-            .map(|entry| PathBuf::from(&entry.project.folder))
-            .collect();
-        let managed = self.inner.syncthing.check_all(&folders).await;
-        join_all(
-            held.into_iter()
-                .zip(managed)
-                .filter(|(_, managed)| managed.is_none())
-                .map(|(entry, _)| self.resume(entry)),
-        )
-        .await;
+        for (entry, managed) in entries.into_iter().zip(managed) {
+            match (entry.phase.is_running(), managed) {
+                (true, Some(managed)) => self.hold(entry, managed).await,
+                (false, None) => self.resume(entry).await,
+                _ => {}
+            }
+        }
     }
 
     /// Stops a running project whose folder Syncthing keeps in step.
@@ -835,75 +809,6 @@ impl Syncs {
             .collect()
     }
 
-    /// Waits until this node has everything `peer` had in `project` at
-    /// some point after `since`: a pull that went through, not one that
-    /// failed, brought its list, and the files are here. `progress` sees
-    /// the project's status at each change. Never ends while `peer` is out
-    /// of reach.
-    pub async fn have_all_from(
-        &self,
-        project: &str,
-        peer: &EndpointId,
-        since: Instant,
-        mut progress: impl FnMut(&ProjectStatus),
-    ) -> Result<()> {
-        let Some(shared) = self.project(project) else {
-            bail!("{project} is not synced on this machine");
-        };
-
-        if !shared.has_peer(peer) {
-            bail!("{project} is not synced with that machine");
-        }
-
-        let mut status = shared.watch_status();
-
-        if !shared.caught_up_since(peer, since) {
-            shared.pull_again();
-        }
-
-        loop {
-            let now = shared.status();
-            progress(&now);
-            // An error in the status, such as two checkouts at different
-            // commits or a folder that cannot be checked, is a reason the
-            // files are not all here, whatever the counts say.
-            if shared.caught_up_since(peer, since)
-                && now.pending == 0
-                && now.waiting.is_empty()
-                && !now.paused
-                && now.error.is_none()
-            {
-                return Ok(());
-            }
-
-            tokio::select! {
-                changed = status.changed() => if changed.is_err() {
-                    bail!("{project} stopped syncing");
-                },
-                () = shared.stopped() => bail!("{project} stopped syncing"),
-            }
-        }
-    }
-
-    /// What `project`'s sync leaves out, at most `limit` paths.
-    pub async fn skipped(&self, project: &str, limit: u32) -> Result<Skipped> {
-        let Some(shared) = self.project(project) else {
-            bail!("{project} is not synced on this machine");
-        };
-        let (root, extra) = (shared.root().to_owned(), shared.rules_text.clone());
-        let limit = usize::try_from(limit.min(beep_proto::node::sync::MAX_SKIPPED))?;
-        let walked = spawn_blocking(move || {
-            let rules = rules::Rules::load(&root, &extra)?;
-            scan::walk(&root, &rules, limit)
-        })
-        .await??;
-        Ok(Skipped {
-            paths: walked.skipped,
-            through_git: 0,
-            truncated: walked.skipped_more,
-        })
-    }
-
     /// Settles the conflict copy at `path` of `project`, keeping `keep`.
     pub async fn resolve(&self, project: &str, path: &str, keep: Keep) -> Result<()> {
         let Some(shared) = self.project(project) else {
@@ -939,104 +844,82 @@ impl Syncs {
     pub async fn start_over(&self, project: &str) -> Result<()> {
         let project = project.to_owned();
         self.change("start_over", move |syncs| async move {
-            syncs.do_start_over(&project).await
+            let state = &syncs.inner.projects;
+            // Listed in any phase: a change that waits may have stopped one.
+            let names: Vec<String> = state
+                .seen()
+                .keys()
+                .filter(|name| {
+                    name.as_str() == project
+                        || beep_proto::node::sync::ignored_folder(name)
+                            .is_some_and(|(owner, _)| owner == project)
+                })
+                .cloned()
+                .collect();
+            let _gates = state.gates(names.clone()).await;
+            let running: Vec<String> = names
+                .into_iter()
+                .filter(|name| {
+                    state
+                        .seen()
+                        .get(name)
+                        .is_some_and(|entry| entry.phase.is_running())
+                })
+                .collect();
+
+            if !running.iter().any(|name| name == &project) {
+                bail!("{project} is not synced on this machine");
+            }
+
+            let mut again: Vec<(Project, Source)> = Vec::new();
+            let mut stopped = Vec::new();
+
+            for name in &running {
+                if let Some(entry) = state.seen().get(name) {
+                    again.push((entry.project.clone(), entry.from));
+                }
+
+                stopped.extend(state.take(name));
+            }
+
+            join_all(stopped.into_iter().map(|running| syncs.stop(running))).await;
+            let started = join_all(again.into_iter().map(|(project, from)| {
+                let syncs = &syncs;
+                async move {
+                    state.put(&project, from, Phase::Starting);
+
+                    match syncs.run(&project, from).await {
+                        Ok(running) => {
+                            log::info!("{}: started over in {}", project.name, project.folder);
+                            syncs.started(&project, from, running);
+                            None
+                        }
+                        Err(e) => {
+                            let message = format!("{e:#}");
+                            log::warn!("{} does not start over: {message}", project.name);
+                            state.put(&project, from, Phase::Stopped(message.clone()));
+                            Some(message)
+                        }
+                    }
+                }
+            }))
+            .await;
+
+            match started.into_iter().flatten().next() {
+                Some(message) => bail!(message),
+                None => Ok(()),
+            }
         })
         .await
         .unwrap_or_else(|why| bail!(why))
     }
 
-    async fn do_start_over(&self, project: &str) -> Result<()> {
-        let state = &self.inner.projects;
-        // Listed in any phase: a change that waits may have stopped one.
-        let names: Vec<String> = state
-            .seen()
-            .keys()
-            .filter(|name| {
-                name.as_str() == project
-                    || beep_proto::node::sync::ignored_folder(name)
-                        .is_some_and(|(owner, _)| owner == project)
-            })
-            .cloned()
-            .collect();
-        let _gates = state.gates(names.clone()).await;
-        let running: Vec<String> = names
-            .into_iter()
-            .filter(|name| {
-                state
-                    .seen()
-                    .get(name)
-                    .is_some_and(|entry| entry.phase.is_running())
-            })
-            .collect();
-
-        if !running.iter().any(|name| name == project) {
-            bail!("{project} is not synced on this machine");
-        }
-
-        let mut again: Vec<(Project, Source)> = Vec::new();
-        let mut stopped = Vec::new();
-
-        for name in &running {
-            if let Some(entry) = state.seen().get(name) {
-                again.push((entry.project.clone(), entry.from));
-            }
-
-            stopped.extend(state.take(name));
-        }
-
-        join_all(stopped.into_iter().map(|running| self.stop(running))).await;
-        let started = join_all(again.into_iter().map(|(project, from)| async move {
-            state.put(&project, from, Phase::Starting);
-
-            match self.run(&project, from).await {
-                Ok(running) => {
-                    log::info!("{}: started over in {}", project.name, project.folder);
-                    self.started(&project, from, running);
-
-                    None
-                }
-                Err(e) => {
-                    let message = format!("{e:#}");
-                    log::warn!("{} does not start over: {message}", project.name);
-                    state.put(&project, from, Phase::Stopped(message.clone()));
-
-                    Some(message)
-                }
-            }
-        }))
-        .await;
-
-        match started.into_iter().flatten().next() {
-            Some(message) => bail!(message),
-            None => Ok(()),
-        }
+    pub fn rescans(&self) -> Self {
+        self.clone()
     }
 
-    /// What tells the server this node scans a project when asked.
-    pub fn rescans(&self) -> Alias {
-        Alias {
-            syncs: self.clone(),
-            name: RESCAN,
-        }
-    }
-
-    /// What tells the server this node pauses projects and settles
-    /// conflicts.
-    pub fn controls(&self) -> Alias {
-        Alias {
-            syncs: self.clone(),
-            name: CONTROLS,
-        }
-    }
-
-    /// How many pulls other nodes have open here now.
-    pub fn pulls_served(&self) -> usize {
-        self.inner.serving.load(Ordering::Relaxed)
-    }
-
-    fn serving(&self) -> Serving {
-        self.inner.serving.fetch_add(1, Ordering::Relaxed);
-        Serving(self.inner.serving.clone())
+    pub fn controls(&self) -> Self {
+        self.clone()
     }
 
     fn project(&self, name: &str) -> Option<Arc<Shared>> {
@@ -1123,24 +1006,6 @@ impl Protocol for Syncs {
     }
 }
 
-/// `CONTROLS` or `RESCAN`, offered beside `sync/1`: the server sends a paused
-/// project, `Request::Resolve` or `Request::Rescan` only to a node that offers
-/// it. Its sessions are served as `sync/1`'s.
-pub struct Alias {
-    syncs: Syncs,
-    name: &'static str,
-}
-
-impl Protocol for Alias {
-    fn name(&self) -> &str {
-        self.name
-    }
-
-    fn serve(&self, tx: LinkTx, rx: LinkRx) -> Session {
-        Box::pin(serve(self.syncs.clone(), tx, rx))
-    }
-}
-
 /// Serves one `sync/1` request.
 async fn serve(syncs: Syncs, mut tx: LinkTx, mut rx: LinkRx) -> Result<()> {
     let Some(request) = rx.recv::<Request>().await? else {
@@ -1173,9 +1038,6 @@ async fn answer(syncs: &Syncs, request: Request) -> Result<Reply> {
         },
         Request::Status {} => Reply::Status {
             projects: syncs.status(),
-        },
-        Request::Skipped { project, limit } => Reply::Skipped {
-            skipped: syncs.skipped(&project, limit).await?,
         },
         Request::Resolve {
             project,

@@ -12,7 +12,6 @@
 mod book;
 mod check;
 pub(crate) mod forge;
-mod github;
 pub(crate) mod projects;
 mod watcher;
 

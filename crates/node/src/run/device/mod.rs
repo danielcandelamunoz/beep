@@ -308,13 +308,9 @@ async fn following_list<Read, Reading>(
     }
 }
 
-/// Device `id`, from the list.
+/// Device `id`, from the cached list when on, else from a fresh list.
 async fn find(id: &DeviceId) -> Result<Device> {
-    list()
-        .await
-        .into_iter()
-        .find(|device| device.id == *id)
-        .with_context(|| format!("No device {id} on this machine."))
+    find_on(id, &stored(), list).await
 }
 
 /// Device `id` as the list `Follow` keeps showed it, when that had it on, so a

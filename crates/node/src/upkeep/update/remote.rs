@@ -1,9 +1,8 @@
 //! `update/1`: an update asked for from Beep.
 
 use super::{
-    http::{base, client},
     reexec,
-    release::{Newest, download, newest, said},
+    release::{Newest, base, client, download, newest, said},
     types::Error,
 };
 use crate::{

@@ -145,27 +145,6 @@ async fn serve(syncs: Syncs, peer: iroh::EndpointId, mut tx: LinkTx, mut rx: Lin
             )
             .await;
         }
-        Some(Request::Handoff { project }) => {
-            if !syncs
-                .project(&project)
-                .is_some_and(|shared| shared.has_peer(&peer))
-                || !syncs.allows(&peer)
-            {
-                return tx
-                    .send(&Reply::Refused {
-                        message: "This project is not shared with this peer.".into(),
-                    })
-                    .await;
-            }
-
-            let reply = match syncs.handoff_snapshot(&project).await {
-                Ok(snapshot) => Reply::Handoff { snapshot },
-                Err(e) => Reply::Refused {
-                    message: format!("{e:#}"),
-                },
-            };
-            return tx.send(&reply).await;
-        }
         None => return Ok(()),
     };
     let Some(shared) = syncs
@@ -175,7 +154,6 @@ async fn serve(syncs: Syncs, peer: iroh::EndpointId, mut tx: LinkTx, mut rx: Lin
         let message = format!("{project} is not synced with this node");
         return tx.send(&Reply::Refused { message }).await;
     };
-    let _serving = syncs.serving();
     let mut peers = shared.watch_peers();
 
     loop {
@@ -252,8 +230,7 @@ async fn serve(syncs: Syncs, peer: iroh::EndpointId, mut tx: LinkTx, mut rx: Lin
         let next_branch = git_branch(shared.root()).await?;
 
         if now != head || next_branch != branch {
-            shared.scan_before_matching().await?;
-            head = shared.head().await?;
+            head = now;
             branch = next_branch;
             tx.send(&Reply::Head {
                 commit: head.commit,

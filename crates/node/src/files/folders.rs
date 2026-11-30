@@ -1,27 +1,22 @@
-//! `files/1` (see `beep_proto::node::files`): reads and writes files in the
-//! folders shared in `node.toml`, through `Folders::answer`.
+//! `files/1` (see `beep_proto::node::files`): resolves paths within the
+//! folders shared in `node.toml`, and answers `Request::Roots` through
+//! `Folders::answer`.
 
-use crate::fs::paths;
 use crate::{
-    fs::fsat,
+    fs::paths,
     protocol::{Protocol, Session},
 };
 use anyhow::{Context, Result, bail};
 use beep_proto::node::{
     LinkRx, LinkTx,
-    files::{FileEntry, FileKind, MAX_CHUNK, PROTOCOL, Reply, Request},
+    files::{PROTOCOL, Reply, Request},
 };
 use std::{
-    fs::{self, Metadata, OpenOptions},
-    io::{ErrorKind, Read, Seek, SeekFrom, Write},
+    io::ErrorKind,
     path::{Component, Path, PathBuf},
     sync::Arc,
-    time::UNIX_EPOCH,
 };
 use tokio::task::spawn_blocking;
-
-/// The most entries one `List` returns.
-const MAX_ENTRIES: u32 = 1000;
 
 /// The shared folders, resolved.
 #[derive(Debug, Clone, Default)]
@@ -124,146 +119,14 @@ impl Folders {
 
     /// Answers one request; failures become `Reply::Error`.
     pub fn answer(&self, request: Request) -> Reply {
-        let result = match request {
-            Request::Roots {} => Ok(Reply::Roots {
+        match request {
+            Request::Roots {} => Reply::Roots {
                 roots: self.roots.iter().map(|root| shown(root)).collect(),
-            }),
-            Request::Read {
-                path,
-                offset,
-                limit,
-            } => self.read(&path, offset, limit),
-            Request::Write { path, data, append } => self.write(&path, &data, append),
-            Request::List { path, limit } => self.list(&path, limit),
-            Request::Stat { path } => self.stat(&path),
-            other => Err(anyhow::anyhow!("this node cannot do {other:?} yet")),
-        };
-        result.unwrap_or_else(|e| Reply::Error {
-            message: format!("{e:#}"),
-        })
-    }
-
-    fn read(&self, path: &str, offset: u64, limit: u32) -> Result<Reply> {
-        let path = self.resolve(path)?;
-        let mut file =
-            fsat::open_read(&path).with_context(|| format!("opening {}", path.display()))?;
-        let metadata = file.metadata()?;
-
-        if metadata.is_dir() {
-            bail!("{} is a folder", path.display());
+            },
+            other => Reply::Error {
+                message: format!("this node cannot do {other:?} yet"),
+            },
         }
-
-        if !metadata.is_file() {
-            bail!("{} is not a file", path.display());
-        }
-
-        let size = metadata.len();
-        let limit = if limit == 0 {
-            MAX_CHUNK
-        } else {
-            limit.min(MAX_CHUNK)
-        };
-        file.seek(SeekFrom::Start(offset))?;
-        let mut data = Vec::new();
-        file.take(u64::from(limit)).read_to_end(&mut data)?;
-        Ok(Reply::Data {
-            path: shown(&path),
-            data,
-            size,
-        })
-    }
-
-    fn write(&self, path: &str, data: &[u8], append: bool) -> Result<Reply> {
-        if data.len() > MAX_CHUNK as usize {
-            bail!("at most {MAX_CHUNK} bytes go in one write");
-        }
-
-        let path = self.resolve(path)?;
-        let mut options = OpenOptions::new();
-        options.create(true);
-        if append {
-            options.append(true);
-        } else {
-            options.write(true).truncate(true);
-        }
-
-        let mut file = fsat::open_no_follow(&mut options, &path)
-            .with_context(|| format!("opening {}", path.display()))?;
-        if !file.metadata()?.is_file() {
-            bail!("{} is not a file", path.display());
-        }
-
-        file.write_all(data)?;
-        Ok(Reply::Written {
-            path: shown(&path),
-            size: file.metadata()?.len(),
-        })
-    }
-
-    fn list(&self, path: &str, limit: u32) -> Result<Reply> {
-        let path = self.resolve(path)?;
-        let limit = if limit == 0 {
-            MAX_ENTRIES
-        } else {
-            limit.min(MAX_ENTRIES)
-        };
-        let mut entries = Vec::new();
-
-        for item in fs::read_dir(&path).with_context(|| format!("listing {}", path.display()))? {
-            let item = item?;
-            let name = item.file_name().to_string_lossy().into_owned();
-            // An entry gone since the listing started is left out.
-            if let Ok(metadata) = item.path().symlink_metadata() {
-                entries.push(entry(name, &metadata));
-            }
-        }
-
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
-        let more = entries.len().saturating_sub(limit as usize);
-        entries.truncate(limit as usize);
-        Ok(Reply::Entries {
-            path: shown(&path),
-            entries,
-            more: u32::try_from(more).unwrap_or(u32::MAX),
-        })
-    }
-
-    fn stat(&self, path: &str) -> Result<Reply> {
-        let path = self.resolve(path)?;
-        let metadata = path
-            .metadata()
-            .with_context(|| format!("reading {}", path.display()))?;
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        Ok(Reply::Stat {
-            path: shown(&path),
-            entry: entry(name, &metadata),
-        })
-    }
-}
-
-fn entry(name: String, metadata: &Metadata) -> FileEntry {
-    let kind = metadata.file_type();
-    let kind = if kind.is_symlink() {
-        FileKind::Symlink
-    } else if kind.is_dir() {
-        FileKind::Dir
-    } else if kind.is_file() {
-        FileKind::File
-    } else {
-        FileKind::Other
-    };
-    FileEntry {
-        name,
-        kind,
-        size: metadata.len(),
-        modified: metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|since| since.as_secs()),
     }
 }
 

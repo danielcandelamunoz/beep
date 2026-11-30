@@ -94,6 +94,11 @@ pub(crate) fn space_at(dir: &Path) -> Result<Volume> {
         .with_context(|| format!("reading free space at {}", dir.display()))
 }
 
+pub(crate) async fn check_same(path: &Path, identity: fsat::FileId) -> Result<()> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || fsat::check_same(&path, identity)).await?
+}
+
 /// Opens the folder a fetch writes into: absolute, existing, a folder, and
 /// reached from its shared folder through plain folders only. Every later
 /// step works relative to it, so a link swapped in during a long download

@@ -1,7 +1,7 @@
 //! Fetching blobs from peers, and copying them out of the store.
 
 use super::shared::Shared;
-use crate::files::place::{Reserved, space_at};
+use crate::files::place::Reserved;
 use crate::files::sync::{
     map::FileMeta,
     parts::{Parts, STALL},
@@ -35,15 +35,13 @@ use std::{
 use tokio::{
     fs::File as AsyncFile,
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
-    task::{JoinSet, spawn_blocking},
+    task::JoinSet,
     time::{Instant, timeout},
 };
 use tokio_util::sync::CancellationToken;
 
 /// How soon files that could not be fetched are tried again.
 pub(super) const RETRY: Duration = Duration::from_secs(30);
-/// What every disk keeps free beyond a fetch.
-const SPACE_MARGIN: u64 = 64 << 20;
 const CHUNK: usize = 1 << 20;
 /// How many blobs a round fetches at once over a peer's connection, which
 /// takes 100 streams. Each one that is not small holds three files open.
@@ -144,18 +142,10 @@ impl Fetcher {
             bail!("the file is larger than {} GiB", MAX_BYTES >> 30);
         }
 
-        let room = {
-            let (store_dir, root, room) = (
-                self.parts.store_dir.clone(),
-                self.shared.root.clone(),
-                self.parts.room.clone(),
-            );
-            let need = file.size;
-            spawn_blocking(move || {
-                room.reserve(need, space_at(&store_dir)?, root.space()?, SPACE_MARGIN)
-            })
-            .await??
-        };
+        let room = self
+            .parts
+            .reserve_space(&self.shared.root, file.size)
+            .await?;
         let content = HashAndFormat::raw(Hash::from_bytes(file.hash));
 
         if !lock(&self.unfinished).contains_key(&content.hash) {

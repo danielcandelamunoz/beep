@@ -3,8 +3,7 @@
 //! `config.toml`. Nothing here touches the file system.
 
 use anyhow::{Context, Result, bail};
-use serde_json::Value as Json;
-use serde_yaml::{Mapping, Value as Yaml};
+use serde_json::{Map, Value as Json};
 use toml::{Table, Value as Toml};
 
 /// What one definition says. `error` says what was wrong with it while the
@@ -48,9 +47,9 @@ pub(crate) fn markdown(text: &str) -> Found {
     };
     let prompt = parts.body.trim().to_owned();
 
-    match serde_yaml::from_str::<Yaml>(parts.yaml) {
-        Ok(Yaml::Mapping(meta)) => from_yaml(&meta, prompt),
-        Ok(Yaml::Null) => Found {
+    match serde_yaml::from_str::<Json>(parts.yaml) {
+        Ok(Json::Object(meta)) => from_json_map(&meta, prompt),
+        Ok(Json::Null) => Found {
             prompt,
             ..Found::default()
         },
@@ -110,47 +109,16 @@ fn split_frontmatter(text: &str) -> Option<Frontmatter<'_>> {
     None
 }
 
-fn from_yaml(meta: &Mapping, prompt: String) -> Found {
-    let get = |key: &str| meta.get(key).and_then(yaml_text);
+fn from_json_map(meta: &Map<String, Json>, prompt: String) -> Found {
+    let get = |key: &str| meta.get(key).and_then(json_text);
     Found {
         name: get("name"),
         description: get("description").unwrap_or_default(),
         model: get("model"),
-        tools: meta.get("tools").map(yaml_tools).unwrap_or_default(),
+        tools: meta.get("tools").map(json_tools).unwrap_or_default(),
         color: get("color"),
         prompt,
         error: None,
-    }
-}
-
-/// A scalar as text; `None` for anything else or an empty string.
-fn yaml_text(value: &Yaml) -> Option<String> {
-    let text = match value {
-        Yaml::String(text) => text.trim().to_owned(),
-        Yaml::Number(n) => n.to_string(),
-        Yaml::Bool(b) => b.to_string(),
-        _ => return None,
-    };
-    (!text.is_empty()).then_some(text)
-}
-
-/// `Read, Grep`, a list of names, or OpenCode's map of names to on or off.
-fn yaml_tools(value: &Yaml) -> Vec<String> {
-    match value {
-        Yaml::String(text) => split_names(text),
-        Yaml::Sequence(items) => items.iter().filter_map(yaml_text).collect(),
-        Yaml::Mapping(map) => map
-            .iter()
-            .filter_map(|(key, on)| {
-                let key = yaml_text(key)?;
-                Some(match on {
-                    Yaml::Bool(true) => key,
-                    Yaml::Bool(false) => format!("{key} off"),
-                    other => format!("{key}: {}", yaml_text(other).unwrap_or_default()),
-                })
-            })
-            .collect(),
-        _ => Vec::new(),
     }
 }
 

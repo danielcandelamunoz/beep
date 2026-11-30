@@ -112,11 +112,6 @@ pub(super) struct Offered {
     _tags: Vec<TempTag>,
 }
 
-async fn checked(path: &Path, identity: fsat::FileId) -> Result<()> {
-    let path = path.to_owned();
-    spawn_blocking(move || fsat::check_same(&path, identity)).await?
-}
-
 /// Hashes one file into the store, reporting the bytes hashed on top of
 /// `before`.
 async fn add_file(
@@ -126,7 +121,7 @@ async fn add_file(
     ticker: &mut Ticker,
     tx: &mut Out<'_>,
 ) -> Result<TempTag> {
-    checked(&entry.path, entry.identity).await?;
+    crate::files::place::check_same(&entry.path, entry.identity).await?;
     let progress = store.blobs().add_path_with_opts(AddPathOptions {
         path: entry.path.clone(),
         format: BlobFormat::Raw,
@@ -147,7 +142,7 @@ async fn add_file(
         }
     };
     // The import read the file by path: it must still be the one walked.
-    checked(&entry.path, entry.identity).await?;
+    crate::files::place::check_same(&entry.path, entry.identity).await?;
     Ok(tag)
 }
 

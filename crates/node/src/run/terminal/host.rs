@@ -330,12 +330,6 @@ pub(super) async fn relay(link: &mut impl Peer) -> Result<()> {
     relay_in(dir, link).await
 }
 
-/// What came first, while relaying.
-enum Relayed {
-    Request(Option<Request>),
-    Reply(Option<Reply>),
-}
-
 async fn relay_in(dir: &Path, link: &mut impl Peer) -> Result<()> {
     let Some(first) = link.recv().await? else {
         return Ok(());
@@ -364,16 +358,15 @@ async fn relay_in(dir: &Path, link: &mut impl Peer) -> Result<()> {
     host.write(&first).await?;
 
     loop {
-        let relayed = tokio::select! {
-            request = link.recv() => Relayed::Request(request?),
-            reply = host.read() => Relayed::Reply(reply?),
-        };
-
-        match relayed {
-            Relayed::Request(Some(request)) => host.write(&request).await?,
-            Relayed::Reply(Some(reply)) => link.send(&reply).await?,
-            // One side closed; dropping the other closes it too.
-            Relayed::Request(None) | Relayed::Reply(None) => return Ok(()),
+        tokio::select! {
+            request = link.recv() => match request? {
+                Some(request) => host.write(&request).await?,
+                None => return Ok(()),
+            },
+            reply = host.read() => match reply? {
+                Some(reply) => link.send(&reply).await?,
+                None => return Ok(()),
+            },
         }
     }
 }

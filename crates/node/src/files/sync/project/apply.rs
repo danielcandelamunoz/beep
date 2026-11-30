@@ -10,7 +10,7 @@ use crate::files::sync::{
     disk::{self, Found, Stat},
     gitconfig,
     gitdir::{self, Checkout, Kind, Oid, RefMove, Repo, Stay, ref_stat},
-    map::{FileMeta, is_conflict, original_of},
+    map::FileMeta,
     progress::{self, Meter},
     root::{Checked, exclude_from_git},
     rules::MARKER,
@@ -97,14 +97,6 @@ fn place_all(root: &Folder, from: &Dir, batch: &[Sealed]) -> Result<Vec<Result<S
         .collect();
     from.sync_disk().context("writing to the disk")?;
     Ok(placed)
-}
-
-/// A ref kept for the losing side of two commits, and the branch it lost.
-struct Pair {
-    copy: String,
-    branch: String,
-    lost: FileMeta,
-    won: [u8; 32],
 }
 
 fn now_ms() -> i64 {
@@ -614,13 +606,7 @@ impl Task {
     }
 
     async fn check_round_git(&self, round: &Round) -> Result<()> {
-        if self.shared.copies_git() {
-            return Ok(());
-        }
-
-        self.shared.check_git().await?;
-
-        if self.shared.head().await? != round.checkout {
+        if !self.shared.copies_git() && self.shared.check_git().await? != round.checkout {
             bail!("the Git checkout changed while syncing; retrying from its new base");
         }
 
@@ -677,22 +663,19 @@ impl Task {
             return Ok(());
         }
 
-        let (old, stays_ahead) = {
-            let state = self.shared.lock();
-            let old = state.saved.seen.get(&work.path).map(|seen| seen.hash);
-            // The ref here lost to another machine's, kept beside it: the
-            // settling below moves the branch forward again, if it can.
-            let lost = old
-                .and_then(|old| crate::files::sync::map::conflict_path(&work.path, &old))
-                .and_then(|copy| state.saved.map.get(&copy).map(|e| e.file.is_some()));
-            (old.map(Oid::from), lost.unwrap_or(false))
-        };
+        let old = self
+            .shared
+            .lock()
+            .saved
+            .seen
+            .get(&work.path)
+            .map(|seen| Oid::from(seen.hash));
         let root = self.shared.root().to_owned();
         let change = RefMove {
             path: work.path.clone(),
             new: work.file.as_ref().map(|file| Oid::from(file.hash)),
             old,
-            stays_ahead,
+            stays_ahead: false,
         };
         let done = spawn_blocking(move || gitdir::move_ref(&root, &change)).await??;
         let Some(done) = done else {
@@ -719,14 +702,13 @@ impl Task {
         Ok(())
     }
 
-    /// What follows a round in a repository: refs settled, and the index
-    /// rebuilt if HEAD now names another commit.
+    /// What follows a round in a repository: the index rebuilt if HEAD now
+    /// names another commit.
     async fn finish_git(&mut self) {
         if !self.shared.copies_git() {
             return;
         }
 
-        self.settle_refs().await;
         let stale = self.shared.lock().saved.index_stale;
         let root = self.shared.root().to_owned();
         let rebuilt = spawn_blocking(move || -> Result<bool> {
@@ -802,88 +784,6 @@ impl Task {
                 self.pending += 1;
             }
         }
-    }
-
-    /// Looks at each ref kept for the losing side of two commits. One that
-    /// the branch already holds is dropped; a branch it holds moves forward
-    /// to it. Every machine reaches the same list, by ordinary edits. Commits
-    /// that really diverged stay for the user.
-    async fn settle_refs(&mut self) {
-        let pairs: Vec<Pair> = {
-            let state = self.shared.lock();
-            state
-                .saved
-                .map
-                .entries()
-                .filter(|entry| gitdir::is_ref(&entry.path) && is_conflict(&entry.path))
-                .filter_map(|entry| {
-                    let lost = entry.file.clone()?;
-                    let branch = original_of(&entry.path)?;
-                    let won = state.saved.map.get(&branch)?.file.as_ref()?.hash;
-                    Some(Pair {
-                        copy: entry.path.clone(),
-                        branch,
-                        lost,
-                        won,
-                    })
-                })
-                .collect()
-        };
-
-        if pairs.is_empty() {
-            return;
-        }
-
-        let root = self.shared.root().to_owned();
-        let settled = spawn_blocking(move || {
-            let repo = Repo::open(&root)?;
-            let ahead = |a: [u8; 32], b: [u8; 32]| {
-                repo.is_ancestor(Oid::from(a), Oid::from(b))
-                    .unwrap_or(false)
-            };
-            let settled: Vec<(Pair, bool)> = pairs
-                .into_iter()
-                .filter_map(|pair| {
-                    if ahead(pair.lost.hash, pair.won) {
-                        Some((pair, false))
-                    } else if ahead(pair.won, pair.lost.hash) {
-                        Some((pair, true))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            Some(settled)
-        })
-        .await;
-        let settled = match settled {
-            Ok(Some(settled)) if !settled.is_empty() => settled,
-            Ok(_) => return,
-            Err(e) => {
-                log::warn!("{}: settling refs did not finish: {e}", self.shared.name);
-                return;
-            }
-        };
-        let mut state = self.shared.lock();
-
-        for (pair, forward) in settled {
-            if forward && let Some(branch) = state.saved.map.get(&pair.branch).cloned() {
-                state
-                    .saved
-                    .map
-                    .edit(&pair.branch, &branch.version, Some(pair.lost));
-            }
-
-            if let Some(copy) = state.saved.map.get(&pair.copy).cloned() {
-                state.saved.map.edit(&pair.copy, &copy.version, None);
-            }
-        }
-
-        state.unsaved = true;
-        let seq = state.saved.map.seq();
-        drop(state);
-        self.shared.seq.send_replace(seq);
-        self.shared.merged.notify_one();
     }
 
     /// Whether the list still wants `work` and the disk is still as

@@ -232,16 +232,15 @@ async fn release(adb: &Path, id: &DeviceId) -> Option<String> {
 
 /// Follows phone `id`'s screen, one screenshot after another.
 pub(super) async fn attach(id: &DeviceId, max_side: u32) -> Result<Live<Controls>> {
-    let adb = env::adb().context(NO_ADB)?;
+    let VideoControls { controls, size } = video_controls(id)?;
     let (screen, shown) = watch::channel(Screen::Starting);
-    let (size, sized) = watch::channel(None);
-    let work = tokio::spawn(capture(adb.clone(), id.clone(), max_side, screen, size));
-    let controls = Controls {
-        adb,
-        id: id.clone(),
-        size: sized,
-        down: None,
-    };
+    let work = tokio::spawn(capture(
+        controls.adb.clone(),
+        id.clone(),
+        max_side,
+        screen,
+        size,
+    ));
 
     Ok(Live {
         screen: shown,

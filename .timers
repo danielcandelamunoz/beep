@@ -179,13 +179,11 @@ crates/node/src/files/sync/project/apply.rs | blob_from | sleep_until#1 | pace |
 crates/node/src/files/sync/project/apply.rs | blob_from | sleep_until#2 | ui | publishes file progress every 500 ms
 crates/node/src/files/sync/project/scanning.rs | scan_inner | sleep#1 | ui | shows Scanning only after a scan runs 500 ms
 crates/node/src/files/sync/project/task.rs | run | sleep#1 | retry | tries pending files again with doubling wait
-crates/node/src/files/sync/project/task.rs | run | sleep_until#1 | pace | saves changing state at most every 2 s
-crates/node/src/files/sync/project/task.rs | run | sleep_until#2 | debounce | scans once the folder has been quiet for 10 s
-crates/node/src/files/sync/project/task.rs | run | sleep_until#3 | debounce | acts on missing files once the folder is quiet
-crates/node/src/files/sync/project/task.rs | run | sleep_until#4 | outside | rescans a folder the watcher cannot follow every 5 min
-crates/node/src/files/sync/project/task.rs | run | sleep_until#5 | retry | scans again after a failed scan with doubling wait
-crates/node/src/files/sync/project/task.rs | run | sleep_until#6 | pace | saves changing state at most every 2 s
-crates/node/src/files/sync/watch.rs | start | sleep#1 | pace | at most one change signal per 250 ms
+crates/node/src/files/sync/project/task.rs | run | sleep_until#1 | debounce | scans once the folder has been quiet for 10 s
+crates/node/src/files/sync/project/task.rs | run | sleep_until#2 | debounce | acts on missing files once the folder is quiet
+crates/node/src/files/sync/project/task.rs | run | sleep_until#3 | outside | rescans a folder the watcher cannot follow every 5 min
+crates/node/src/files/sync/project/task.rs | run | sleep_until#4 | retry | scans again after a failed scan with doubling wait
+crates/node/src/files/sync/project/task.rs | run | sleep_until#5 | pace | saves changing state at most every 2 s
 crates/node/src/files/syncthing/mod.rs | changed | sleep#1 | retry | waits 60 s after Syncthing events could not be read
 crates/node/src/files/transfer/mod.rs | keep_partial | sleep_until#1 | deadline | drops a failed upload's partial data after RESUME_FOR unless the device asks again
 crates/node/src/files/transfer/mod.rs | share | sleep_until#1 | deadline | ends a file share lease when it expires
@@ -198,7 +196,6 @@ crates/node/src/link/peers.rs | wait_for_node | sleep#1 | retry | retries connec
 crates/node/src/link/sampler.rs | sampling | interval#1 | outside | samples disk, memory and traffic every minute
 crates/node/src/watchdog.rs | look | sleep#1 | outside | thread checks for a stalled runtime every 15 s
 crates/node/src/watchdog.rs | start | interval#1 | pace | runtime beat the watchdog thread checks
-crates/node/src/upkeep/ci/github.rs | wait | sleep#1 | deadline | stops waiting on a gh run watch after 30 min
 crates/node/src/upkeep/ci/watcher.rs | run | interval#1 | outside | lists busy projects' forge runs every 60 s
 crates/node/src/upkeep/ci/watcher.rs | run | interval_at#1 | outside | checks GitHub projects every 45 s
 crates/node/src/machine/elect.rs | hear | sleep#1 | compat | asks a node before 0.8.28 for its reach and tries its stream again every 10 min; it does not push it; ends with those nodes

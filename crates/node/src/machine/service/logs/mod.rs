@@ -36,7 +36,7 @@ pub fn show(options: &LogOptions) -> Result<()> {
     let stdout = io::stdout().lock();
     let mut printer = Printer::new(options, cutoff(options.since), stdout);
 
-    match read(options, &mut printer) {
+    match read_from(options, &mut printer, None) {
         // `beep-node logs | head` closed the pipe: nothing more to show.
         Err(e) if is_broken_pipe(&e) => Ok(()),
         other => other,
@@ -261,23 +261,8 @@ fn window_from(files: &[PathBuf], cutoff: Option<i64>, max_bytes: usize) -> Resu
         tail: Some(Tail::bytes(max_bytes)),
         out: Vec::new(),
     };
-    if files.is_empty() {
-        read(&options, &mut printer)?;
-    } else {
-        for path in files {
-            // A file not written yet, or rolled away mid-read, holds nothing here.
-            let file = match File::open(path) {
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                file => file.with_context(|| format!("opening {}", path.display()))?,
-            };
-
-            for line in BufReader::new(file).split(b'\n') {
-                printer.bytes(&line?)?;
-            }
-        }
-
-        printer.caught_up()?;
-    }
+    read_files(files, &options, None, &mut printer)?;
+    printer.caught_up()?;
 
     Ok(Window {
         text: String::from_utf8_lossy(&printer.out).into_owned(),
@@ -317,10 +302,6 @@ fn read_file(path: &Path, printer: &mut Printer<impl Write>) -> Result<()> {
     }
 
     Ok(())
-}
-
-fn read(options: &LogOptions, printer: &mut Printer<impl Write>) -> Result<()> {
-    read_from(options, printer, None)
 }
 
 #[cfg(target_os = "linux")]

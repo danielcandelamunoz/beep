@@ -155,8 +155,6 @@ pub async fn serve(
         Ok((transfers, handlers)) => {
             served = Some(handlers);
             offers.extra.push(Arc::new(transfers.syncs()));
-            offers.extra.push(Arc::new(transfers.syncs().controls()));
-            offers.extra.push(Arc::new(transfers.syncs().rescans()));
             if !folders.is_empty() {
                 offers.extra.push(Arc::new(transfers.clone()));
             }

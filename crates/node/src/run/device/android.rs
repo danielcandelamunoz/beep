@@ -269,10 +269,15 @@ fn discovery_dirs() -> Vec<PathBuf> {
     bases.into_iter().map(running).collect()
 }
 
+async fn running_avd(id: &DeviceId) -> Option<(Running, bool)> {
+    running().await.into_iter().find(|(e, _)| e.avd == id.0)
+}
+
 /// The adb serial of the running emulator of AVD `id`.
 pub(super) async fn serial(id: &DeviceId) -> Result<DeviceId> {
-    let found = running().await.into_iter().find(|(e, _)| e.avd == id.0);
-    let (emulator, _) = found.with_context(|| format!("{id} is not running."))?;
+    let (emulator, _) = running_avd(id)
+        .await
+        .with_context(|| format!("{id} is not running."))?;
     let console = emulator.console.context("the emulator gave no adb port")?;
 
     Ok(DeviceId(format!("emulator-{console}")))
@@ -280,11 +285,7 @@ pub(super) async fn serial(id: &DeviceId) -> Result<DeviceId> {
 
 /// Starts AVD `id` without a window, to outlive the stream and the node.
 pub(super) async fn boot(id: &DeviceId) -> Result<()> {
-    if running()
-        .await
-        .iter()
-        .any(|(emulator, _)| emulator.avd == id.0)
-    {
+    if running_avd(id).await.is_some() {
         return Ok(());
     }
 
@@ -318,8 +319,7 @@ pub(super) async fn boot(id: &DeviceId) -> Result<()> {
 
 pub(super) async fn shutdown(id: &DeviceId) -> Result<()> {
     lock(&BOOTING).remove(&id.0);
-    let found = running().await.into_iter().find(|(e, _)| e.avd == id.0);
-    let Some((emulator, _)) = found else {
+    let Some((emulator, _)) = running_avd(id).await else {
         return Ok(());
     };
     let mut client = client(&emulator).await?;
@@ -422,14 +422,10 @@ fn feed<C>(
 
 async fn controls(id: &DeviceId) -> Result<Controls> {
     let emulator = wait_running(id).await?;
-    let mut client = client(&emulator).await?;
-    let status = timeout(CALL_TIMEOUT, client.get_status(()))
-        .await
-        .context("the emulator did not answer")??
-        .into_inner();
+    let status = status(&emulator).await?;
     let (width, height) = lcd_size(&status).context("the emulator gave no screen size")?;
     Ok(Controls {
-        client,
+        client: client(&emulator).await?,
         width,
         height,
         turned: Turned::default(),
@@ -589,9 +585,7 @@ fn video_size(width: u32, height: u32, max_side: u32) -> Result<(u32, u32)> {
 /// The emulator running AVD `id`, waited for while this node boots it.
 async fn wait_running(id: &DeviceId) -> Result<Running> {
     loop {
-        let found = running().await.into_iter().find(|(e, _)| e.avd == id.0);
-
-        if let Some((emulator, _)) = found {
+        if let Some((emulator, _)) = running_avd(id).await {
             return Ok(emulator);
         }
 

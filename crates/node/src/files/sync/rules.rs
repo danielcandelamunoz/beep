@@ -43,36 +43,15 @@ struct Defaults {
 const DEFAULTS: &[Defaults] = &[
     Defaults {
         markers: &["Cargo.toml"],
-        rules: &["target/"],
+        rules: &[],
     },
     Defaults {
         markers: &["package.json"],
-        rules: &[
-            "node_modules/",
-            ".next/",
-            "dist/",
-            ".turbo/",
-            ".nuxt/",
-            ".svelte-kit/",
-            ".output/",
-            ".parcel-cache/",
-            ".vite/",
-            "coverage/",
-            ".angular/",
-        ],
+        rules: &["dist/", "coverage/", ".angular/"],
     },
     Defaults {
         markers: &["pyproject.toml", "requirements.txt"],
-        rules: &[
-            ".venv/",
-            "__pycache__/",
-            ".pytest_cache/",
-            "*.pyc",
-            ".mypy_cache/",
-            ".ruff_cache/",
-            ".tox/",
-            "*.egg-info/",
-        ],
+        rules: &["*.pyc", "*.egg-info/"],
     },
     Defaults {
         markers: &["pyproject.toml"],
@@ -99,18 +78,11 @@ const DEFAULTS: &[Defaults] = &[
             "settings.gradle",
             "settings.gradle.kts",
         ],
-        rules: &[
-            ".gradle/",
-            "build/",
-            ".kotlin/",
-            ".cxx/",
-            ".externalNativeBuild/",
-            "local.properties",
-        ],
+        rules: &["build/", ".kotlin/", "local.properties"],
     },
     Defaults {
         markers: &["*.xcodeproj", "*.xcworkspace", "Package.swift"],
-        rules: &["DerivedData/", ".build/", "xcuserdata/", "*.xcuserstate"],
+        rules: &["xcuserdata/", "*.xcuserstate"],
     },
     Defaults {
         markers: &["project.godot"],
@@ -128,7 +100,7 @@ const DEFAULTS: &[Defaults] = &[
     },
     Defaults {
         markers: &["pom.xml"],
-        rules: &["target/"],
+        rules: &[],
     },
     Defaults {
         markers: &["CMakeLists.txt"],
@@ -164,7 +136,7 @@ const DEFAULTS: &[Defaults] = &[
     },
     Defaults {
         markers: &["build.sbt"],
-        rules: &["target/", "project/target/", ".bloop/", ".metals/"],
+        rules: &["project/target/", ".bloop/", ".metals/"],
     },
 ];
 
@@ -248,14 +220,6 @@ impl Skip {
     }
 }
 
-/// One set of default rules.
-#[derive(Debug)]
-struct Found {
-    /// The marker file that brought them; `None` for `ALWAYS`.
-    marker: Option<String>,
-    matcher: Gitignore,
-}
-
 /// A project's rules, read from its folder, applied in this order:
 /// 1. The root's `.git` is collected for a new peer's first copy only,
 ///    even when Syncthing excludes it. A `.git` further
@@ -277,7 +241,8 @@ pub(crate) struct Rules {
     /// Why the root's `.git` stays here: it is a file, or a rule says so.
     git_stays: Option<Skip>,
     stignores: Vec<Stignore>,
-    defaults: Vec<Found>,
+    markers: Vec<String>,
+    defaults: Gitignore,
     beepignore: Option<Gitignore>,
     ignored_parent: Option<(PathBuf, Box<Rules>)>,
 }
@@ -310,12 +275,14 @@ impl Rules {
     /// `.stignore` files at or above it. Fails on a `.stignore` it cannot
     /// read, since syncing then could send what the user left out.
     pub(crate) fn load(root: &Path, extra: &str) -> Result<Self> {
+        let (markers, defaults) = defaults(root)?;
         let mut rules = Self {
             tracked: tracked(root),
             ignored_parent: None,
             git_stays: None,
             stignores: Stignore::load_above(root)?,
-            defaults: defaults(root)?,
+            markers,
+            defaults,
             beepignore: read_ignore(root, BEEPIGNORE, extra)?,
         };
         let git = Path::new(gitdir::GIT);
@@ -409,16 +376,11 @@ impl Rules {
         }
 
         self.defaults
-            .iter()
-            .find(|found| {
-                found
-                    .matcher
-                    .matched_path_or_any_parents(path, is_dir)
-                    .is_ignore()
-            })
-            .map(|found| Skip::Rule {
+            .matched_path_or_any_parents(path, is_dir)
+            .is_ignore()
+            .then(|| Skip::Rule {
                 rule: Rule::Default,
-                marker: found.marker.clone(),
+                marker: self.markers.first().cloned(),
             })
     }
 
@@ -462,10 +424,7 @@ impl Rules {
     /// The marker files whose defaults apply.
     #[cfg(test)]
     fn markers(&self) -> Vec<&str> {
-        self.defaults
-            .iter()
-            .filter_map(|f| f.marker.as_deref())
-            .collect()
+        self.markers.iter().map(String::as_str).collect()
     }
 }
 
@@ -502,7 +461,7 @@ fn read_ignore(root: &Path, name: &str, extra: &str) -> Result<Option<Gitignore>
 
 /// The defaults for every marker in `root` or one of its first-level
 /// folders, each marker kind once. A marker deeper down brings none.
-fn defaults(root: &Path) -> Result<Vec<Found>> {
+fn defaults(root: &Path) -> Result<(Vec<String>, Gitignore)> {
     let mut names = Vec::new();
     let collect = |dir: &Path, names: &mut Vec<String>| -> Result<Vec<String>> {
         let mut folders = Vec::new();
@@ -530,7 +489,8 @@ fn defaults(root: &Path) -> Result<Vec<Found>> {
         collect(&root.join(folder), &mut names)?;
     }
 
-    let mut found = Vec::new();
+    let mut markers = Vec::new();
+    let mut builder = GitignoreBuilder::new(root);
 
     for set in DEFAULTS {
         let Some(marker) = set
@@ -540,21 +500,14 @@ fn defaults(root: &Path) -> Result<Vec<Found>> {
         else {
             continue;
         };
-        let mut builder = GitignoreBuilder::new(root);
+        markers.push(marker.clone());
 
         for rule in set.rules {
             builder
                 .add_line(None, rule)
                 .with_context(|| format!("the default rule {rule}"))?;
         }
-
-        found.push(Found {
-            marker: Some(marker.clone()),
-            matcher: builder.build()?,
-        });
     }
-
-    let mut builder = GitignoreBuilder::new(root);
 
     for rule in ALWAYS {
         builder
@@ -562,11 +515,7 @@ fn defaults(root: &Path) -> Result<Vec<Found>> {
             .with_context(|| format!("the default rule {rule}"))?;
     }
 
-    found.push(Found {
-        marker: None,
-        matcher: builder.build()?,
-    });
-    Ok(found)
+    Ok((markers, builder.build()?))
 }
 
 /// What git tracks in `root`, and every folder above a tracked file; empty

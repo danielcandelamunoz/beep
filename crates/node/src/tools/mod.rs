@@ -36,12 +36,10 @@ pub(crate) mod children;
 pub(crate) mod configured;
 mod debug;
 mod desktop;
-pub(crate) mod desktop_call;
 mod devices;
 pub(crate) mod harness;
 mod machines;
 mod media;
-mod node;
 pub(crate) mod peer_tools;
 pub(crate) mod review;
 mod server;
@@ -52,8 +50,7 @@ mod transcripts;
 pub use crate::agents::calls::{SERVER_NAME, command_name};
 pub use crate::agents::mcp_launch::Invocation;
 pub(crate) use caller::Caller;
-pub use desktop_call::ProjectTools;
-pub use node::Node;
+pub use caller::{Node, ProjectTools};
 pub(crate) use server::Backend;
 use server::Called;
 
@@ -165,10 +162,6 @@ impl Backend for Served {
                 failed: true,
             });
         };
-
-        if let Some(refused) = machines::run_here(&mesh, request) {
-            return Ok(refused);
-        }
 
         Ok(machines::call(&self.node, &mesh, request).await)
     }

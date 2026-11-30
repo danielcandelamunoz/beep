@@ -8,14 +8,27 @@ mod asks_out;
 pub(super) mod board_io;
 pub(crate) mod home_io;
 
-pub(crate) use super::served::Served;
-
 use super::{
     asks::{Answer, Asks, not_served},
+    board::Boards,
+    cards::Teammates,
     home::{Home, Invites, TeamForge},
     proof::{PROOF_CONTEXTS, ProofError},
     roster::{Refusal, Rosters},
 };
+
+/// What this device serves as its mesh's gateway, as the gateway loop
+/// publishes it (`TeamLink::publish`): nobody else changes it.
+#[derive(Default)]
+pub(crate) struct Served {
+    /// The machine of this mesh that acts for each team, as this device
+    /// elected it.
+    pub(crate) gateways: BTreeMap<TeamRepo, EndpointId>,
+    /// The boards this device serves as its mesh's gateway.
+    pub(crate) boards: Boards,
+    /// The teammates' cards this device follows as its mesh's gateway.
+    pub(crate) teammates: BTreeMap<TeamRepo, Teammates>,
+}
 use beep_mesh::TeamTicket;
 use beep_proto::node::events::{TEAM_CARDS_TOPIC, TEAM_INVITES_TOPIC, Topic};
 use beep_proto::watched::read_sent;

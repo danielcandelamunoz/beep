@@ -2,10 +2,7 @@
 //! machine: `gh` for GitHub, `teacli` for Forgejo and Gitea. Each is started
 //! as a program, with no shell between, so the same calls work on Windows.
 
-use super::{
-    check::{self, Answer},
-    github::{self, WAIT_LIMIT},
-};
+use super::check::{self, Answer};
 use crate::{
     lock,
     process::spawn_env,
@@ -25,6 +22,8 @@ use tokio::{
 };
 use tokio_util::codec::{FramedRead, LinesCodec};
 
+/// How long one wait on a run may take; the run is listed again after.
+const WAIT_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How long a list or a read may take.
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 /// How long a connection to GitHub may take to open.
@@ -212,7 +211,7 @@ impl Forge for Cli {
     async fn wait(&self, at: &Target, id: u64) -> Result<bool> {
         match &at.host {
             // The watch's exit says it ended, `gh run view` how.
-            Host::GitHub => github::wait(&at.repo, id).await,
+            Host::GitHub => wait_github(&at.repo, id).await,
             // teacli prints the run as one JSON line each time it changes,
             // the last one with how it ended.
             Host::Forgejo { url, .. } => {
@@ -263,6 +262,63 @@ async fn exited(mut child: Child) -> Result<bool> {
         .await
         .context("waiting on the watch")?
         .success())
+}
+
+/// Waits until GitHub run `id` of `repo` ends: true when it passed.
+async fn wait_github(repo: &str, id: u64) -> Result<bool> {
+    #[derive(Deserialize)]
+    struct View {
+        #[serde(default)]
+        status: String,
+        #[serde(default)]
+        conclusion: Option<String>,
+    }
+
+    let id = id.to_string();
+    let args: Vec<String> = [
+        "run",
+        "watch",
+        &id,
+        "-R",
+        repo,
+        "--exit-status",
+        "--interval",
+        "10",
+    ]
+    .map(String::from)
+    .into();
+    let mut watch = tool_command("gh", &args);
+    watch.stdout(Stdio::null()).stderr(Stdio::null());
+    let child = watch.spawn().context("starting gh")?;
+    let exited = timeout(WAIT_LIMIT, exited(child))
+        .await
+        .context("gh waited too long")??;
+    let args: Vec<String> = [
+        "run",
+        "view",
+        &id,
+        "-R",
+        repo,
+        "--json",
+        "status,conclusion",
+    ]
+    .map(String::from)
+    .into();
+    let mut command = tool_command("gh", &args);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let view = timeout(CALL_LIMIT, command.output())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .filter(|out| out.status.success())
+        .and_then(|out| serde_json::from_slice::<View>(&out.stdout).ok());
+    let state =
+        view.map(|v| state_of(&v.status, v.conclusion.as_deref().filter(|s| !s.is_empty())));
+    Ok(match state {
+        Some(RunState::Passed {}) => true,
+        Some(RunState::Failed {} | RunState::Cancelled {} | RunState::Skipped {}) => false,
+        _ => exited,
+    })
 }
 
 /// What teacli's watch printed: the last snapshot of the run, and the error

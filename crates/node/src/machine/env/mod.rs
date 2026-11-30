@@ -380,16 +380,21 @@ async fn read_memory_mb() -> Option<u64> {
                 .ok()?;
             Some(bytes / (1024 * 1024))
         }
-        _ => mem_total_mb(&tokio::fs::read_to_string("/proc/meminfo").await.ok()?),
+        _ => meminfo_mb(&tokio::fs::read_to_string("/proc/meminfo").await.ok()?)
+            .map(|(total, _)| total),
     }
 }
 
 #[cfg_attr(windows, allow(dead_code))]
-/// `MemTotal` from `/proc/meminfo`, which gives it in kB.
-fn mem_total_mb(meminfo: &str) -> Option<u64> {
-    let line = meminfo.lines().find(|line| line.starts_with("MemTotal:"))?;
-    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kb / 1024)
+/// Total and used memory in MB from `/proc/meminfo`, which gives kB.
+pub(crate) fn meminfo_mb(meminfo: &str) -> Option<(u64, Option<u64>)> {
+    let field = |name: &str| -> Option<u64> {
+        let line = meminfo.lines().find(|line| line.starts_with(name))?;
+        line[name.len()..].split_whitespace().next()?.parse().ok()
+    };
+    let total_kb = field("MemTotal:")?;
+    let used_mb = field("MemAvailable:").map(|avail_kb| total_kb.saturating_sub(avail_kb) / 1024);
+    Some((total_kb / 1024, used_mb))
 }
 
 /// The Android emulator, on `PATH` or in an SDK.

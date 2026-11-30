@@ -7,7 +7,7 @@ use super::{
 use crate::files::place::Folder;
 use crate::files::sync::{
     disk::{self, Stat},
-    gitdir::{self, BranchTip, Checkout, Oid, Repo, WriteGuard},
+    gitdir::{self, BranchTip, Checkout, Repo, WriteGuard},
     ignored::IgnoredRoot,
     map::{Changes, Entry, Replica, is_conflict, original_of, valid_path},
     rules::Rules,
@@ -257,6 +257,7 @@ impl Shared {
         watched::read_sent(&self.status, Clone::clone)
     }
 
+    #[cfg(test)]
     pub(in crate::files::sync) fn watch_status(&self) -> watch::Receiver<ProjectStatus> {
         self.status.subscribe()
     }
@@ -326,6 +327,7 @@ impl Shared {
     /// `since`, and a round of bringing the folder in line has come after
     /// it. A peer that is out of reach never does. What the round could
     /// not do yet is in the status.
+    #[cfg(test)]
     pub(in crate::files::sync) fn caught_up_since(
         &self,
         peer: &EndpointId,
@@ -487,22 +489,21 @@ impl Shared {
             bail!("Git commits differ; push and pull through Git before syncing files");
         }
 
-        if copies_git && checkout.present {
+        if copies_git && checkout.present && !state.saved.git_only {
             state.saved.git_only = true;
+            state.unsaved = true;
         }
-        state.saved.matched.insert(peer.to_string());
-        state.unsaved = true;
         drop(state);
         self.merged.notify_one();
         Ok(())
     }
 
     /// Whether an established checkout must wait for Git before writing files.
-    pub(in crate::files::sync) async fn check_git(&self) -> Result<()> {
+    pub(in crate::files::sync) async fn check_git(&self) -> Result<Checkout> {
         self.check_ignored().await?;
 
         if self.copies_git() {
-            return Ok(());
+            return Ok(Checkout::default());
         }
 
         let root = self.root().to_owned();
@@ -528,7 +529,7 @@ impl Shared {
             bail!("Git commits differ; push and pull through Git before syncing files");
         }
 
-        Ok(())
+        Ok(own)
     }
 
     /// A list can only travel under the checkout its completed scan read.
@@ -695,7 +696,7 @@ impl Shared {
             );
         }
 
-        if gitdir::in_git(path) && !self.copies_git() {
+        if gitdir::in_git(path) {
             bail!("resolve Git conflicts through Git on this machine");
         }
 
@@ -705,9 +706,6 @@ impl Shared {
 
         let original =
             original_of(path).with_context(|| format!("{path} is not a conflict copy"))?;
-        if gitdir::in_git(path) {
-            return self.resolve_ref(path, &original, keep).await;
-        }
 
         let (copy, beside) = {
             let state = self.lock();
@@ -723,43 +721,6 @@ impl Shared {
             settle(&root, &path, &original, settle_it)
         })
         .await??;
-        self.touched.notify_one();
-        Ok(())
-    }
-}
-
-impl Shared {
-    /// Settles the ref that kept the losing side of two commits to
-    /// `original`: drops it, or moves `original` to it. The working tree
-    /// stays as it is, and `git status` says how it differs.
-    async fn resolve_ref(&self, path: &str, original: &str, keep: Keep) -> Result<()> {
-        let (copy, beside) = {
-            let state = self.lock();
-            let hash = |p: &str| state.saved.seen.get(p).map(|seen| Oid::from(seen.hash));
-            (hash(path), hash(original))
-        };
-        let copy = copy.with_context(|| format!("{path} is not on this machine yet"))?;
-        let root = self.root().to_owned();
-        let (path, original) = (path.to_owned(), original.to_owned());
-        let moved = spawn_blocking(move || -> Result<bool> {
-            let repo = Repo::open(&root).context("the repository is not here")?;
-            let moved = keep == Keep::Copy;
-
-            if moved {
-                repo.set_ref(gitdir::ref_name(&original), copy, beside)?;
-            }
-
-            repo.delete_ref(gitdir::ref_name(&path), copy)?;
-            Ok(moved)
-        })
-        .await??;
-
-        if moved {
-            let mut state = self.lock();
-            state.saved.index_stale = true;
-            state.unsaved = true;
-        }
-
         self.touched.notify_one();
         Ok(())
     }

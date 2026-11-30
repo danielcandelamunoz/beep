@@ -173,21 +173,12 @@ pub(super) async fn shutdown(id: &DeviceId) -> Result<()> {
     }
 }
 
-/// What `xcrun simctl args` printed; an error with what it said when it
-/// failed.
 /// What simulator `id`'s screen shows, through an idb_companion of this
 /// call's own.
 pub(super) async fn ui(id: &DeviceId) -> Result<Vec<Element>> {
     let companion = Companion::start(&companion()?, id).await?;
     let mut client = CompanionServiceClient::new(companion.connect().await?);
-    let described = client
-        .describe(TargetDescriptionRequest::default())
-        .await?
-        .into_inner();
-    let screen = described
-        .target_description
-        .and_then(|target| target.screen_dimensions)
-        .context("idb_companion gave no screen size")?;
+    let screen = screen_dimensions(&mut client, false).await?;
     let info = client
         .accessibility_info(AccessibilityInfoRequest::default())
         .await?

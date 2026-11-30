@@ -88,7 +88,7 @@ impl Section {
     fn write(&self, out: &mut String) {
         // Writing to a string cannot fail.
         let _ = match &self.sub {
-            Some(sub) => writeln!(out, "[{} \"{}\"]", self.name, escape(sub)),
+            Some(sub) => writeln!(out, "[{} {}]", self.name, quoted(sub)),
             None => writeln!(out, "[{}]", self.name),
         };
     }
@@ -137,23 +137,8 @@ fn is_unsafe_address(address: &str) -> bool {
             .is_some_and(|(helper, _)| !helper.is_empty() && !helper.contains(['/', '\\']))
 }
 
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
 fn quoted(value: &str) -> String {
-    let mut out = String::from("\"");
-
-    for c in value.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            c => out.push(c),
-        }
-    }
-
-    out.push('"');
-    out
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 struct Scan<'a> {

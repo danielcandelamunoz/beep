@@ -64,7 +64,7 @@ pub(crate) async fn serve(mut tx: LinkTx, mut rx: LinkRx) -> Result<()> {
     Ok(())
 }
 
-async fn answer(request: Request) -> State {
+pub(crate) async fn answer(request: Request) -> State {
     let (name, order) = match request {
         Request::Start { tool } => {
             return match tool.parse() {

@@ -461,13 +461,7 @@ fn cap(mut prompt: String) -> (String, bool) {
         return (prompt, false);
     }
 
-    let mut end = MAX_CUSTOM_AGENT_PROMPT;
-
-    while !prompt.is_char_boundary(end) {
-        end -= 1;
-    }
-
-    prompt.truncate(end);
+    prompt.truncate(prompt.floor_char_boundary(MAX_CUSTOM_AGENT_PROMPT));
     (prompt, true)
 }
 

@@ -66,6 +66,14 @@ pub(crate) async fn folders(
     homes: &[PathBuf],
     home: Option<&Path>,
 ) -> Option<Vec<SyncthingFolder>> {
+    folders_with(homes, home, false).await
+}
+
+pub(crate) async fn folders_with(
+    homes: &[PathBuf],
+    home: Option<&Path>,
+    include_paused: bool,
+) -> Option<Vec<SyncthingFolder>> {
     let gui = match gui(homes).await {
         Ok(gui) => gui,
         Err(e) => {
@@ -73,7 +81,7 @@ pub(crate) async fn folders(
             return None;
         }
     };
-    let raw = match timeout(TIMEOUT, fetch(&gui)).await {
+    let mut raw = match timeout(TIMEOUT, fetch(&gui)).await {
         Ok(Ok(raw)) => raw,
         Ok(Err(e)) => {
             log::debug!("Syncthing did not list its folders: {e:#}");
@@ -84,6 +92,11 @@ pub(crate) async fn folders(
             return None;
         }
     };
+    if include_paused {
+        for folder in &mut raw {
+            folder.paused = false;
+        }
+    }
 
     let home = home.map(Path::to_owned);
 
@@ -280,16 +293,7 @@ pub(crate) fn resolve(raw: Vec<RawFolder>, home: Option<&Path>) -> Vec<Syncthing
 /// `path` with symlinks resolved as far as it exists; the part not there
 /// yet is kept as written.
 pub(crate) fn real(path: &Path) -> PathBuf {
-    for there in path.ancestors() {
-        if let Ok(resolved) = paths::canonicalize(there) {
-            return match path.strip_prefix(there) {
-                Ok(rest) if !rest.as_os_str().is_empty() => resolved.join(rest),
-                _ => resolved,
-            };
-        }
-    }
-
-    path.to_owned()
+    paths::real(path).unwrap_or_else(|_| path.to_owned())
 }
 
 /// `path` with a leading `~` as `home`.

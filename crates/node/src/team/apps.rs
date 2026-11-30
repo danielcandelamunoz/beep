@@ -293,11 +293,8 @@ fn json(value: &impl Serialize) -> Outcome {
 
 fn reply(outcome: Outcome) -> Reply {
     match outcome {
-        Ok(text) => Reply::Done {
-            text,
-            failed: false,
-        },
-        Err(text) => Reply::Done { text, failed: true },
+        Ok(text) => crate::agents::reply::ok(text),
+        Err(text) => crate::agents::reply::fail(text),
     }
 }
 

@@ -48,7 +48,7 @@ impl Shared {
         };
         let can_recover = self.recovery_enabled();
         let root = self.root().to_owned();
-        let (repo, branch, target, warning) = spawn_blocking(move || -> Result<_> {
+        let (repo, branch, target, warning, dirty) = spawn_blocking(move || -> Result<_> {
             repo.check_recovery()?;
 
             if gitdir::is_busy(&root) {
@@ -111,16 +111,18 @@ impl Shared {
             }
 
             let warning = warning.or(blocked).or_else(|| ahead.then(|| anyhow!("Git commits differ; this checkout is ahead of the peers")));
-
-            if target.is_some() {
-                repo.check_recovery()?;
-
+            let dirty = if target.is_some() {
                 if !can_recover {
                     repo.require_clean()?;
+                    false
+                } else {
+                    repo.has_local_changes()?
                 }
-            }
+            } else {
+                false
+            };
 
-            Ok((repo, branch, target, warning))
+            Ok((repo, branch, target, warning, dirty))
         })
         .await??;
         let Some(target) = target else {
@@ -131,15 +133,6 @@ impl Shared {
             });
         };
         let branch = branch.context("Git checkout changed while aligning its branches")?;
-        let dirty = {
-            let root = self.root().to_owned();
-            spawn_blocking(move || {
-                Repo::open(&root)
-                    .context("Git checkout is unavailable")?
-                    .has_local_changes()
-            })
-            .await??
-        };
         let hold = if dirty {
             ensure!(
                 self.recovery_enabled(),

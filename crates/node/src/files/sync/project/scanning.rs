@@ -202,6 +202,7 @@ impl Task {
             let cache = self.shared.file.with_extension("seed");
             let protect_recovery = self.shared.recovery_enabled();
             let selected = paths.clone();
+            let seed_refs = refs.clone();
             spawn_blocking(move || -> Result<_> {
                 let rules = read_lock(&rules);
                 if git_only {
@@ -217,9 +218,7 @@ impl Task {
                     };
 
                     if let Some(repo) = repo {
-                        walked
-                            .files
-                            .extend(repo.seed_objects(&cache, &repo.refs()?)?);
+                        walked.files.extend(repo.seed_objects(&cache, &seed_refs)?);
                     }
 
                     walked.check_limits()?;
@@ -291,19 +290,14 @@ impl Task {
         }
         // A file made in a new folder after the walk read it and before its
         // watch was set shows in nothing but another walk.
-        if walked
+        let new_dirs: Vec<_> = walked
             .dirs
             .iter()
-            .any(|dir| dir != &root && !self.dirs.contains(dir))
-        {
-            self.watcher.recheck(
-                self.shared.key,
-                walked
-                    .dirs
-                    .iter()
-                    .filter(|dir| *dir != &root && !self.dirs.contains(*dir))
-                    .filter_map(|dir| dir.strip_prefix(&root).ok().map(Path::to_owned)),
-            );
+            .filter(|dir| *dir != &root && !self.dirs.contains(*dir))
+            .filter_map(|dir| dir.strip_prefix(&root).ok().map(Path::to_owned))
+            .collect();
+        if !new_dirs.is_empty() {
+            self.watcher.recheck(self.shared.key, new_dirs);
         }
 
         self.dirs = dirs;

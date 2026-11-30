@@ -3,9 +3,7 @@
 //! retain changed paths; overflow and errors request reconciliation.
 
 use super::{gitdir, rules::Rules};
-use crate::events::{ChangeKind, Touched};
 use crate::{lock, read_lock};
-use beep_proto::node::events::Topic;
 use notify::{
     Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _,
     event::{AccessKind, AccessMode},
@@ -16,17 +14,10 @@ use std::{
     sync::{Arc, Mutex, RwLock},
     time::Duration,
 };
-use tokio::{
-    sync::{Notify, mpsc},
-    task::spawn_blocking,
-};
-use tokio_util::task::AbortOnDropHandle;
+use tokio::{sync::mpsc, task::spawn_blocking};
 
 /// How often a project the watcher cannot follow is rescanned.
 pub(super) const RESCAN: Duration = Duration::from_secs(5 * 60);
-/// The least time between two change signals for one project's files.
-/// Sync itself waits for the folder to go quiet; this only paces listings.
-const ANNOUNCE_GAP: Duration = Duration::from_millis(250);
 /// The share of the watch limit left to other programs, in percent, and
 /// at least `MIN_RESERVE` watches.
 const RESERVE_PERCENT: u64 = 10;
@@ -164,64 +155,6 @@ fn others_watches() -> u64 {
     count
 }
 
-/// Signals `files/<root>` for changed projects: the first change at once,
-/// the rest of a burst once after `ANNOUNCE_GAP`, each root once per signal.
-#[derive(Default)]
-struct Announcer {
-    pending: Mutex<HashMap<PathBuf, (ChangeKind, Touched)>>,
-    wake: Notify,
-    /// Without a runtime to pace them, signals go out at once.
-    paced: std::sync::atomic::AtomicBool,
-}
-
-impl Announcer {
-    /// The announcer, pacing its signals on the current runtime when there is one.
-    fn start() -> (Arc<Self>, Option<AbortOnDropHandle<()>>) {
-        let announcer = Arc::new(Self::default());
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return (announcer, None);
-        };
-        announcer
-            .paced
-            .store(true, std::sync::atomic::Ordering::Release);
-        let paced = announcer.clone();
-        let task = runtime.spawn(async move {
-            loop {
-                paced.wake.notified().await;
-                let pending = std::mem::take(&mut *lock(&paced.pending));
-
-                for (root, (kind, touched)) in pending {
-                    signal(&root, kind, touched);
-                }
-
-                tokio::time::sleep(ANNOUNCE_GAP).await;
-            }
-        });
-        (announcer, Some(AbortOnDropHandle::new(task)))
-    }
-
-    fn changed(&self, root: &Path, kind: ChangeKind, touched: Touched) {
-        if !self.paced.load(std::sync::atomic::Ordering::Acquire) {
-            signal(root, kind, touched);
-            return;
-        }
-
-        let mut pending = lock(&self.pending);
-        let held = pending
-            .entry(root.to_owned())
-            .or_insert((kind, Touched::Nothing));
-        held.0 = held.0.max(kind);
-        held.1.add(touched);
-        drop(pending);
-        self.wake.notify_one();
-    }
-}
-
-fn signal(root: &Path, kind: ChangeKind, touched: Touched) {
-    let topic = Topic::keyed("files", root.to_string_lossy());
-    crate::events::system().changed_touching(topic, kind, touched);
-}
-
 /// Where events for a project go.
 struct Route {
     root: PathBuf,
@@ -284,8 +217,6 @@ pub(super) struct Watcher {
     // Separate from `inner`: the watcher's thread takes it for every
     // event, and must never wait on a lock held around `watch`.
     routes: Arc<Mutex<HashMap<Key, Route>>>,
-    /// Paces the change signals; dropped with the last clone.
-    _announcing: Option<Arc<AbortOnDropHandle<()>>>,
 }
 
 /// Whether an event can mean a change: opening and reading files, as a
@@ -298,7 +229,7 @@ fn is_change(kind: &EventKind) -> bool {
     }
 }
 
-fn route(routes: &Mutex<HashMap<Key, Route>>, announcer: &Announcer, event: &Event) {
+fn route<A>(routes: &Mutex<HashMap<Key, Route>>, _announcer: &A, event: &Event) {
     // Most events are opens and reads: leave them before the lock.
     if !event.need_rescan() && !is_change(&event.kind) {
         return;
@@ -311,7 +242,6 @@ fn route(routes: &Mutex<HashMap<Key, Route>>, announcer: &Announcer, event: &Eve
         for route in routes.values_mut() {
             route.changes.invalidate();
             let _ = route.wake.try_send(());
-            announcer.changed(&route.root, ChangeKind::Any, Touched::All);
         }
 
         return;
@@ -343,18 +273,6 @@ fn route(routes: &Mutex<HashMap<Key, Route>>, announcer: &Announcer, event: &Eve
             route.changes.insert(relative.to_owned());
             // Full means a scan is due already.
             let _ = route.wake.try_send(());
-            let kind = if gitdir::is_metadata(relative) {
-                ChangeKind::Any
-            } else {
-                ChangeKind::WorkTree
-            };
-            let touched = match relative.to_str() {
-                Some(path) if !path.is_empty() => {
-                    Touched::of([path.replace(std::path::MAIN_SEPARATOR, "/")])
-                }
-                _ => Touched::All,
-            };
-            announcer.changed(&route.root, kind, touched);
         }
     }
 }
@@ -368,17 +286,16 @@ impl Watcher {
     pub(super) fn with_budget(budget: Option<Budget>, recount: Option<fn() -> u64>) -> Self {
         let routes: Arc<Mutex<HashMap<Key, Route>>> = Arc::default();
         let events = routes.clone();
-        let (announcer, announcing) = Announcer::start();
         let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
             crate::events::paths::counted("sync", &event);
 
             match event {
-                Ok(event) => route(&events, &announcer, &event),
+                Ok(event) => route(&events, &(), &event),
                 Err(e) => {
                     log::debug!("watch error: {e}");
                     route(
                         &events,
-                        &announcer,
+                        &(),
                         &Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan),
                     );
                 }
@@ -400,7 +317,6 @@ impl Watcher {
                 told: false,
             })),
             routes,
-            _announcing: announcing.map(Arc::new),
         }
     }
 
@@ -607,6 +523,53 @@ fn watch_dirs(inner: &mut Inner, key: Key, watched: &mut Watched, dirs: &[PathBu
     }
 
     Mode::Watching
+}
+
+#[cfg(test)]
+use crate::events::{ChangeKind, Touched};
+#[cfg(test)]
+use beep_proto::node::events::Topic;
+#[cfg(test)]
+const ANNOUNCE_GAP: Duration = Duration::from_millis(250);
+
+#[cfg(test)]
+#[derive(Default)]
+struct Announcer {
+    pending: Mutex<HashMap<PathBuf, (ChangeKind, Touched)>>,
+    wake: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl Announcer {
+    fn start() -> (Arc<Self>, Option<tokio_util::task::AbortOnDropHandle<()>>) {
+        let announcer = Arc::new(Self::default());
+        let paced = announcer.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                paced.wake.notified().await;
+                for (root, (kind, touched)) in std::mem::take(&mut *lock(&paced.pending)) {
+                    let topic = Topic::keyed("files", root.to_string_lossy());
+                    crate::events::system().changed_touching(topic, kind, touched);
+                }
+                tokio::time::sleep(ANNOUNCE_GAP).await;
+            }
+        });
+        (
+            announcer,
+            Some(tokio_util::task::AbortOnDropHandle::new(task)),
+        )
+    }
+
+    fn changed(&self, root: &Path, kind: ChangeKind, touched: Touched) {
+        let mut pending = lock(&self.pending);
+        let held = pending
+            .entry(root.to_owned())
+            .or_insert((kind, Touched::Nothing));
+        held.0 = held.0.max(kind);
+        held.1.add(touched);
+        drop(pending);
+        self.wake.notify_one();
+    }
 }
 
 #[cfg(test)]

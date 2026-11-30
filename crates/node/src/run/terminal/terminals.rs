@@ -166,10 +166,10 @@ impl Terminals {
         };
 
         if live.is_running() {
-            self.signal(id, Signal::Stop);
+            live.signal(Signal::Stop);
 
             if !live.wait_ended(STOP_GRACE).await {
-                self.signal(id, Signal::Escalate);
+                live.signal(Signal::Escalate);
 
                 if !live.wait_ended(STOP_WAIT).await {
                     log::warn!("terminal {id} did not stop in time");
@@ -177,12 +177,6 @@ impl Terminals {
             }
         }
         Reply::Stopped { task: live.task() }
-    }
-
-    fn signal(&self, id: TaskId, signal: Signal) {
-        if let Some(term) = self.live(id) {
-            term.signal(signal);
-        }
     }
 
     pub(super) fn running(&self) -> Vec<OpenTerminal> {

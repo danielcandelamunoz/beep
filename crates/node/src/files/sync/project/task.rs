@@ -204,15 +204,13 @@ pub(in crate::files::sync) async fn run(
             full = false;
             deletes = DeleteTimer::default();
             task.publish_status(None);
-            let unsaved = shared.lock().unsaved;
+            task.save(true).await;
             tokio::select! {
                 () = shared.stop.cancelled() => break,
                 changed = paused.changed() => if changed.is_err() {
                     break;
                 },
-                () = sleep_until(task.saved_at + SAVE_EVERY), if unsaved => {}
             }
-            task.save(false).await;
 
             if !watched::read(&paused, |paused| *paused) {
                 while woken.try_recv().is_ok() {}

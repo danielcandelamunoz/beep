@@ -462,7 +462,7 @@ async fn pull_loop(
                 }
             }
             Reply::Refused { message } => bail!("the peer refused: {message}"),
-            Reply::Handoff { .. } | Reply::GitChunk { .. } | Reply::GitDone => {
+            Reply::GitChunk { .. } | Reply::GitDone => {
                 bail!("the peer answered another request")
             }
         }
