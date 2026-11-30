@@ -174,7 +174,8 @@ async fn an_upload_is_pulled_from_the_caller_and_exported() {
         .await
         .expect("the upload is pulled");
     let to = out.path().join("picture.png");
-    pulled.export(&to).await.expect("exported");
+    let file = tokio::fs::File::create(&to).await.expect("created");
+    pulled.export(file).await.expect("exported");
     assert_eq!(fs::read(&to).expect("written"), data);
 
     // Another device cannot have the node fetch from this one.

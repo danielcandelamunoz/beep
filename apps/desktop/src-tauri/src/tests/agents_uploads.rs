@@ -120,3 +120,16 @@ async fn staged_parts_must_continue_the_file() {
     uploads.cancel(id).await;
     assert!(!uploads.staged(id).exists());
 }
+
+#[tokio::test]
+async fn importing_a_blob_leaves_the_staged_file_for_the_parts_fallback() {
+    let dir = TempDir::new().expect("a temp folder");
+    let uploads = Uploads::new(dir.path().to_owned());
+    let staged = dir.path().join("staged");
+    std::fs::write(&staged, b"bytes").expect("staged");
+
+    uploads.import(&staged).await.expect("imported");
+
+    // `parts` opens the staged file after a node that cannot fetch.
+    assert_eq!(std::fs::read(&staged).expect("still staged"), b"bytes");
+}

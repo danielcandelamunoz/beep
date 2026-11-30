@@ -39,6 +39,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
+    io::AsyncWriteExt,
     sync::{Notify, OwnedSemaphorePermit, Semaphore, watch},
     task::spawn_blocking,
     time::{Instant, timeout},
@@ -161,13 +162,14 @@ pub(crate) struct Pulled {
 }
 
 impl Pulled {
-    /// Copies the file to `to`, a path that does not exist yet.
-    pub(crate) async fn export(&self, to: &Path) -> Result<()> {
-        self.store
-            .blobs()
-            .export(self.hash, to)
+    /// Copies the file into `to`, which the caller opened without following
+    /// a link.
+    pub(crate) async fn export(&self, mut to: tokio::fs::File) -> Result<()> {
+        let mut reader = self.store.blobs().reader(self.hash);
+        tokio::io::copy(&mut reader, &mut to)
             .await
-            .with_context(|| format!("writing {}", to.display()))?;
+            .context("writing the upload")?;
+        to.flush().await.context("writing the upload")?;
         Ok(())
     }
 }

@@ -428,3 +428,18 @@ async fn a_found_session_reads_from_the_listings_alone() {
     assert_eq!(entries[0].text, "fix the retry flag");
     assert_eq!(earlier, 0);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_upload_does_not_write_through_a_link_at_its_part_path() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    let target = root.join("precious.txt");
+    fs::write(&target, b"keep").unwrap();
+    let part = work_folder::begin(&work_folder::WorkRoot::at(&root).unwrap(), "pic.png").unwrap();
+    std::os::unix::fs::symlink(&target, &part.part).unwrap();
+    let landing = Landing::Folder { root, part };
+
+    assert!(landing.create().await.is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"keep");
+}

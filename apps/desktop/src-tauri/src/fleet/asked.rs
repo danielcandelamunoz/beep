@@ -34,7 +34,7 @@ pub(crate) const BEFORE_CHAT_MOVES: Version = Version::new(0, 8, 8);
 /// The last released node, which does not say which session created a worktree.
 pub(crate) const BEFORE_WORKTREE_CREATORS: Version = Version::new(0, 8, 27);
 /// The last released node, which cannot fetch an upload from the app.
-pub(crate) const BEFORE_BLOB_UPLOADS: Version = Version::new(0, 8, 35);
+pub(crate) const BEFORE_BLOB_UPLOADS: Version = Version::new(0, 8, 36);
 
 /// Whether a node of `version` is newer than `last`, the last release
 /// without a request. A node that has not said its version is taken as older.

@@ -762,6 +762,18 @@ impl Landing {
         }
     }
 
+    /// Creates the hidden file, failing when anything is already there, a
+    /// link included.
+    async fn create(&self) -> Result<tokio::fs::File> {
+        let part = self.part();
+        tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)
+            .await
+            .with_context(|| format!("could not write {}", part.display()))
+    }
+
     /// Gives the exported file its name; where it landed.
     fn finish(&self) -> Result<String> {
         match self {
@@ -857,7 +869,19 @@ async fn fetch_upload(
         Err(e) => return Some(failed(format!("the folder work stopped: {e}"))),
     };
     // Outside any lock: the copy may take a while.
-    let written = match pulled.export(&landing.part()).await {
+    let file = match landing.create().await {
+        Ok(file) => file,
+        Err(e) => {
+            // A folder's part file may be another upload's, so it stays.
+            if let Landing::Attachment(bucket) = &landing {
+                uploads::abandon(bucket);
+            }
+
+            return Some(failed(e));
+        }
+    };
+    let exported = pulled.export(file).await;
+    let written = match exported {
         Ok(()) => spawn_blocking(move || {
             let written = landing.finish();
 

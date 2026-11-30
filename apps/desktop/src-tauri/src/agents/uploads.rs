@@ -30,7 +30,10 @@ use iroh::{
 };
 use iroh_blobs::{
     BlobFormat,
-    api::blobs::{AddPathOptions, ImportMode},
+    api::{
+        TempTag,
+        blobs::{AddPathOptions, ImportMode},
+    },
 };
 use serde::Serialize;
 use std::{
@@ -215,6 +218,24 @@ impl Uploads {
         parts(app, fleet, id, staged, size, to).await
     }
 
+    /// Copies the staged file into the store, which keeps its bytes; the
+    /// staged file stays for the parts path to read when the node cannot fetch.
+    async fn import(&self, staged: &Path) -> Result<TempTag> {
+        let store = self.cache.fs_store().await?;
+        // Copied, so a second drop of the same file cannot re-point what this
+        // one serves.
+        Ok(store
+            .blobs()
+            .add_path_with_opts(AddPathOptions {
+                path: staged.to_owned(),
+                format: BlobFormat::Raw,
+                mode: ImportMode::Copy,
+            })
+            .temp_tag()
+            .await
+            .context("reading the file into the store")?)
+    }
+
     /// Has the node fetch the file as a blob; `None` when it cannot, before
     /// it fetched anything.
     async fn blob(
@@ -226,20 +247,7 @@ impl Uploads {
         size: u64,
         to: &Target,
     ) -> Result<Option<String>> {
-        let store = self.cache.fs_store().await?;
-        // Copied, so the store owns the bytes: a second drop of the same file
-        // cannot re-point what this one serves.
-        let tag = store
-            .blobs()
-            .add_path_with_opts(AddPathOptions {
-                path: staged.to_owned(),
-                format: BlobFormat::Raw,
-                mode: ImportMode::Copy,
-            })
-            .temp_tag()
-            .await
-            .context("reading the file into the store")?;
-        remove(staged).await;
+        let tag = self.import(staged).await?;
         let grant = self.grants.grant(to.machine, tag.hash_and_format());
         let mut sent = grant.sent();
         let _tell =
