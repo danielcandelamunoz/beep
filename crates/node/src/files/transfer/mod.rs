@@ -13,7 +13,8 @@ use crate::{lock, occupancy::Occupancy};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use beep_proto::node::{
     LinkRx, LinkTx,
-    transfer::{Content, ContentKind, PROTOCOL, Reply, Request},
+    agent::UPLOAD_ALPN,
+    transfer::{Content, ContentKind, MAX_BYTES, PROTOCOL, Reply, Request},
 };
 use beep_proto::watched;
 use iroh::{
@@ -22,7 +23,8 @@ use iroh::{
     protocol::{AcceptError, ProtocolHandler, Router, RouterBuilder},
 };
 use iroh_blobs::{
-    BlobsProtocol, Hash,
+    BlobsProtocol, Hash, HashAndFormat,
+    api::TempTag,
     store::{
         GcConfig, ProtectCb, ProtectOutcome,
         fs::{FsStore, options::Options},
@@ -89,6 +91,9 @@ const MAX_RUNNING: usize = 4;
 const GC_IDLE: Duration = Duration::from_secs(5 * 60);
 /// How long a device may fetch a file it asked to have shared.
 const SHARE_FOR: Duration = Duration::from_secs(10 * 60);
+/// How long the data of an upload that failed stays, for its device to ask
+/// again and go on from it.
+const RESUME_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// The node's transfers: its store, the grants of its open offers and, when
 /// it has one, the router serving the blobs protocol, all dropped together.
@@ -109,6 +114,9 @@ struct Inner {
     /// The files devices asked to have shared, by device and blob, each
     /// held in the store and granted until its lease ends.
     shares: Mutex<HashMap<(EndpointId, Hash), Lease>>,
+    /// The data of the uploads that failed, by device and blob, held in the
+    /// store until `RESUME_FOR` passes or the device asks again.
+    partials: Mutex<HashMap<(EndpointId, Hash), Resumable>>,
     syncs: Syncs,
     // Dropping the router stops serving blobs; the handle ends the task
     // that answers its events. `None` when the caller serves `Served`.
@@ -136,6 +144,39 @@ struct Lease {
     until: Instant,
     _offered: offer::Offered,
     _grant: grants::GrantGuard,
+}
+
+/// The data of a failed upload, kept in the store until `until`.
+struct Resumable {
+    until: Instant,
+    _tag: TempTag,
+}
+
+/// A file `pull_upload` fetched into the store, held until it drops.
+pub(crate) struct Pulled {
+    store: FsStore,
+    hash: Hash,
+    collect: Arc<Notify>,
+    _tag: TempTag,
+}
+
+impl Pulled {
+    /// Copies the file to `to`, a path that does not exist yet.
+    pub(crate) async fn export(&self, to: &Path) -> Result<()> {
+        self.store
+            .blobs()
+            .export(self.hash, to)
+            .await
+            .with_context(|| format!("writing {}", to.display()))?;
+        Ok(())
+    }
+}
+
+impl Drop for Pulled {
+    /// The blob goes at the collector's next pass.
+    fn drop(&mut self) {
+        self.collect.notify_one();
+    }
 }
 
 /// A file `share` made fetchable.
@@ -394,6 +435,7 @@ impl Transfers {
                 grants,
                 running: Arc::new(Semaphore::new(MAX_RUNNING)),
                 shares: Mutex::default(),
+                partials: Mutex::default(),
                 syncs,
                 router,
                 _events: events_task,
@@ -489,6 +531,86 @@ impl Transfers {
             hash: content.hash,
             size,
         })
+    }
+
+    /// Fetches the raw blob `hash` of `size` bytes from `from`, the caller
+    /// itself, into the store, cancelled when `cancel` is. The data of a
+    /// fetch that failed stays for `RESUME_FOR`, so the caller's next ask
+    /// goes on from it.
+    pub(crate) async fn pull_upload(
+        &self,
+        caller: EndpointId,
+        from: EndpointAddr,
+        hash: Hash,
+        size: u64,
+        cancel: &CancellationToken,
+    ) -> Result<Pulled> {
+        let inner = &self.inner;
+        ensure!(
+            from.id == caller,
+            "a device can only have this machine fetch from itself"
+        );
+        ensure!(
+            size <= MAX_BYTES,
+            "the file is larger than {} GiB",
+            MAX_BYTES >> 30
+        );
+        let _permit = inner.permit()?;
+        let held = lock(&inner.partials).remove(&(caller, hash));
+        let tag = match held {
+            Some(partial) => partial._tag,
+            None => {
+                inner
+                    .parts
+                    .store
+                    .tags()
+                    .temp_tag(HashAndFormat::raw(hash))
+                    .await?
+            }
+        };
+        let pulled = fetch::pull(&inner.parts, cancel, &from, UPLOAD_ALPN, hash, size).await;
+
+        match pulled {
+            Ok(()) => Ok(Pulled {
+                store: inner.parts.store.clone(),
+                hash,
+                collect: inner.collect.clone(),
+                _tag: tag,
+            }),
+            Err(e) => {
+                self.keep_partial(caller, hash, tag);
+                Err(e)
+            }
+        }
+    }
+
+    /// Holds the data of a failed upload for `RESUME_FOR`, then lets the
+    /// collector drop it unless the device asked again.
+    fn keep_partial(&self, caller: EndpointId, hash: Hash, tag: TempTag) {
+        let until = Instant::now() + RESUME_FOR;
+        let replaced =
+            lock(&self.inner.partials).insert((caller, hash), Resumable { until, _tag: tag });
+        drop(replaced);
+
+        let held = Arc::downgrade(&self.inner);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            let Some(inner) = held.upgrade() else {
+                return;
+            };
+            let ended = {
+                let mut partials = lock(&inner.partials);
+                let over = partials
+                    .get(&(caller, hash))
+                    .is_some_and(|partial| partial.until <= Instant::now());
+                over.then(|| partials.remove(&(caller, hash)))
+            };
+
+            if ended.is_some() {
+                drop(ended);
+                inner.collect.notify_one();
+            }
+        });
     }
 
     /// Fetches what a source offered with `offer_to` into `dest`, made if

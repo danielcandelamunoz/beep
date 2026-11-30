@@ -134,6 +134,86 @@ fn remove_in(cache: &Path, owner: &str) -> Result<()> {
     }
 }
 
+/// A new attachment's folder, `upload.json` written, its file not yet in.
+pub(super) struct Bucket {
+    dir: PathBuf,
+    upload: Upload,
+}
+
+impl Bucket {
+    /// The hidden file a blob is exported to before it takes its name.
+    pub(super) fn part(&self) -> PathBuf {
+        self.dir
+            .join("files")
+            .join(format!(".{}{}", self.upload.name, work_folder::PART))
+    }
+}
+
+/// The cache folder, made and resolved.
+fn open_cache(cache: &Path) -> Result<PathBuf> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(cache)?;
+    Ok(paths::canonicalize(cache)?)
+}
+
+/// Starts the attachment `name` of `size` bytes of this session, whose
+/// file the caller writes under `Bucket::part` and then gives its name
+/// with `finish`.
+pub(super) fn begin(
+    agent: &str,
+    session: &SessionId,
+    name: &str,
+    size: u64,
+    running: Option<&watch::Receiver<Live>>,
+) -> Result<Bucket> {
+    let _writing = lock(&WRITING);
+
+    if running.is_some_and(|live| watched::read(live, |live| live.closing)) {
+        bail!("the session is closed; its attachments were removed");
+    }
+
+    let folder = folder().context("this host has no cache folder for attachments")?;
+    begin_in(&folder, &owner(agent, session), name, size)
+}
+
+fn begin_in(cache: &Path, owner: &str, name: &str, size: u64) -> Result<Bucket> {
+    let cache = open_cache(cache)?;
+    file_name(name)?;
+
+    let relative = Path::new(owner).join(Uuid::new_v4().to_string());
+    WorkRoot::at(&cache)?.make_folder(&relative.join("files"))?;
+    let dir = cache.join(relative);
+    let upload = Upload {
+        size,
+        name: name.to_owned(),
+    };
+    fs::write(dir.join("upload.json"), serde_json::to_vec(&upload)?)?;
+    Ok(Bucket { dir, upload })
+}
+
+/// Gives the file exported to `bucket.part()` its name; its absolute path.
+pub(super) fn finish(bucket: &Bucket) -> Result<String> {
+    let _writing = lock(&WRITING);
+    let to = bucket.dir.join("files").join(&bucket.upload.name);
+    fs::rename(bucket.part(), to).context("could not write the attachment")?;
+    settle(bucket, &bucket.upload.name, true)
+}
+
+/// Removes an attachment that did not finish.
+pub(super) fn abandon(bucket: &Bucket) {
+    let _writing = lock(&WRITING);
+
+    if let Err(e) = fs::remove_dir_all(&bucket.dir) {
+        log::warn!("could not remove an attachment that failed: {e}");
+    }
+}
+
 fn write_in(
     cache: &Path,
     owner: &str,
@@ -150,48 +230,34 @@ fn write_in(
         .checked_add(u64::try_from(data.len())?)
         .filter(|end| *end <= size)
         .context("a part runs past the attachment's size")?;
-    let now = SystemTime::now();
-
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(cache)?;
-    let cache = paths::canonicalize(cache)?;
-    let (bucket, upload) = if offset == 0 {
-        file_name(path)?;
-
-        let relative = Path::new(owner).join(Uuid::new_v4().to_string());
-        WorkRoot::at(&cache)?.make_folder(&relative.join("files"))?;
-        let bucket = cache.join(relative);
-        let upload = Upload {
-            size,
-            name: path.to_owned(),
-        };
-        fs::write(bucket.join("upload.json"), serde_json::to_vec(&upload)?)?;
-        (bucket, upload)
+    let bucket = if offset == 0 {
+        begin_in(cache, owner, path, size)?
     } else {
-        let (bucket, name) = upload_path(&cache, owner, path)?;
-        WorkRoot::at(&bucket)?;
-        let upload = record(&bucket)?;
+        let cache = open_cache(cache)?;
+        let (dir, name) = upload_path(&cache, owner, path)?;
+        WorkRoot::at(&dir)?;
+        let upload = record(&dir)?;
 
         if name.to_str() != Some(&upload.name) || upload.size != size {
             bail!("the attachment changed during upload; drop it again");
         }
-        (bucket, upload)
+        Bucket { dir, upload }
     };
-    let root = WorkRoot::at(&bucket.join("files"))?;
-    let written = work_folder::write(&root, &upload.name, offset, size, data)?;
+    let root = WorkRoot::at(&bucket.dir.join("files"))?;
+    let written = work_folder::write(&root, &bucket.upload.name, offset, size, data)?;
+    settle(&bucket, &written, end == size)
+}
+
+/// Marks the attachment used and gives the absolute path of `written`, which
+/// must be a file when the attachment is `complete`.
+fn settle(bucket: &Bucket, written: &str, complete: bool) -> Result<String> {
     File::options()
         .write(true)
-        .open(bucket.join("upload.json"))?
-        .set_modified(now)?;
-    let full = bucket.join("files").join(written);
+        .open(bucket.dir.join("upload.json"))?
+        .set_modified(SystemTime::now())?;
+    let full = bucket.dir.join("files").join(written);
 
-    if end == size && !full.is_file() {
+    if complete && !full.is_file() {
         bail!("the attachment did not finish; drop it again");
     }
 

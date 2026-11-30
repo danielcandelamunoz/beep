@@ -12,7 +12,7 @@ use futures::StreamExt;
 use iroh::{EndpointAddr, endpoint::Connection};
 use iroh_blobs::{
     BlobFormat, Hash, HashAndFormat,
-    api::{Store, remote::GetProgressItem},
+    api::{Store, proto::BlobStatus, remote::GetProgressItem},
     format::collection::Collection,
     get::request::{get_hash_seq_and_sizes, get_verified_size},
     protocol::{ChunkRanges, GetRequest},
@@ -125,7 +125,7 @@ pub(super) async fn fetch(
 ) -> Result<Fetched> {
     // Kept from the collector while it downloads and is written out.
     let _tag = parts.store.tags().temp_tag(job.content).await?;
-    let connection = connect(parts, cancel, &job.from).await?;
+    let connection = connect(parts, cancel, &job.from, iroh_blobs::ALPN).await?;
     let result = transfer(parts, cancel, &job, &connection, tx).await;
     connection.close(0u32.into(), b"done");
     let Written {
@@ -160,15 +160,54 @@ async fn connect(
     parts: &Parts,
     cancel: &CancellationToken,
     from: &EndpointAddr,
+    alpn: &[u8],
 ) -> Result<Connection> {
     let source = from.id;
     tokio::select! {
         () = cancel.cancelled() => bail!(CANCELLED),
-        connected = timeout(beep_mesh::OPEN_TIMEOUT, parts.endpoint.connect(from.clone(), iroh_blobs::ALPN)) => {
+        connected = timeout(beep_mesh::OPEN_TIMEOUT, parts.endpoint.connect(from.clone(), alpn)) => {
             connected
                 .map_err(|_| anyhow!("could not reach the source machine ({source}) in time"))?
                 .with_context(|| format!("could not reach the source machine ({source})"))
         }
+    }
+}
+
+/// Downloads the raw blob `hash` of `size` bytes, which the caller itself
+/// serves over `alpn`, into the store. The blob is checked as it streams, so
+/// one that does not hash to `hash` never completes; a source that sends
+/// more than `size` is stopped.
+pub(super) async fn pull(
+    parts: &Parts,
+    cancel: &CancellationToken,
+    from: &EndpointAddr,
+    alpn: &[u8],
+    hash: Hash,
+    size: u64,
+) -> Result<()> {
+    let connection = connect(parts, cancel, from, alpn).await?;
+    let plan = Plan {
+        items: Vec::new(),
+        manifest: None,
+        total: size,
+        expected: size,
+    };
+    let content = HashAndFormat::raw(hash);
+    let result = download(
+        &parts.store,
+        cancel,
+        content,
+        &connection,
+        &plan,
+        &mut Out::Silent,
+    )
+    .await;
+    connection.close(0u32.into(), b"done");
+    result?;
+
+    match parts.store.blobs().status(hash).await? {
+        BlobStatus::Complete { size: stored } if stored == size => Ok(()),
+        _ => bail!("the file is not the {size} bytes it was named with"),
     }
 }
 
@@ -182,7 +221,7 @@ async fn transfer(
 ) -> Result<Written> {
     let mut plan = cancellable(cancel, probe(&parts.store, job, connection)).await?;
     let room = reserve_space(parts, job, plan.total).await?;
-    download(&parts.store, cancel, job, connection, &plan, tx).await?;
+    download(&parts.store, cancel, job.content, connection, &plan, tx).await?;
 
     if let Some(manifest) = plan.manifest {
         apply_manifest(&parts.store, manifest, job, &mut plan).await?;
@@ -321,12 +360,12 @@ async fn reserve_space(parts: &Parts, job: &Job, need: u64) -> Result<Reserved> 
 async fn download(
     store: &Store,
     cancel: &CancellationToken,
-    job: &Job,
+    content: HashAndFormat,
     connection: &Connection,
     plan: &Plan,
     tx: &mut Out<'_>,
 ) -> Result<()> {
-    let progress = store.remote().fetch(connection.clone(), job.content);
+    let progress = store.remote().fetch(connection.clone(), content);
     let mut progress = pin!(progress.stream());
     let mut ticker = Ticker::new(Stage::Downloading, plan.total);
 

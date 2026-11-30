@@ -545,3 +545,21 @@ fn a_tree_reads_a_tracked_folder_the_watch_skips_in_itself() {
         .unwrap();
     assert_eq!(debug.entries[0].change, Some(GitChange::Modified {}));
 }
+
+#[test]
+fn a_blob_takes_a_free_name_through_begin_and_finish() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.txt"), b"old").unwrap();
+    let root = root_in(&dir);
+    let part = begin(&root, "a.txt").unwrap();
+    assert!(part.part.starts_with(dir.path()));
+    fs::write(&part.part, b"new").unwrap();
+    let written = finish(&root, &part).unwrap();
+
+    assert_ne!(written, "a.txt");
+    assert_eq!(fs::read(dir.path().join(&written)).unwrap(), b"new");
+    assert_eq!(fs::read(dir.path().join("a.txt")).unwrap(), b"old");
+    assert!(!part.part.exists());
+    assert!(begin(&root, "../out.txt").is_err());
+    assert!(begin(&root, "x.beep-part").is_err());
+}

@@ -135,3 +135,100 @@ async fn a_shared_file_is_fetched_by_the_device_that_asked_and_no_other() {
     assert!(!fetched, "a device that did not ask fetches nothing");
     transfers.shutdown().await.expect("the transfers stop");
 }
+
+/// A device serving `data` on `UPLOAD_ALPN`, and this node's transfers.
+async fn upload_pair(data: &[u8], state: &Path) -> (Transfers, Endpoint, Router, Hash) {
+    let here = bind().await;
+    let device = bind().await;
+    let store = iroh_blobs::store::mem::MemStore::new();
+    let tag = store.blobs().add_bytes(data.to_vec()).await.expect("added");
+    let router = Router::builder(device.clone())
+        .accept(UPLOAD_ALPN, BlobsProtocol::new(&store, None))
+        .spawn();
+    let syncthing = Syncthing::at(vec![state.join("syncthing")], None);
+    let (transfers, _served) = Transfers::build(
+        &here,
+        state,
+        Folders::new(&[]),
+        syncthing,
+        Membership::default(),
+        crate::occupancy::Occupancy::default(),
+        false,
+    )
+    .await
+    .expect("the transfers start");
+    (transfers, device, router, tag.hash)
+}
+
+#[tokio::test]
+async fn an_upload_is_pulled_from_the_caller_and_exported() {
+    let state = TempDir::new().expect("a temp folder");
+    let out = TempDir::new().expect("a temp folder");
+    let data = b"picture".repeat(40_000);
+    let (transfers, device, _router, hash) = upload_pair(&data, state.path()).await;
+    let cancel = CancellationToken::new();
+    let size = data.len() as u64;
+
+    let pulled = transfers
+        .pull_upload(device.id(), device.addr(), hash, size, &cancel)
+        .await
+        .expect("the upload is pulled");
+    let to = out.path().join("picture.png");
+    pulled.export(&to).await.expect("exported");
+    assert_eq!(fs::read(&to).expect("written"), data);
+
+    // Another device cannot have the node fetch from this one.
+    let other = bind().await;
+    let refused = transfers
+        .pull_upload(other.id(), device.addr(), hash, size, &cancel)
+        .await;
+    assert!(refused.is_err());
+    transfers.shutdown().await.expect("the transfers stop");
+}
+
+#[tokio::test]
+async fn an_upload_of_another_size_or_hash_fails() {
+    let state = TempDir::new().expect("a temp folder");
+    let data = b"picture".repeat(40_000);
+    let (transfers, device, _router, hash) = upload_pair(&data, state.path()).await;
+    let cancel = CancellationToken::new();
+    let size = data.len() as u64;
+
+    for wrong in [size - 1, size + 1] {
+        let pulled = transfers
+            .pull_upload(device.id(), device.addr(), hash, wrong, &cancel)
+            .await;
+        assert!(pulled.is_err(), "size {wrong}");
+    }
+
+    let missing = Hash::new(b"not served");
+    let pulled = transfers
+        .pull_upload(device.id(), device.addr(), missing, 10, &cancel)
+        .await;
+    assert!(pulled.is_err());
+    transfers.shutdown().await.expect("the transfers stop");
+}
+
+#[tokio::test]
+async fn a_cancelled_upload_leaves_a_lease_and_the_next_ask_takes_it() {
+    let state = TempDir::new().expect("a temp folder");
+    let data = b"picture".repeat(40_000);
+    let (transfers, device, _router, hash) = upload_pair(&data, state.path()).await;
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let size = data.len() as u64;
+
+    let cut = transfers
+        .pull_upload(device.id(), device.addr(), hash, size, &cancel)
+        .await;
+    assert!(cut.is_err());
+    assert!(lock(&transfers.inner.partials).contains_key(&(device.id(), hash)));
+
+    let again = CancellationToken::new();
+    transfers
+        .pull_upload(device.id(), device.addr(), hash, size, &again)
+        .await
+        .expect("the second ask completes");
+    assert!(lock(&transfers.inner.partials).is_empty());
+    transfers.shutdown().await.expect("the transfers stop");
+}

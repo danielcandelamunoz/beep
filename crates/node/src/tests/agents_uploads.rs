@@ -274,3 +274,23 @@ done
     assert!(!folders.contains(dir.path()));
     agents.shutdown().await;
 }
+
+#[test]
+fn a_blob_lands_under_its_name_through_begin_and_finish() {
+    let dir = TempDir::new().unwrap();
+    let cache = dir.path().join("cache");
+    let owner = owner("codex", &SessionId::from("session-one"));
+    let bucket = begin_in(&cache, &owner, "clip.mp4", 4).unwrap();
+    let part = bucket.part();
+    fs::write(&part, b"data").unwrap();
+    let path = finish(&bucket).unwrap();
+
+    assert!(Path::new(&path).is_absolute());
+    assert_eq!(fs::read(&path).unwrap(), b"data");
+    assert!(!part.exists());
+    assert!(begin_in(&cache, &owner, "a/b.mp4", 4).is_err());
+
+    // A part that never arrived is not a finished attachment.
+    let empty = begin_in(&cache, &owner, "none.mp4", 4).unwrap();
+    assert!(finish(&empty).is_err());
+}

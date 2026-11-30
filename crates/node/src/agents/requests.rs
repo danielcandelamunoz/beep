@@ -6,7 +6,7 @@ use super::{
     media_file, reach,
     spend::Reports,
     transcripts::Transcripts,
-    work_folder, worktrees,
+    uploads, work_folder, worktrees,
 };
 use super::{follow::sources::EventBridge, search::Opener, usage::Usage};
 use crate::{custom_agents, files::transfer::Transfers};
@@ -19,13 +19,14 @@ use beep_proto::node::{
     agent::{self, SessionsReply, SessionsRequest},
 };
 use beep_proto::watched;
-use iroh::EndpointId;
-use std::{fmt::Display, io::ErrorKind, path::PathBuf, sync::Arc, time::Duration};
+use iroh::{EndpointAddr, EndpointId};
+use iroh_blobs::Hash;
+use std::{fmt::Display, fs, io::ErrorKind, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     task::spawn_blocking,
     time::{Instant, sleep, timeout},
 };
-use tokio_util::task::AbortOnDropHandle;
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 /// How long a worktree list may take, the path check and git together.
 const WORKTREES_WAIT: Duration = Duration::from_secs(8);
@@ -121,6 +122,8 @@ fn watch_slow(request: &SessionsRequest, caller: EndpointId) -> Option<AbortOnDr
         SessionsRequest::WriteFile { path, .. } | SessionsRequest::UploadFile { path, .. } => {
             format!("WriteFile {path}")
         }
+        // The file takes as long as its device's link does.
+        SessionsRequest::FetchUpload { .. } => return None,
         SessionsRequest::LspDefinition {
             path, line, column, ..
         } => format!("LspDefinition {path}:{line}:{column}"),
@@ -371,6 +374,31 @@ pub async fn serve_sessions(
                 file_job(write).await
             } else {
                 work_request(&agents, &root, reach::Access::Write, move |_| write()).await
+            }
+        }
+        SessionsRequest::FetchUpload {
+            from,
+            hash,
+            size,
+            root,
+            path,
+            agent,
+            session,
+        } => {
+            let ask = UploadAsk {
+                from,
+                hash: Hash::from_bytes(hash),
+                size,
+                root,
+                path,
+                agent,
+                session,
+            };
+
+            match fetch_upload(&agents, transfers, caller, &mut rx, ask).await {
+                Some(reply) => reply,
+                // The device closed the stream: it no longer waits.
+                None => return Ok(()),
             }
         }
         SessionsRequest::DiscardDraftAttachment { draft, path } => {
@@ -703,6 +731,155 @@ async fn share_reply(
         },
         Err(e) => failed(e),
     }
+}
+
+/// What `FetchUpload` asks.
+struct UploadAsk {
+    from: EndpointAddr,
+    hash: Hash,
+    size: u64,
+    root: String,
+    path: String,
+    agent: String,
+    session: SessionId,
+}
+
+/// Where a fetched upload goes: a session's attachments, or a folder.
+enum Landing {
+    Attachment(uploads::Bucket),
+    Folder {
+        root: PathBuf,
+        part: work_folder::Part,
+    },
+}
+
+impl Landing {
+    /// The hidden file the upload is exported to first.
+    fn part(&self) -> PathBuf {
+        match self {
+            Self::Attachment(bucket) => bucket.part(),
+            Self::Folder { part, .. } => part.part.clone(),
+        }
+    }
+
+    /// Gives the exported file its name; where it landed.
+    fn finish(&self) -> Result<String> {
+        match self {
+            Self::Attachment(bucket) => uploads::finish(bucket),
+            Self::Folder { root, part } => {
+                work_folder::finish(&work_folder::WorkRoot::at(root)?, part)
+            }
+        }
+    }
+
+    /// Removes what a failed upload left.
+    fn abandon(&self) {
+        match self {
+            Self::Attachment(bucket) => uploads::abandon(bucket),
+            Self::Folder { part, .. } => {
+                fs::remove_file(&part.part).ok();
+            }
+        }
+    }
+}
+
+/// Has this node fetch the file `ask` names from the device and write it as
+/// an attachment or into a folder, as `UploadFile` or `WriteFile` do. `None`
+/// when the device closed the stream first, which stops the fetch.
+async fn fetch_upload(
+    agents: &Agents,
+    transfers: Option<Transfers>,
+    caller: EndpointId,
+    rx: &mut LinkRx,
+    ask: UploadAsk,
+) -> Option<SessionsReply> {
+    let Some(transfers) = transfers else {
+        return Some(failed("this machine's file transfers did not start"));
+    };
+    let UploadAsk {
+        from,
+        hash,
+        size,
+        root,
+        path,
+        agent,
+        session,
+    } = ask;
+    // Authorized before any byte moves.
+    let draft = !agent.is_empty() && root.is_empty() && uploads::is_draft(&agent, &session);
+    let real = if draft {
+        None
+    } else {
+        match agents.reach.reachable(&root, reach::Access::Write).await {
+            Ok(real) => Some(real),
+            Err(e) => return Some(failed(e)),
+        }
+    };
+    let cancel = CancellationToken::new();
+    let pulled = transfers.pull_upload(caller, from, hash, size, &cancel);
+    let mut pulled = std::pin::pin!(pulled);
+    // The fetch stops at its next check and keeps what it has for a retry;
+    // it is never dropped halfway through.
+    let pulled = loop {
+        tokio::select! {
+            pulled = &mut pulled => break pulled,
+            _ = rx.recv::<SessionsRequest>(), if !cancel.is_cancelled() => cancel.cancel(),
+        }
+    };
+
+    if cancel.is_cancelled() {
+        return None;
+    }
+
+    let pulled = match pulled {
+        Ok(pulled) => pulled,
+        Err(e) => return Some(failed(e)),
+    };
+    let running = agents.sessions.get(&session);
+    let landing = spawn_blocking(move || match real {
+        Some(root) if agent.is_empty() => {
+            let part = work_folder::begin(&work_folder::WorkRoot::at(&root)?, &path)?;
+            Ok(Landing::Folder { root, part })
+        }
+        _ => uploads::begin(
+            &agent,
+            &session,
+            &path,
+            size,
+            running.as_ref().map(|session| &session.live),
+        )
+        .map(Landing::Attachment),
+    })
+    .await;
+    let landing = match landing {
+        Ok(Ok(landing)) => landing,
+        Ok(Err(e)) => return Some(failed(e)),
+        Err(e) => return Some(failed(format!("the folder work stopped: {e}"))),
+    };
+    // Outside any lock: the copy may take a while.
+    let written = match pulled.export(&landing.part()).await {
+        Ok(()) => spawn_blocking(move || {
+            let written = landing.finish();
+
+            if written.is_err() {
+                landing.abandon();
+            }
+
+            written
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|written| written),
+        Err(e) => {
+            landing.abandon();
+            Err(e)
+        }
+    };
+
+    Some(match written {
+        Ok(path) => SessionsReply::Written { path },
+        Err(e) => failed(e),
+    })
 }
 
 /// The folder `path` in `root` as a `Folder` request asks for it. Its git

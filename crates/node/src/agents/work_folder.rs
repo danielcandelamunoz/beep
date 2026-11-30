@@ -27,7 +27,7 @@ use std::{
 
 /// What a file being written is called until its last part is in, beside
 /// it and hidden: `.notes.txt.beep-part`.
-const PART: &str = ".beep-part";
+pub(super) const PART: &str = ".beep-part";
 
 /// The folder uploads go to by default; written into it, it gets a
 /// `.gitignore` so they stay out of commits.
@@ -604,6 +604,65 @@ fn local_root(root: &Path) -> Result<WorkRoot> {
     WorkRoot::at(&real)
 }
 
+/// A file being written to `path` inside a root: the folder it lands in,
+/// its free name there, and the hidden file it is written to first.
+pub(super) struct Part {
+    folder: PathBuf,
+    name: String,
+    pub(super) part: PathBuf,
+}
+
+/// The folder and name inside `path`, checked.
+fn split(path: &str) -> Result<(PathBuf, String)> {
+    let rel = names(path)?;
+    let (Some(asked), Some(within)) = (rel.file_name().and_then(|n| n.to_str()), rel.parent())
+    else {
+        bail!("{path} names no file");
+    };
+
+    if asked.ends_with(PART) {
+        bail!("{asked} is not a name a file can take here");
+    }
+
+    Ok((within.to_owned(), asked.to_owned()))
+}
+
+/// Starts a file at `path` inside `root`: makes its folder and takes a free
+/// name. Blocks on the file system.
+pub(super) fn begin(root: &WorkRoot, path: &str) -> Result<Part> {
+    let (within, asked) = split(path)?;
+    let folder = root.make_folder(&within)?;
+
+    if within.starts_with(BEEP_FOLDER) {
+        keep_out_of_git(&root.root.join(BEEP_FOLDER))?;
+    }
+
+    if folder == uploads(&root.root)
+        && let Err(e) = prune(&folder, SystemTime::now())
+    {
+        log::warn!("could not clean old uploads: {e:#}");
+    }
+
+    let name = free_name(&folder, &asked)?;
+    let part = folder.join(format!(".{name}{PART}"));
+    Ok(Part { folder, name, part })
+}
+
+/// Gives a finished `part` its name; the path, relative to `root`. Fails
+/// when the name was taken meanwhile.
+pub(super) fn finish(root: &WorkRoot, part: &Part) -> Result<String> {
+    let to = part.folder.join(&part.name);
+    let name = &part.name;
+
+    if fs::symlink_metadata(&to).is_ok() {
+        fs::remove_file(&part.part).with_context(|| format!("could not clear {name}"))?;
+        bail!("{name} appeared while it uploaded; drop it again");
+    }
+
+    fs::rename(&part.part, &to).with_context(|| format!("could not write {name}"))?;
+    Ok(root.relative(&to))
+}
+
 /// One part of a file written to `path` inside `root`, as
 /// `WriteWorkFile` sends it; the path it writes to, relative to `root`.
 /// The first part takes a free name; the file shows under it once the
@@ -623,47 +682,29 @@ pub(super) fn write(
         .checked_add(u64::try_from(data.len())?)
         .filter(|end| *end <= size)
         .context("a part runs past the file's size")?;
-    let rel = names(path)?;
-    let (Some(asked), Some(within)) = (rel.file_name().and_then(|n| n.to_str()), rel.parent())
-    else {
-        bail!("{path} names no file");
-    };
-
-    if asked.ends_with(PART) {
-        bail!("{asked} is not a name a file can take here");
-    }
-
-    let (folder, name) = if offset == 0 {
-        let folder = root.make_folder(within)?;
-
-        if within.starts_with(BEEP_FOLDER) {
-            keep_out_of_git(&root.root.join(BEEP_FOLDER))?;
-        }
-
-        if folder == uploads(&root.root)
-            && let Err(e) = prune(&folder, SystemTime::now())
-        {
-            log::warn!("could not clean old uploads: {e:#}");
-        }
-
-        let name = free_name(&folder, asked)?;
-        (folder, name)
+    let part = if offset == 0 {
+        begin(root, path)?
     } else {
+        let (within, asked) = split(path)?;
         let folder = root
-            .find(within)?
+            .find(&within)?
             .with_context(|| format!("the upload of {path} stopped part way; drop it again"))?;
-        (folder, asked.to_owned())
+        let part = folder.join(format!(".{asked}{PART}"));
+        Part {
+            folder,
+            name: asked,
+            part,
+        }
     };
-    let part = folder.join(format!(".{name}{PART}"));
     let mut file = if offset == 0 {
         OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&part)
+            .open(&part.part)
             .with_context(|| format!("could not write {path}"))?
     } else {
         // Not followed through a symlink, and only where the last part ended.
-        let had = fs::symlink_metadata(&part).ok();
+        let had = fs::symlink_metadata(&part.part).ok();
 
         if !had.is_some_and(|meta| meta.is_file() && meta.len() == offset) {
             bail!("the upload of {path} stopped part way; drop it again");
@@ -671,24 +712,18 @@ pub(super) fn write(
 
         OpenOptions::new()
             .append(true)
-            .open(&part)
+            .open(&part.part)
             .with_context(|| format!("could not write {path}"))?
     };
     file.write_all(data)
         .with_context(|| format!("could not write {path}"))?;
     drop(file);
-    let to = folder.join(&name);
 
     if end == size {
-        if fs::symlink_metadata(&to).is_ok() {
-            fs::remove_file(&part).with_context(|| format!("could not clear {path}"))?;
-            bail!("{name} appeared while it uploaded; drop it again");
-        }
-
-        fs::rename(&part, &to).with_context(|| format!("could not write {path}"))?;
+        return finish(root, &part);
     }
 
-    Ok(root.relative(&to))
+    Ok(root.relative(&part.folder.join(&part.name)))
 }
 
 /// An upload nobody read or wrote for this long goes, whatever its session.
