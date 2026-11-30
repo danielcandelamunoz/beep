@@ -4,8 +4,8 @@
 //! through its agent, or keeps it ended when it came ended.
 
 use super::{
-    Env, Harness,
-    store::{self, rewrite},
+    Env,
+    store::{self, Folders, Harness, rewrite},
 };
 use crate::agents::{AgentKind, Begin, SavedSession};
 use crate::logs::found::Agent;
@@ -35,8 +35,6 @@ pub(super) struct Arrival<'a> {
     /// A session of a chat, which moves whole: a thread stays its chat's.
     pub(super) chat: bool,
 }
-
-use super::folder::Folders;
 
 /// Writes `copy` (a transcript the other machine named `file_name`) into the
 /// store for the folder `folders.new`.
@@ -135,28 +133,20 @@ impl Arrival<'_> {
     /// model, thinking level, persona and whether it is the assistant, and with the
     /// move record's model and mode from a source from before saved sessions.
     pub(super) fn begin(&self, note: String, brief: String, me: EndpointId) -> Begin {
-        let (info, effort, fast, named) =
-            self.saved.clone().map_or_else(Default::default, |saved| {
-                (saved.info, saved.effort, saved.fast, saved.named)
-            });
-
-        Begin {
-            resume: Some(self.id.clone()),
-            parent: self.parent(me),
-            named,
-            title: info.title,
-            mode: info.mode.or_else(|| self.mode.clone()),
-            model: info.model.or_else(|| self.model.clone()),
-            effort,
-            fast,
-            worktrees: self.worktrees.clone(),
-            assistant: info.assistant,
-            persona: info.persona,
-            continues: info.continues,
-            note: Some(note),
-            brief: Some(Cow::Owned(brief)),
-            ..Begin::default()
-        }
+        let mut begin = self
+            .saved
+            .clone()
+            .unwrap_or_default()
+            .begin(self.id.clone());
+        begin.parent = self.parent(me);
+        begin.mode = begin.mode.or_else(|| self.mode.clone());
+        begin.model = begin.model.or_else(|| self.model.clone());
+        begin.worktrees = self.worktrees.clone();
+        begin.account = None;
+        begin.issue = None;
+        begin.note = Some(note);
+        begin.brief = Some(Cow::Owned(brief));
+        begin
     }
 
     /// Who started it, for a thread of a chat: its parent as the source

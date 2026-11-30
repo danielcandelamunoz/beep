@@ -2,8 +2,11 @@
 //! requests (`Reach`, `Access`). Every path is checked with its links and
 //! `..` resolved.
 
-use super::{limits::SIGHTING_WAIT, media_file::resolve, sessions::Sessions, worktrees};
-use crate::fs::paths::{self, real};
+use super::{limits::SIGHTING_WAIT, media_file::resolve, sessions::Sessions};
+use crate::fs::{
+    git_read::{checkout_of_gone, listed_in},
+    paths::{self, real},
+};
 use crate::logs::claude_dir;
 use crate::logs::found::LogRoots;
 use crate::occupancy::Occupancy;
@@ -53,7 +56,7 @@ impl Reached {
         let checkouts: Vec<PathBuf> = self
             .sessions
             .iter()
-            .filter_map(|folder| worktrees::checkout_of_gone(folder))
+            .filter_map(|folder| checkout_of_gone(folder))
             .collect();
         self.work.extend(checkouts);
         self
@@ -193,7 +196,7 @@ impl Reach {
         if access != Access::Write {
             let folders = self.sessions.folders().into_iter().collect::<Vec<_>>();
             let asked_real = real.clone();
-            let listed = spawn_blocking(move || worktrees::listed_in(&folders, &asked_real));
+            let listed = spawn_blocking(move || listed_in(&folders, &asked_real));
 
             if timeout(WORKTREE_WAIT, listed)
                 .await

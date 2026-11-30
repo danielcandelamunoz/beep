@@ -26,11 +26,65 @@ use tokio_util::task::AbortOnDropHandle;
 
 mod docker;
 
-pub(super) use docker::Docker;
-mod pages;
 use crate::logs::processes::{
     Process, UNWATCHED, WATCHED, invalidate, os as process_table, read as read_table, signal,
 };
+pub(super) use docker::Docker;
+
+mod pages {
+    use futures::{StreamExt, stream::FuturesUnordered};
+    use reqwest::{Client, redirect::Policy};
+    use std::{
+        net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+        sync::LazyLock,
+        time::Duration,
+    };
+
+    /// How long a port gets to answer; a dev server on loopback answers at once.
+    const WAIT: Duration = Duration::from_millis(500);
+
+    static CLIENT: LazyLock<Option<Client>> = LazyLock::new(|| {
+        beep_proto::https::client()
+            .no_proxy()
+            .redirect(Policy::none())
+            .timeout(WAIT)
+            .build()
+            .inspect_err(|e| log::debug!("no client to test ports: {e:#}"))
+            .ok()
+    });
+
+    pub(super) async fn test(ports: impl IntoIterator<Item = u16>) -> Vec<(u16, Option<bool>)> {
+        let Some(client) = CLIENT.as_ref() else {
+            return Vec::new();
+        };
+
+        ports
+            .into_iter()
+            .map(|port| async move { (port, page(client, port).await) })
+            .collect::<FuturesUnordered<_>>()
+            .collect()
+            .await
+    }
+
+    async fn page(client: &Client, port: u16) -> Option<bool> {
+        for ip in [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()] {
+            let url = format!("http://{}/", SocketAddr::new(ip, port));
+
+            match client.get(url).send().await {
+                Ok(reply) if reply.status().is_server_error() => return None,
+                Ok(reply) => {
+                    let status = reply.status();
+                    return Some(status.is_success() || status.is_redirection());
+                }
+                Err(e) if e.is_connect() => continue,
+                Err(e) if e.is_timeout() => return None,
+                Err(_) => return Some(false),
+            }
+        }
+
+        Some(false)
+    }
+}
 
 /// How often a standalone node checks the ports its sessions' processes
 /// listen on, so a server that binds after it started still shows up.

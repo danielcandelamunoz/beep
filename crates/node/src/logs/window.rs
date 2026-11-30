@@ -1,7 +1,6 @@
 //! Which entries of a transcript a read answers with, and bounded JSONL
 //! line and text helpers shared across session stores.
 
-use crate::logs::picture::Picture;
 use beep_proto::node::agent::Entry;
 use serde_json::Value;
 use std::{
@@ -118,6 +117,4 @@ pub(crate) struct Excerpt {
     pub(crate) entries: Vec<Entry>,
     /// Entries before these in what was read.
     pub(crate) earlier: u64,
-    /// The pictures the prompts read held, oldest first.
-    pub(crate) pictures: Vec<Picture>,
 }

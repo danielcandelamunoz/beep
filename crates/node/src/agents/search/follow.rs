@@ -284,10 +284,7 @@ async fn read_page(
     session: &SessionId,
     before: Option<u64>,
 ) -> anyhow::Result<(Vec<String>, Page)> {
-    let Some((entries, earlier)) = transcripts
-        .read_transcript(session, PAGE, before, false)
-        .await?
-    else {
+    let Some((entries, earlier)) = transcripts.read_transcript(session, PAGE, before).await? else {
         anyhow::bail!("the session is gone");
     };
     let page = Page {

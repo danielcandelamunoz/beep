@@ -18,18 +18,8 @@ pub(super) async fn follow(mut tx: LinkTx, mut rx: LinkRx, agents: &Agents) -> R
 
     loop {
         watched::read_and_update(&mut changes, |_| ());
-        let owned = agents.sessions.owned();
-        let starting = agents.sessions.starting_pids();
         let mut sessions = agents.occupancy.presence().snapshot();
-
-        for session in &mut sessions {
-            session.taken_over = owned.get(&session.id).cloned().or_else(|| {
-                session
-                    .pid
-                    .filter(|pid| starting.contains(pid))
-                    .map(|_| session.id.clone())
-            });
-        }
+        agents.sessions.mark_taken_over(&mut sessions);
 
         if sent.as_ref() != Some(&sessions) {
             tx.send(&SessionsReply::External {

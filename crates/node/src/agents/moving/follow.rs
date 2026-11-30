@@ -20,12 +20,9 @@ use beep_proto::node::{
     mesh_state::{SessionMove, StateValue},
 };
 use iroh::{Endpoint, EndpointId};
-use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
+#[cfg(test)]
+use std::{fs, path::Path};
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -63,26 +60,35 @@ fn has_room(running: &HashMap<SessionId, Running>) -> bool {
 /// Takes away the copies background copying left in `<state>/sessions/`,
 /// and its notes; a version that lost to another machine's is the user's
 /// and stays.
+#[cfg(test)]
 fn drop_copies(state_dir: &Path) {
-    let Ok(agents) = fs::read_dir(state_dir.join("sessions")) else {
+    let Ok(agents) = std::fs::read_dir(state_dir.join("sessions")) else {
         return;
     };
 
     for agent in agents.flatten() {
-        for session in fs::read_dir(agent.path()).into_iter().flatten().flatten() {
-            for file in fs::read_dir(session.path()).into_iter().flatten().flatten() {
+        for session in std::fs::read_dir(agent.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            for file in std::fs::read_dir(session.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 if !file.file_name().to_string_lossy().starts_with("lost-") {
-                    let _ = fs::remove_file(file.path());
+                    let _ = std::fs::remove_file(file.path());
                 }
             }
 
-            let _ = fs::remove_dir(session.path());
+            let _ = std::fs::remove_dir(session.path());
         }
 
-        let _ = fs::remove_dir(agent.path());
+        let _ = std::fs::remove_dir(agent.path());
     }
 
-    let _ = fs::remove_dir(state_dir.join("sessions"));
+    let _ = std::fs::remove_dir(state_dir.join("sessions"));
 }
 
 /// Follows the mesh's move records until the node stops.
@@ -100,8 +106,6 @@ pub(crate) async fn follow(
     usage: Arc<Usage>,
     catalog: Arc<Catalog>,
 ) {
-    let old = dir.clone();
-    let _ = tokio::task::spawn_blocking(move || drop_copies(&old)).await;
     let (Some(roots), Some(home)) = (StoreRoots::locate(), dirs::home_dir()) else {
         log::warn!("not moving sessions: no home folder to find the agents' stores in");
         return;

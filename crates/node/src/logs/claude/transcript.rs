@@ -11,7 +11,7 @@ use crate::{
     fs::fsat::{self, FileId},
     logs::{
         found::unix_millis,
-        picture::{Picture, block_picture, image_line},
+        picture::{block_picture, image_line},
         window::{Excerpt, content_text, finish_tool_call, window},
     },
     tags::{self, Part},
@@ -102,9 +102,10 @@ pub(crate) struct Digest {
     artifacts: HashSet<String>,
     /// Turns that ended in this stretch.
     pub(crate) turns_ended: u32,
-    /// The pictures the user's prompts held, each shown as its image line,
-    /// when asked for; without, prompts show no images.
-    pub(crate) pictures: Option<Vec<Picture>>,
+    /// Whether only `said` and `first_at` are read, leaving `entries` unbuilt.
+    gist_only: bool,
+    /// Lines that would add an entry, counted even when `gist_only` is set.
+    seen_entries: usize,
 }
 
 /// A tool call that started a subagent (Claude Code's `Agent`, `Task`
@@ -146,29 +147,19 @@ pub(crate) fn is_native(session: &Path) -> bool {
 }
 
 impl Digest {
-    fn for_file(path: &Path, text: &str, pictures: bool) -> Self {
+    fn for_file(path: &Path, text: &str, gist_only: bool) -> Self {
         let mut digest = Self {
             native: is_native(path),
-            pictures: pictures.then(Vec::new),
+            gist_only,
             ..Self::default()
         };
         digest.lines(text);
         digest
     }
     /// Reads every complete line of `text`.
+    #[cfg(test)]
     pub(crate) fn read(text: &str) -> Self {
         let mut digest = Self::default();
-        digest.lines(text);
-        digest
-    }
-
-    /// Reads every complete line of `text`, keeping prompts' pictures.
-    #[cfg(test)]
-    pub(crate) fn with_pictures(text: &str) -> Self {
-        let mut digest = Self {
-            pictures: Some(Vec::new()),
-            ..Self::default()
-        };
         digest.lines(text);
         digest
     }
@@ -253,39 +244,38 @@ impl Digest {
         let mut text = match content {
             Value::String(text) => Some(tags::untagged(text)),
             Value::Array(blocks) => {
-                for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
-                    let id = block["tool_use_id"].as_str().unwrap_or("");
-                    if self.native {
-                        self.native_tool_result(id, block);
-                    } else if block["is_error"].as_bool() == Some(true) {
-                        self.tool_failed(id);
-                    } else if self.artifacts.remove(id) {
-                        self.artifact_published(id, &block["content"]);
+                if !self.gist_only {
+                    for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
+                        let id = block["tool_use_id"].as_str().unwrap_or("");
+                        if self.native {
+                            self.native_tool_result(id, block);
+                        } else if block["is_error"].as_bool() == Some(true) {
+                            self.tool_failed(id);
+                        } else if self.artifacts.remove(id) {
+                            self.artifact_published(id, &block["content"]);
+                        }
+
+                        if let Some(spawn) = self.spawns.get_mut(id)
+                            && let Some(agent_id) = value["toolUseResult"]["agentId"].as_str()
+                        {
+                            spawn.agent_id = Some(agent_id.to_owned());
+                        }
+
+                        self.forked_skill(id, &value["toolUseResult"]);
+
+                        if let Some(entry) = self.tool_entry(id)
+                            && let Some(tool) = &mut entry.tool
+                        {
+                            (tool.result, tool.result_truncated) =
+                                tool_details::json(block.get("content"));
+                        }
+
+                        self.tool_pictures(id, &block["content"]);
                     }
 
-                    if let Some(spawn) = self.spawns.get_mut(id)
-                        && let Some(agent_id) = value["toolUseResult"]["agentId"].as_str()
-                    {
-                        spawn.agent_id = Some(agent_id.to_owned());
-                    }
-
-                    self.forked_skill(id, &value["toolUseResult"]);
-
-                    if let Some(entry) = self.tool_entry(id)
-                        && let Some(tool) = &mut entry.tool
-                    {
-                        (tool.result, tool.result_truncated) =
-                            tool_details::json(block.get("content"));
-                    }
-
-                    self.tool_pictures(id, &block["content"]);
-                }
-
-                if let Some(pictures) = &mut self.pictures {
                     for picture in blocks.iter().filter_map(block_picture) {
                         lines.push('\n');
                         lines.push_str(&image_line(&picture.data));
-                        pictures.push(picture);
                     }
                 }
 
@@ -334,6 +324,10 @@ impl Digest {
         } else if lines.is_empty() {
             return;
         }
+        if self.gist_only {
+            self.seen_entries += 1;
+            return;
+        }
         // The image lines go whole after the text, cut to make room.
         let room = MAX_ENTRY.saturating_sub(lines.len());
         let mut kept = others;
@@ -361,6 +355,10 @@ impl Digest {
                     }
 
                     self.said.last_message = Some(cut(text, MAX_SHORT));
+                    if self.gist_only {
+                        self.seen_entries += 1;
+                        continue;
+                    }
 
                     match self.entries.last_mut() {
                         Some(last) if last.kind == EntryKind::Agent => {
@@ -370,8 +368,10 @@ impl Digest {
                         _ => self.push(EntryKind::Agent, text),
                     }
                 }
-                Some("thinking") => self.thinking(block["thinking"].as_str().unwrap_or("")),
-                Some("tool_use") => {
+                Some("thinking") if !self.gist_only => {
+                    self.thinking(block["thinking"].as_str().unwrap_or(""))
+                }
+                Some("tool_use") if !self.gist_only => {
                     let id = block["id"].as_str();
                     // A subagent's call written again is the same call.
                     if id.is_some_and(|id| self.spawns.contains_key(id)) {
@@ -537,9 +537,9 @@ impl Digest {
     }
 
     /// Shows the pictures a tool's result held as image lines after the
-    /// tool's entry, when pictures are read.
+    /// tool's entry.
     fn tool_pictures(&mut self, id: &str, content: &Value) {
-        let (Some(pictures), Value::Array(blocks)) = (&mut self.pictures, content) else {
+        let Value::Array(blocks) = content else {
             return;
         };
         let Some(entry) = self
@@ -553,12 +553,14 @@ impl Digest {
         for picture in blocks.iter().filter_map(block_picture) {
             entry.text.push('\n');
             entry.text.push_str(&image_line(&picture.data));
-            pictures.push(picture);
         }
     }
 
     fn push(&mut self, kind: EntryKind, text: &str) {
-        self.entries.push(Entry::new(kind, cut(text, MAX_ENTRY)));
+        self.seen_entries += 1;
+        if !self.gist_only {
+            self.entries.push(Entry::new(kind, cut(text, MAX_ENTRY)));
+        }
     }
 }
 
@@ -722,7 +724,8 @@ fn digest_tail_with(
     loop {
         let tail = read_tail(path, window)?;
         let digest = read(&tail.text);
-        let enough = digest.entries.len() > entries && digest.said.prompt().is_some();
+        let count = digest.entries.len().max(digest.seen_entries);
+        let enough = count > entries && digest.said.prompt().is_some();
 
         if tail.whole || enough || window >= MAX_WINDOW {
             return Ok((digest, tail.end));
@@ -747,7 +750,7 @@ pub(crate) struct Gist {
 impl Gist {
     /// The tail of the transcript at `path`, as `digest_tail` reads it.
     pub(crate) fn read(path: &Path) -> io::Result<Self> {
-        let (digest, end) = digest_tail_with(path, 0, |text| Digest::for_file(path, text, false))?;
+        let (digest, end) = digest_tail_with(path, 0, |text| Digest::for_file(path, text, true))?;
         let check = bytes_before(&mut File::open(path)?, end)?;
         Ok(Self::of(digest, end, end, check))
     }
@@ -770,6 +773,7 @@ impl Gist {
         let mut digest = Digest {
             native: self.native,
             said: self.said.clone(),
+            gist_only: true,
             ..Digest::default()
         };
         digest.lines(&tail.text);
@@ -793,7 +797,7 @@ pub(crate) fn head(path: &Path) -> io::Result<Digest> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
     let head = read_from(&mut file, 0, len.min(HEAD))?;
-    Ok(Digest::for_file(path, &head.text, false))
+    Ok(Digest::for_file(path, &head.text, true))
 }
 
 /// Recover history omitted by ACP without duplicating the replay. Prefer
@@ -953,7 +957,6 @@ fn page(digest: &Digest, range: Range<usize>) -> Page {
         excerpt: Excerpt {
             entries,
             earlier: skip as u64,
-            pictures: digest.pictures.clone().unwrap_or_default(),
         },
         spawns,
         skip,
@@ -1073,7 +1076,7 @@ fn refresh(path: &Path, parsed: &mut Option<Parsed>) -> io::Result<()> {
         }
     }
 
-    let mut digest = Digest::for_file(path, "", true);
+    let mut digest = Digest::for_file(path, "", false);
     let end = read_lines(&mut file, 0, len, &mut digest)?;
     crate::logs::transcript_stage("parse", started);
     *parsed = Some(Parsed {
@@ -1102,11 +1105,6 @@ fn read_lines(file: &mut File, start: u64, len: u64, digest: &mut Digest) -> io:
         }
         if let Ok(record) = std::str::from_utf8(&line) {
             digest.line(record);
-            // Keep image keys in the scrollback. Images::find_in_file reads the
-            // bytes on demand, including pictures near the start of long chats.
-            if let Some(pictures) = &mut digest.pictures {
-                pictures.clear();
-            }
         }
         end += count as u64;
     }
@@ -1415,7 +1413,7 @@ pub(crate) mod tests {
             ]}
         ]}});
         let text = format!("{used}\n{result}\n");
-        let digest = Digest::with_pictures(&text);
+        let digest = Digest::read(&text);
         let shown = format!("[image: image-{}]", beep_proto::image_key(&png));
         assert_eq!(digest.entries.len(), 1);
         assert!(
@@ -1423,14 +1421,13 @@ pub(crate) mod tests {
             "{}",
             digest.entries[0].text
         );
-        assert_eq!(digest.pictures.unwrap()[0].data, png);
     }
 
     /// The user entry a single user line gives.
     fn user_entry(content: serde_json::Value) -> String {
         let line =
             serde_json::json!({"type": "user", "message": {"role": "user", "content": content}});
-        let digest = Digest::with_pictures(&line.to_string());
+        let digest = Digest::read(&line.to_string());
         assert_eq!(digest.entries.len(), 1, "{:?}", digest.entries);
         assert_eq!(digest.entries[0].kind, EntryKind::User);
         digest.entries[0].text.clone()
@@ -1464,7 +1461,7 @@ pub(crate) mod tests {
             serde_json::json!([{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
         ] {
             let line = serde_json::json!({"type": "user", "message": {"role": "user", "content": content}});
-            let digest = Digest::with_pictures(&line.to_string());
+            let digest = Digest::read(&line.to_string());
             let shown: Vec<_> = digest
                 .entries
                 .iter()

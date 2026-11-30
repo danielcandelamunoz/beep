@@ -10,7 +10,6 @@ use crate::agents::{
     spend::Spend,
 };
 use crate::process::spawn_env;
-use anyhow::Result;
 use beep_proto::AgentAccount;
 use beep_proto::{
     AccountName, AgentSlug, ProviderCredits,
@@ -105,48 +104,39 @@ impl Usage {
     /// node runs, once per account, into the hub as each answers: a slow CLI
     /// does not hold back the others. One that cannot say is left out.
     async fn read_plans(&self) {
-        let reads = [AgentAccount::Claude, AgentAccount::Codex]
-            .into_iter()
-            .flat_map(|agent| {
-                let named = spawn_env::accounts_of(agent).into_iter().map(Some);
-                std::iter::once(None)
-                    .chain(named)
-                    .map(move |account| (agent, account))
-            })
-            .map(|(agent, account)| self.read_plan(agent, account))
-            .collect::<FuturesUnordered<_>>();
-        tokio::join!(reads.collect::<Vec<()>>(), self.read_agy_plan());
+        let reads = [
+            (AgentAccount::Claude, "claude"),
+            (AgentAccount::Codex, "codex"),
+        ]
+        .into_iter()
+        .flat_map(|(agent, name)| {
+            let named = spawn_env::accounts_of(agent).into_iter().map(Some);
+            std::iter::once(None)
+                .chain(named)
+                .map(move |account| (name, account))
+        })
+        .chain(std::iter::once((AgentSlug::AGY.as_ref(), None)))
+        .map(|(name, account)| self.read_plan(name, account))
+        .collect::<FuturesUnordered<_>>();
+        reads.collect::<Vec<()>>().await;
     }
 
-    /// Reads Antigravity's plan into the hub; it has no named accounts.
-    async fn read_agy_plan(&self) {
-        let name = AgentSlug::AGY;
-        let Some(command) = self.catalog.cli(name.as_ref(), None, plans::AGY_ARGS) else {
+    /// Reads `name`'s plan on `account` into the hub.
+    async fn read_plan(&self, name: &str, account: Option<AccountName>) {
+        let args = match name {
+            "claude" => plans::CLAUDE_ARGS,
+            "codex" => plans::CODEX_ARGS,
+            _ => plans::AGY_ARGS,
+        };
+        let Some(command) = self.catalog.cli(name, account.as_ref(), args) else {
             return;
         };
-
-        self.keep_plan(name.as_ref(), None, plans::read_agy(command).await);
-    }
-
-    /// Reads `agent`'s plan on `account` into the hub.
-    async fn read_plan(&self, agent: AgentAccount, account: Option<AccountName>) {
-        let args = match agent {
-            AgentAccount::Claude => plans::CLAUDE_ARGS,
-            AgentAccount::Codex => plans::CODEX_ARGS,
-        };
-        let Some(command) = self.catalog.cli(agent.as_ref(), account.as_ref(), args) else {
-            return;
-        };
-        let read = match agent {
-            AgentAccount::Claude => plans::read_claude(command).await,
-            AgentAccount::Codex => plans::read_codex(command).await,
+        let read = match name {
+            "claude" => plans::read_claude(command).await,
+            "codex" => plans::read_codex(command).await,
+            _ => plans::read_agy(command).await,
         };
 
-        self.keep_plan(agent.as_ref(), account, read);
-    }
-
-    /// Keeps `name`'s plan read on `account` in `usage`.
-    fn keep_plan(&self, name: &str, account: Option<AccountName>, read: Result<Option<PlanUsage>>) {
         match read {
             Ok(Some(plan)) => self.hub.set_plan(PlanUsage { account, ..plan }),
             Ok(None) => {}

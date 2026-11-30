@@ -14,12 +14,13 @@ use beep_proto::{
     MAX_WORK_ENTRIES, WorkEntry, WorkFolder, WorkTree, media_mime,
 };
 use ignore::WalkBuilder;
+#[cfg(test)]
+use std::io::{Read, Seek, SeekFrom};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::{self, OpenOptions},
-    io::{ErrorKind, Read, Seek, SeekFrom, Write},
+    io::{ErrorKind, Write},
     path::{Component, Path, PathBuf},
-    process::Stdio,
     sync::Arc,
     sync::{LazyLock, Mutex},
     time::{Duration, SystemTime},
@@ -393,19 +394,7 @@ pub(super) fn git_status(dir: &Path) -> Option<GitStatus> {
 /// What `git <args>` printed in `dir`, when it succeeded. Takes no locks,
 /// so a running agent's own git commands are never in its way.
 pub(crate) fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = crate::process::background_command("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    crate::process::finished("git", &out);
-    let out = out.ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::fs::git_read::git(dir, args).ok()
 }
 
 /// The entries of `git status --porcelain=v1 -z` output: each one's code and
@@ -470,32 +459,8 @@ pub(super) fn read(root: &WorkRoot, path: &str, offset: u64, len: u32) -> Result
     let Some(full) = root.find(&names(path)?)? else {
         return Ok(None);
     };
-    let mut file =
-        crate::fs::fsat::open_read(&full).with_context(|| format!("could not open {path}"))?;
-    let meta = file
-        .metadata()
-        .with_context(|| format!("could not read {path}"))?;
-    if !meta.is_file() {
-        bail!("{path} is not a file");
-    }
-
-    let size = meta.len();
-    let mut data = Vec::new();
-
-    if offset < size {
-        let want = (size - offset)
-            .min(u64::from(len))
-            .min(AGENT_FILE_CHUNK as u64);
-        file.seek(SeekFrom::Start(offset))
-            .and_then(|_| file.take(want).read_to_end(&mut data))
-            .with_context(|| format!("could not read {path}"))?;
-    }
-
-    Ok(Some(Chunk {
-        size,
-        mime: media_mime(path).unwrap_or("application/octet-stream"),
-        data,
-    }))
+    let mime = media_mime(path).unwrap_or("application/octet-stream");
+    super::media_file::read_file_chunk(&full, path, mime, offset, u64::from(len))
 }
 
 /// The BLAKE3 hash of each of `paths` inside `root`, found as `read` finds

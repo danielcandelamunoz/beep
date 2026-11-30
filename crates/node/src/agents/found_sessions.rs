@@ -297,7 +297,6 @@ impl Listings {
         limit: u32,
         session: Option<SessionId>,
     ) -> Result<Vec<ExternalSession>> {
-        let starting = self.sessions.starting_pids();
         let mut sessions = if agent == Agent::Claude.as_ref() {
             self.external()
                 .list(limit, session, self.sessions.owned())
@@ -305,12 +304,7 @@ impl Listings {
         } else {
             self.stores_external(agent, limit, session).await?
         };
-
-        for found in &mut sessions {
-            if found.taken_over.is_none() && found.pid.is_some_and(|pid| starting.contains(&pid)) {
-                found.taken_over = Some(found.id.clone());
-            }
-        }
+        self.sessions.mark_taken_over(&mut sessions);
 
         Ok(sessions)
     }
@@ -385,8 +379,6 @@ impl Listings {
             .filter(|agent| *agent != Agent::Claude)
             .with_context(|| format!("this node lists no {agent} sessions started outside Beep"))?;
         let limit = clamp_limit(limit, 1, MAX_IN_FOLDERS);
-        let owned = self.sessions.owned();
-        let starting = self.sessions.starting_pids();
         let stores = self.stores().clone();
         let only = session.clone();
         let mut sessions = spawn_blocking(move || {
@@ -432,14 +424,7 @@ impl Listings {
             sessions.truncate(limit);
         }
 
-        for found in &mut sessions {
-            found.taken_over = owned.get(&found.id).cloned().or_else(|| {
-                found
-                    .pid
-                    .filter(|pid| starting.contains(pid))
-                    .map(|_| found.id.clone())
-            });
-        }
+        self.sessions.mark_taken_over(&mut sessions);
 
         Ok(sessions)
     }
@@ -776,7 +761,7 @@ impl Listings {
         last: usize,
         before: Option<u64>,
         followed: Option<(&crate::logs::claude::Followed, Option<u64>)>,
-        keep_pictures: bool,
+        _keep_pictures: bool,
     ) -> Result<Option<(Vec<Entry>, u64)>> {
         let read = match followed {
             Some((f, from)) => Some(self.external().followed_transcript(f, last, from).await?),
@@ -788,14 +773,7 @@ impl Listings {
                 }
             },
         };
-        Ok(read.map(|read| {
-            if keep_pictures {
-                for picture in read.pictures {
-                    self.images.keep(session, picture);
-                }
-            }
-            (read.entries, read.earlier)
-        }))
+        Ok(read.map(|read| (read.entries, read.earlier)))
     }
 }
 
@@ -933,35 +911,12 @@ impl Starter {
     /// was: with the link to its parent and the mode it was in, and
     /// following the parent when that runs here.
     pub(super) fn resumed_begin(&self, id: &SessionId, before: SavedSession) -> Begin {
-        let SavedSession {
-            info,
-            effort,
-            fast,
-            account,
-            named,
-        } = before;
-        let follows = info
+        let mut begin = before.begin(id.clone());
+        begin.follows = begin
             .parent
             .as_ref()
             .and_then(|rosters| self.family.parent_live_of(rosters));
-        Begin {
-            resume: Some(id.clone()),
-            title: info.title,
-            named,
-            mode: info.mode,
-            model: info.model,
-            effort,
-            fast,
-            parent: info.parent,
-            follows,
-            worktrees: info.worktrees,
-            assistant: info.assistant && !info.reviewer,
-            account,
-            persona: info.persona,
-            continues: info.continues,
-            issue: info.issue,
-            ..Begin::default()
-        }
+        begin
     }
 }
 

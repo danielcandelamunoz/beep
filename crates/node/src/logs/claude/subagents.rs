@@ -123,7 +123,7 @@ struct Found {
 }
 
 /// How a subagent or one of its steps stands, by its wire name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, strum::AsRefStr)]
 #[strum(serialize_all = "snake_case")]
 enum Status {
     InProgress,
@@ -440,18 +440,16 @@ fn text(spawn: &Spawn, agent: &Found, run: &Run, session: Option<&str>) -> Strin
         .filter(|title| !title.is_empty())
         .unwrap_or("Subagent");
     let title = title.lines().next().unwrap_or_default();
-    let mut text = format!("{title} [{status}]\n[steps] {}", run.steps.len());
-
-    for step in &run.steps[run.steps.len().saturating_sub(MAX_STEPS)..] {
-        // A step left running in a finished subagent did not fail.
-        let shown = match step.status {
-            Status::InProgress if status != Status::InProgress => Status::Completed,
-            other => other,
-        };
-        let title = step.title.lines().next().unwrap_or_default();
-        text.push_str(&format!("\n[step {}] {}", shown, cut(title, MAX_STEP)));
-    }
-
+    let mut text = format!("{title} [{status}]");
+    let steps = run.steps[run.steps.len().saturating_sub(MAX_STEPS)..]
+        .iter()
+        .map(|step| {
+            let shown = match step.status {
+                Status::InProgress if status != Status::InProgress => Status::Completed,
+                other => other,
+            };
+            (shown, step.title.as_str())
+        });
     let name = agent
         .meta
         .name
@@ -460,17 +458,14 @@ fn text(spawn: &Spawn, agent: &Found, run: &Run, session: Option<&str>) -> Strin
         .or(agent.meta.agent_type.as_deref())
         .map(str::trim)
         .filter(|name| !name.is_empty());
-    if let Some(name) = name {
-        text.push_str(&format!("\n[agent] {}", cut(name, MAX_STEP)));
-    }
-
-    if let Some(id) = session {
-        text.push_str(&format!("\n[session] {id}"));
-    }
-
-    if let Some(model) = run.model.as_deref().or(spawn.model.as_deref()) {
-        text.push_str(&format!("\n[model] {}", cut(model, MAX_STEP)));
-    }
+    crate::logs::subagent::push_steps(
+        &mut text,
+        run.steps.len(),
+        steps,
+        name,
+        session,
+        run.model.as_deref().or(spawn.model.as_deref()),
+    );
 
     if let Some(result) = &run.result {
         text.push('\n');

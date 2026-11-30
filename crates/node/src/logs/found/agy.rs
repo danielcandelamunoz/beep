@@ -431,14 +431,10 @@ fn read_summaries(path: &Path) -> rusqlite::Result<Summaries> {
     Ok(summaries)
 }
 
-/// The conversation at `database`: its id, folder and start; `None` for
-/// one with no folder or no step yet.
-fn head(database: &Path, allow_empty: bool) -> rusqlite::Result<Option<Seen>> {
-    let conn = open_database(database)?;
-    if !allow_empty && !conn.query_row(HAS_STEPS, [], |row| row.get::<_, bool>(0))? {
-        return Ok(None);
-    }
-
+/// The trajectory metadata of `conn`: its workspace folder and start time.
+pub(crate) fn read_trajectory(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<Option<(Option<PathBuf>, i64)>> {
     let Some(trajectory) = conn
         .query_row(TRAJECTORY, [], |row| row.get::<_, Vec<u8>>(0))
         .optional()?
@@ -450,6 +446,21 @@ fn head(database: &Path, allow_empty: bool) -> rusqlite::Result<Option<Seen>> {
         .workspaces
         .first()
         .and_then(|workspace| url::Url::parse(&workspace.uri).ok()?.to_file_path().ok());
+    let started = trajectory.created.map_or(0, |time| time.seconds);
+    Ok(Some((cwd, started)))
+}
+
+/// The conversation at `database`: its id, folder and start; `None` for
+/// one with no folder or no step yet.
+fn head(database: &Path, allow_empty: bool) -> rusqlite::Result<Option<Seen>> {
+    let conn = open_database(database)?;
+    if !allow_empty && !conn.query_row(HAS_STEPS, [], |row| row.get::<_, bool>(0))? {
+        return Ok(None);
+    }
+
+    let Some((cwd, started)) = read_trajectory(&conn)? else {
+        return Ok(None);
+    };
     let id = database
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
@@ -457,10 +468,7 @@ fn head(database: &Path, allow_empty: bool) -> rusqlite::Result<Option<Seen>> {
     let (Some(cwd), Some(id)) = (cwd, id) else {
         return Ok(None);
     };
-    let started = trajectory
-        .created
-        .and_then(|time| u64::try_from(time.seconds).ok())
-        .unwrap_or(0);
+    let started = u64::try_from(started).unwrap_or(0);
 
     Ok(Some(Seen {
         agent: Agent::Agy,

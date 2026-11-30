@@ -2,9 +2,12 @@
 //! field (`find`, `ModelCache`). flsh lists them with `flsh models`; the
 //! others are read from a `session/new` made only to ask.
 
+#[cfg(test)]
+use super::flsh_config::flsh_config_dir;
 use super::{
     AgentKind,
     acp::{self, MAX_MODELS, Offered},
+    flsh_config::{flsh_default_model, flsh_dir_of},
     launch::{AgentIn, AgentOut, Started},
 };
 use crate::known::known;
@@ -19,13 +22,14 @@ use anyhow::{Context, Result};
 use beep_proto::node::agent::{ModelList, ModelOption, ModelPick};
 use std::{
     collections::HashMap,
-    ffi::OsString,
     future::Future,
-    path::{Path, PathBuf},
+    path::Path,
     process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
 };
+#[cfg(test)]
+use std::{ffi::OsString, path::PathBuf};
 use tokio::{io::AsyncReadExt, sync::mpsc, task::spawn_blocking, time::Instant};
 
 mod context;
@@ -40,8 +44,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(45);
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most of `flsh models`' output read.
 const MAX_LIST_OUTPUT: u64 = 1024 * 1024;
-/// The largest flsh `config.toml` read.
-const MAX_CONFIG: u64 = 256 * 1024;
 
 /// The lists found lately, by agent.
 #[derive(Default)]
@@ -273,71 +275,6 @@ fn flsh_listing(output: &str) -> Vec<ModelOption> {
             }
         })
         .collect()
-}
-
-/// Where `kind` keeps flsh's `config.toml`: flsh runs with the kind's
-/// variables on top of the node's own.
-pub(super) fn flsh_dir_of(kind: &AgentKind) -> Option<PathBuf> {
-    flsh_config_dir(&env_of(kind), dirs::home_dir().as_deref())
-}
-
-/// Where `kind` keeps pi's `models.json`.
-pub(super) fn pi_dir_of(kind: &AgentKind) -> Option<PathBuf> {
-    crate::logs::found::pi::agent_dir_in(&env_of(kind))
-}
-
-/// The variables `kind` runs with: its own on top of the node's.
-fn env_of(kind: &AgentKind) -> impl Fn(&str) -> Option<OsString> + '_ {
-    |name: &str| match kind.env.get(name) {
-        Some(value) => Some(OsString::from(value)),
-        None => std::env::var_os(name),
-    }
-}
-
-/// Where flsh keeps `config.toml`, as flsh finds it: `$FLASHMIND_HOME`,
-/// else `~/.flashmind` when it exists, else the platform's config folder
-/// (`$XDG_CONFIG_HOME` or `~/.config` outside Windows) plus `flashmind`.
-fn flsh_config_dir(env: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
-    if let Some(dir) = env("FLASHMIND_HOME")
-        && !dir.is_empty()
-    {
-        let dir = PathBuf::from(dir);
-        return dir.is_absolute().then_some(dir);
-    }
-
-    if let Some(legacy) = home.map(|home| home.join(".flashmind"))
-        && legacy.is_dir()
-    {
-        return Some(legacy);
-    }
-
-    crate::config_home(env, home).map(|dir| dir.join("flashmind"))
-}
-
-/// The `model` flsh's `config.toml` at `path` names, when it does.
-fn flsh_default_model(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).ok()?;
-    let mut text = String::new();
-
-    if let Err(e) = file.take(MAX_CONFIG).read_to_string(&mut text) {
-        log::debug!("flsh's config not read; path={} error={e}", path.display());
-        return None;
-    }
-
-    let config: toml::Table = match toml::from_str(&text) {
-        Ok(config) => config,
-        Err(e) => {
-            log::debug!("flsh's config not read; path={} error={e}", path.display());
-            return None;
-        }
-    };
-    config
-        .get("model")
-        .and_then(toml::Value::as_str)
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-        .map(str::to_owned)
 }
 
 #[cfg(test)]

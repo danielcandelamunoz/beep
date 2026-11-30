@@ -36,7 +36,7 @@ pub(crate) mod pi;
 mod transcript;
 
 pub(crate) use crate::fs::git_read::{
-    Checkout, checkout, common_dir, default_branch, git_dir, last_commit, place, repository,
+    Checkout, checkout, default_branch, last_commit, place, repository,
 };
 pub(crate) use delete::{remove_dir_in, remove_file_in};
 pub(crate) use disk::{forget_checkouts, rescan, saved_checkouts, walk};

@@ -4,8 +4,9 @@
 //! which Node.js to fetch, `install` does it and `installs` keeps at it.
 
 pub(in crate::agents) mod install;
-pub(crate) mod installs;
 pub(in crate::agents) mod layout;
 mod node_dist;
 
+#[cfg(test)]
+pub(crate) use super::catalog as installs;
 pub(crate) use layout::{Installed, installed};

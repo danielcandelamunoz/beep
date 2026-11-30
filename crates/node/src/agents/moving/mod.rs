@@ -3,16 +3,10 @@
 //! reading a transcript from the machine that ran it (`beep-sessions/1`).
 
 mod alpn;
-mod claude;
-mod codex;
 mod dial;
 mod files;
-mod flsh;
-mod folder;
 mod follow;
-mod harness;
 mod json;
-mod pi;
 mod progress;
 mod read;
 mod resume;
@@ -21,6 +15,10 @@ mod source;
 mod store;
 mod target;
 mod worktree;
+
+#[cfg(test)]
+use store::{self as harness, Harness};
+use store::{self as folder, claude};
 
 #[cfg(all(test, unix))]
 #[path = "../../tests/agents_moving_move_tests.rs"]
@@ -32,10 +30,9 @@ mod read_tests;
 #[path = "../../tests/agents_moving.rs"]
 mod tests;
 
+pub(crate) use crate::agents::projects::project_folder;
 pub use alpn::SessionsAlpn;
-pub(crate) use folder::project_folder;
 pub(crate) use follow::follow;
-pub(crate) use harness::Harness;
 pub(crate) use progress::Moves;
 pub use read::ALPN as SESSIONS_ALPN;
 

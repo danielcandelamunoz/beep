@@ -1,12 +1,14 @@
 //! Serves `beep-sessions/1` to the mesh's devices.
 
 use super::{
-    folder::project_folder,
     progress::Moves,
     read::{Access, Asked, Leaving, serve},
     saved::Outgoing,
 };
-use crate::{agents::conversation, membership::Membership};
+use crate::{
+    agents::{conversation, projects::project_folder},
+    membership::Membership,
+};
 use beep_mesh::{Key, Mesh};
 use beep_proto::SessionId;
 use beep_proto::node::mesh_state::{SessionMove, StateValue};

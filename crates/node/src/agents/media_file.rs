@@ -28,7 +28,17 @@ pub(super) fn read_chunk(path: &str, offset: u64, home: Option<&Path>) -> Result
         bail!("{path} is not a picture, video, audio file, 3D model or PDF");
     };
     let full = resolve(path, home)?;
-    let mut file = match crate::fs::fsat::open_read(&full) {
+    read_file_chunk(&full, path, mime, offset, AGENT_FILE_CHUNK as u64)
+}
+
+pub(super) fn read_file_chunk(
+    full: &Path,
+    path: &str,
+    mime: &'static str,
+    offset: u64,
+    max_len: u64,
+) -> Result<Option<Chunk>> {
+    let mut file = match crate::fs::fsat::open_read(full) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).with_context(|| format!("could not open {path}")),
@@ -41,11 +51,10 @@ pub(super) fn read_chunk(path: &str, offset: u64, home: Option<&Path>) -> Result
     }
 
     let size = meta.len();
-
     let mut data = Vec::new();
 
     if offset < size {
-        let want = (size - offset).min(AGENT_FILE_CHUNK as u64);
+        let want = (size - offset).min(max_len).min(AGENT_FILE_CHUNK as u64);
         file.seek(SeekFrom::Start(offset))
             .and_then(|_| file.take(want).read_to_end(&mut data))
             .with_context(|| format!("could not read {path}"))?;

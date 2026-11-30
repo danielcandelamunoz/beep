@@ -270,29 +270,58 @@ impl Run {
             .as_deref()
             .or(self.name.as_deref())
             .unwrap_or("Subagent");
-        let mut text = format!("{title} [{status}]\n[steps] {}", self.count);
-        for step in &self.steps {
+        let mut text = format!("{title} [{status}]");
+        let steps = self.steps.iter().map(|step| {
             let status = if step.done || !self.working {
                 "completed"
             } else {
                 "in_progress"
             };
-            text.push_str(&format!("\n[step {status}] {}", step.title));
-        }
-        if let Some(name) = &self.name {
-            text.push_str(&format!("\n[agent] {name}"));
-        }
-        if let Some(session) = &self.session {
-            text.push_str(&format!("\n[session] {session}"));
-        }
-        if let Some(model) = &self.model {
-            text.push_str(&format!("\n[model] {model}"));
-        }
+            (status, step.title.as_str())
+        });
+        push_steps(
+            &mut text,
+            self.count,
+            steps,
+            self.name.as_deref(),
+            self.session.as_ref().map(AsRef::as_ref),
+            self.model.as_deref(),
+        );
         if let Some(result) = &self.result {
             text.push('\n');
             text.push_str(result);
         }
         Entry::new(EntryKind::Tool, crate::text::cut(&text, 16 * 1024))
+    }
+}
+
+/// Appends the `[steps]`, `[step <status>]`, `[agent]`, `[session]` and
+/// `[model]` lines of a subagent card to `text`.
+pub(crate) fn push_steps<S: AsRef<str>, T: AsRef<str>>(
+    text: &mut String,
+    count: usize,
+    steps: impl IntoIterator<Item = (S, T)>,
+    name: Option<&str>,
+    session: Option<&str>,
+    model: Option<&str>,
+) {
+    text.push_str(&format!("\n[steps] {count}"));
+    for (status, title) in steps {
+        let status = status.as_ref();
+        let title = title.as_ref().lines().next().unwrap_or_default();
+        text.push_str(&format!(
+            "\n[step {status}] {}",
+            crate::text::cut(title, MAX_NAME)
+        ));
+    }
+    if let Some(name) = name {
+        text.push_str(&format!("\n[agent] {}", crate::text::cut(name, MAX_NAME)));
+    }
+    if let Some(session) = session {
+        text.push_str(&format!("\n[session] {session}"));
+    }
+    if let Some(model) = model {
+        text.push_str(&format!("\n[model] {}", crate::text::cut(model, MAX_NAME)));
     }
 }
 

@@ -1,7 +1,7 @@
 //! The `agents/1` requests: one answer each, or a stream the caller follows.
 
 use super::{
-    Agents, AlertHub, claude, harnesses,
+    Agents, AlertHub, harnesses,
     limits::{MAX_IMAGE, PLAN_EVERY, PLAN_REFRESH_GAP},
     media_file, reach,
     spend::Reports,
@@ -69,9 +69,7 @@ pub(crate) async fn transcript_reply(
     thoughts: bool,
     before: Option<u64>,
 ) -> SessionsReply {
-    let read = transcripts
-        .read_transcript(session, last, before, true)
-        .await;
+    let read = transcripts.read_transcript(session, last, before).await;
 
     match read {
         Ok(Some((entries, earlier))) => SessionsReply::Transcript {
@@ -217,21 +215,8 @@ pub async fn serve_sessions(
         SessionsRequest::Steer { session, steer } => {
             live_reply(&agents, &session, Some(steer)).await
         }
-        SessionsRequest::Watch { sessions } => {
-            // The stores' watch lives as long as this stream: it rings when a
-            // transcript grows.
-            let rings = agents.events.subscribe();
-            let _stores = agents.bridge.watch_event_sources().await;
-
-            return trace
-                .stream(claude::watch::serve(
-                    tx,
-                    rx,
-                    &agents.occupancy,
-                    sessions,
-                    rings,
-                ))
-                .await;
+        SessionsRequest::Watch { .. } => {
+            return super::claude::watch::serve(tx, &agents.occupancy).await;
         }
         SessionsRequest::FollowImages {} => failed("this node does not send pictures"),
         SessionsRequest::FollowPresence {} => {

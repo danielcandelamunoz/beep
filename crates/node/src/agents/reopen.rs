@@ -2,6 +2,7 @@
 //! start resumes from, and whether it has done so.
 
 use super::{
+    Begin,
     acp::Prompt,
     family::{RemoteKid, links::Links},
     sessions::Sessions,
@@ -49,6 +50,36 @@ pub(crate) struct SavedSession {
     /// Its parent gave its title, which its agent's own names leave alone.
     #[serde(default)]
     pub(crate) named: bool,
+}
+
+impl SavedSession {
+    /// How a session begins again from what was saved of it.
+    pub(crate) fn begin(self, id: SessionId) -> Begin {
+        let Self {
+            info,
+            effort,
+            fast,
+            account,
+            named,
+        } = self;
+        Begin {
+            resume: Some(id),
+            title: info.title,
+            named,
+            mode: info.mode,
+            model: info.model,
+            effort,
+            fast,
+            parent: info.parent,
+            worktrees: info.worktrees,
+            assistant: info.assistant && !info.reviewer,
+            account,
+            persona: info.persona,
+            continues: info.continues,
+            issue: info.issue,
+            ..Begin::default()
+        }
+    }
 }
 
 /// A session the node stopped, to resume when it starts again.

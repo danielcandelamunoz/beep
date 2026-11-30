@@ -9,12 +9,14 @@
 
 use crate::fs::paths;
 use crate::lock;
-use beep_proto::node::agent::WorkPlace;
+use anyhow::{Context, Result, bail};
+use beep_proto::node::agent::{WorkPlace, Worktree};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{LazyLock, Mutex},
     time::{Duration, Instant, SystemTime},
 };
@@ -24,10 +26,16 @@ use std::{
 const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
 /// The most folders kept for each question; a full cache is emptied.
 const MAX_KEPT: usize = 1024;
+/// Characters of a commit hash shown.
+const SHORT_HEAD: usize = 7;
+/// The most of git's error kept for the message.
+const MAX_ERROR: usize = 2_000;
 
 static CHECKOUTS: LazyLock<Kept<Option<Checkout>>> = LazyLock::new(Kept::default);
 static COMMITS: LazyLock<Kept<Option<u64>>> = LazyLock::new(Kept::default);
 static HEADS: LazyLock<Kept<Option<String>>> = LazyLock::new(Kept::default);
+static PLACES: LazyLock<Kept<Option<WorkPlace>>> = LazyLock::new(Kept::default);
+static LISTED: LazyLock<Kept<Vec<PathBuf>>> = LazyLock::new(Kept::default);
 
 /// A git checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,21 +120,27 @@ fn folders_of(repo: &gix::Repository, dir: &Path) -> Option<(PathBuf, PathBuf)> 
 /// checkout. Reads the repository's files: call it from a blocking task,
 /// and not for every update.
 pub(crate) fn place(dir: &Path) -> Option<WorkPlace> {
-    GitFiles::above(dir)?;
-    let repo = repository(dir)?;
-    let (top, main) = folders_of(&repo, dir)?;
-    let real_top = paths::canonicalize(&top).unwrap_or_else(|_| top.clone());
-    let branch = repo
-        .head_name()
-        .ok()
-        .flatten()
-        .map(|name| name.shorten().to_string());
-    Some(WorkPlace {
-        linked: real_top != main,
-        folder: top.to_string_lossy().into_owned(),
-        main: main.to_string_lossy().into_owned(),
-        branch,
-        origin: origin(&main),
+    let files = GitFiles::above(dir)?;
+    let mut watched = files.head_files();
+    watched.push(files.git.join("config"));
+    watched.push(files.common.join("config"));
+    let stamp = files.stamp(&watched);
+    PLACES.get(dir, stamp, || {
+        let repo = repository(dir)?;
+        let (top, main) = folders_of(&repo, dir)?;
+        let real_top = paths::canonicalize(&top).unwrap_or_else(|_| top.clone());
+        let branch = repo
+            .head_name()
+            .ok()
+            .flatten()
+            .map(|name| name.shorten().to_string());
+        Some(WorkPlace {
+            linked: real_top != main,
+            folder: top.to_string_lossy().into_owned(),
+            main: main.to_string_lossy().into_owned(),
+            branch,
+            origin: origin(&main),
+        })
     })
 }
 
@@ -365,6 +379,171 @@ impl<T: Clone> Kept<Option<T>> {
         self.keep(key, stamp, Some(value.clone()));
         Some(value)
     }
+}
+
+pub(crate) fn git_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = crate::process::background_command("git");
+    command
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null());
+    command
+}
+
+/// The bytes `git <args>` printed in `dir`; its error output when it failed.
+pub(crate) fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let out = git_command(dir, args).output();
+    crate::process::finished("git", &out);
+    let out = out.context("could not run git")?;
+    if !out.status.success() {
+        bail!(
+            "git {} failed: {}",
+            args.first().copied().unwrap_or_default(),
+            error_text(&out.stderr)
+        );
+    }
+
+    Ok(out.stdout)
+}
+
+/// What `git <args>` printed in `dir`; its error when it failed.
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    git_bytes(dir, args).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+pub(crate) fn error_text(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let text = text.trim();
+    let mut end = text.len().min(MAX_ERROR);
+
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
+}
+
+/// The worktrees in the output of `git worktree list --porcelain`, the
+/// main checkout first. A bare repository is not one.
+pub(crate) fn parse_worktrees(text: &str) -> Vec<Worktree> {
+    let mut found = Vec::new();
+
+    for block in text.split("\n\n") {
+        let mut tree = Worktree {
+            path: String::new(),
+            branch: None,
+            head: String::new(),
+            own: false,
+            created: false,
+            created_by: Vec::new(),
+        };
+        let mut bare = false;
+
+        for line in block.lines() {
+            if let Some(path) = line.strip_prefix("worktree ") {
+                tree.path = path.to_owned();
+            } else if let Some(head) = line.strip_prefix("HEAD ") {
+                tree.head = head.chars().take(SHORT_HEAD).collect();
+            } else if let Some(branch) = line.strip_prefix("branch ") {
+                let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+                tree.branch = Some(name.to_owned());
+            } else if line == "bare" {
+                bare = true;
+            }
+        }
+
+        if !tree.path.is_empty() && !bare {
+            found.push(tree);
+        }
+    }
+
+    found
+}
+
+/// The worktrees `git worktree list --porcelain` reports in `dir`.
+pub(crate) fn worktrees(dir: &Path) -> Result<Vec<Worktree>> {
+    git(dir, &["worktree", "list", "--porcelain"]).map(|text| parse_worktrees(&text))
+}
+
+/// The checkout a worktree at `path` was made from: the part before a
+/// `.worktrees` or `.claude/worktrees` folder, where Beep and Claude Code
+/// make them. None for any other path. Reads no file system.
+pub(crate) fn checkout_of(path: &Path) -> Option<PathBuf> {
+    let parts: Vec<_> = path.components().collect();
+    let is = |at: usize, name: &str| parts.get(at).is_some_and(|part| part.as_os_str() == name);
+    let at = (0..parts.len()).find(|&at| {
+        (is(at, ".worktrees") && parts.len() > at + 1)
+            || (is(at, ".claude") && is(at + 1, "worktrees") && parts.len() > at + 2)
+    })?;
+    let checkout: PathBuf = parts[..at].iter().collect();
+    checkout.parent().is_some().then_some(checkout)
+}
+
+/// The repository a session folder that is gone was a worktree of: its
+/// [`checkout_of`] when that holds a `.git` now.
+pub(crate) fn checkout_of_gone(folder: &Path) -> Option<PathBuf> {
+    if folder.exists() {
+        return None;
+    }
+
+    let checkout = checkout_of(folder)?;
+    checkout.join(".git").exists().then_some(checkout)
+}
+
+/// Whether `real`, already resolved, lies in a worktree that git lists for
+/// the repository of one of `folders`.
+pub(crate) fn listed_in(folders: &[PathBuf], real: &Path) -> bool {
+    let mut asked: Vec<PathBuf> = Vec::new();
+
+    for folder in folders {
+        let Ok(folder) = paths::canonicalize(folder) else {
+            continue;
+        };
+
+        if asked.contains(&folder) {
+            continue;
+        }
+
+        let held = listed_paths(&folder)
+            .iter()
+            .filter(|path| path.is_dir())
+            .filter_map(|path| paths::canonicalize(path).ok())
+            .filter(|path| path.parent().is_some())
+            .any(|path| real.starts_with(path));
+        asked.push(folder);
+
+        if held {
+            return true;
+        }
+    }
+
+    false
+}
+
+fn listed_paths(folder: &Path) -> Vec<PathBuf> {
+    let Some(common) = common_dir(folder) else {
+        return Vec::new();
+    };
+    let common = paths::canonicalize(&common).unwrap_or(common);
+    let trees = common.join("worktrees");
+    let stamped = if trees.is_dir() {
+        trees
+    } else {
+        common.clone()
+    };
+    let stamp = Stamp {
+        git: common.clone(),
+        files: vec![FileStamp::of(&stamped)],
+    };
+    LISTED.get(&common, stamp, || {
+        worktrees(folder)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|tree| tree.path.into())
+            .collect()
+    })
 }
 
 #[cfg(test)]

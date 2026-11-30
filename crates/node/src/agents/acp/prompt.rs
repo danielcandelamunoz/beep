@@ -12,6 +12,9 @@ use beep_proto::{ApiError, Upload, check_agent_images};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// The name the node knows its Codex bridge by, which says it steers.
+pub(in crate::agents) const CODEX_NAME: &str = "beep-node codex-acp";
+
 /// A message for the agent: its text, then any images.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(in crate::agents) struct Prompt {
@@ -131,7 +134,7 @@ pub(in crate::agents) fn steering_mode(initialized: &InitializeResponse) -> Stee
         "@agentclientprotocol/claude-agent-acp" => (0, 65, 0),
         "flsh" => (0, 2, 14),
         "pi-acp" => (0, 0, 34),
-        super::bridge::CODEX_NAME => (0, 0, 0),
+        CODEX_NAME => (0, 0, 0),
         _ => return Steering::None,
     };
 

@@ -71,8 +71,6 @@ mod harnesses;
 #[cfg(feature = "host")]
 mod image_files;
 #[cfg(feature = "host")]
-mod image_index;
-#[cfg(feature = "host")]
 mod images;
 #[cfg(feature = "host")]
 mod installs;

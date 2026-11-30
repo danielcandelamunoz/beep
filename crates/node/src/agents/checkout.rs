@@ -2,7 +2,7 @@
 //! `agent::CheckoutPlan` asks: made in the session's folder's git checkout
 //! before the agent starts.
 
-use super::worktrees;
+use crate::fs::git_read::{checkout_of_gone, git, worktrees};
 use crate::logs::found;
 use crate::machine::env::locate::folder;
 use anyhow::{Context, Result, bail, ensure};
@@ -13,7 +13,6 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    process::Stdio,
 };
 use tokio::task::spawn_blocking;
 
@@ -44,7 +43,7 @@ pub(super) fn rule(dir: &Path) -> Option<&'static str> {
 /// worktree outside `.worktrees/`.
 pub(super) fn project_of(dir: &Path) -> Option<PathBuf> {
     if !dir.exists() {
-        return worktrees::checkout_of_gone(dir);
+        return checkout_of_gone(dir);
     }
 
     // The nearest `.git` above is a file in a linked worktree.
@@ -352,23 +351,10 @@ fn branch_worktree(at: &Checkout, branch: &str) -> Result<Made> {
 /// The folder of the worktree of the checkout at `top` that has `branch`
 /// checked out, if one does.
 fn worktree_of(top: &Path, branch: &str) -> Result<Option<PathBuf>> {
-    let listed = git(top, &["worktree", "list", "--porcelain"])?;
-    let want = format!("branch refs/heads/{branch}");
-    for block in listed.split(
-        "
-
-",
-    ) {
-        let mut lines = block.lines();
-        let Some(path) = lines.next().and_then(|line| line.strip_prefix("worktree ")) else {
-            continue;
-        };
-
-        if lines.any(|line| line == want) {
-            return Ok(Some(PathBuf::from(path)));
-        }
-    }
-    Ok(None)
+    Ok(worktrees(top)?
+        .into_iter()
+        .find(|tree| tree.branch.as_deref() == Some(branch))
+        .map(|tree| PathBuf::from(tree.path)))
 }
 
 /// The commit `base` names in the checkout at `top`, else on `origin`.
@@ -444,28 +430,6 @@ fn exclude_worktrees(root: &Path) -> Result<()> {
         .open(&path)
         .and_then(|mut file| file.write_all(line.as_bytes()))
         .with_context(|| format!("adding .worktrees/ to {}", path.display()))
-}
-
-/// What `git <args>` printed in `dir`; its error output when it failed.
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::process::background_command("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output();
-    crate::process::finished("git", &out);
-    let out = out.context("running git")?;
-    if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stderr);
-        bail!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or_default(),
-            said.trim()
-        );
-    }
-
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 #[cfg(test)]

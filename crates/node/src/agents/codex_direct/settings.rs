@@ -2,6 +2,10 @@
 //! approval and sandbox preset), the collaboration mode, the model, its
 //! reasoning effort and fast mode; and what they ask of a thread and a turn.
 
+use agent_client_protocol::v1::schema::{
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption, SessionMode,
+    SessionModeState,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use strum::{AsRefStr, EnumString};
@@ -275,26 +279,32 @@ impl Settings {
     }
 
     /// The modes, as `modes` in an answer to `session/new`.
-    pub(super) fn modes(&self) -> Value {
-        let available: Vec<Value> = MODES
+    pub(super) fn modes(&self) -> SessionModeState {
+        let available = MODES
             .iter()
-            .map(|mode| json!({"id": mode.as_ref(), "name": mode.name(), "description": mode.description()}))
+            .map(|mode| {
+                SessionMode::new(mode.as_ref(), mode.name())
+                    .description(mode.description().to_owned())
+            })
             .collect();
-        json!({"availableModes": available, "currentModeId": self.mode.as_ref()})
+        SessionModeState::new(self.mode.as_ref().to_owned(), available)
     }
 
     /// The config options, as `configOptions` in an answer.
-    pub(super) fn options(&self) -> Value {
-        let modes: Vec<Value> = MODES
+    pub(super) fn options(&self) -> Vec<SessionConfigOption> {
+        let modes = MODES
             .iter()
-            .map(|mode| json!({"value": mode.as_ref(), "name": mode.name(), "description": mode.description()}))
+            .map(|mode| {
+                SessionConfigSelectOption::new(mode.as_ref(), mode.name())
+                    .description(mode.description().to_owned())
+            })
             .collect();
         let mut options = vec![
             select(
                 MODE,
                 "Mode",
                 "Approval and sandboxing preset for the session",
-                "mode",
+                SessionConfigOptionCategory::Mode,
                 self.mode.as_ref(),
                 modes,
             ),
@@ -302,29 +312,33 @@ impl Settings {
                 COLLABORATION,
                 "Collaboration mode",
                 "How Codex collaborates for subsequent turns",
-                COLLABORATION,
+                SessionConfigOptionCategory::Other(COLLABORATION.to_owned()),
                 self.collaboration.as_ref(),
                 vec![
-                    json!({"value": "default", "name": "Default"}),
-                    json!({"value": "plan", "name": "Plan", "description": "Plan before making changes"}),
+                    SessionConfigSelectOption::new("default", "Default"),
+                    SessionConfigSelectOption::new("plan", "Plan")
+                        .description("Plan before making changes".to_owned()),
                 ],
             ),
         ];
 
         if self.models.is_empty() {
-            return Value::Array(options);
+            return options;
         }
 
         let models = self
             .models
             .iter()
-            .map(|model| json!({"value": model.id, "name": display_name(&model.display_name), "description": model.description}))
+            .map(|model| {
+                SessionConfigSelectOption::new(model.id.clone(), display_name(&model.display_name))
+                    .description(model.description.clone())
+            })
             .collect();
         options.push(select(
             MODEL,
             "Model",
             "Model Codex uses for the session",
-            "model",
+            SessionConfigOptionCategory::Model,
             &self.model,
             models,
         ));
@@ -334,18 +348,18 @@ impl Settings {
                 .supported_reasoning_efforts
                 .iter()
                 .map(|option| {
-                    json!({
-                        "value": option.reasoning_effort,
-                        "name": capitalized(&option.reasoning_effort),
-                        "description": option.description,
-                    })
+                    SessionConfigSelectOption::new(
+                        option.reasoning_effort.clone(),
+                        capitalized(&option.reasoning_effort),
+                    )
+                    .description(option.description.clone())
                 })
                 .collect();
             options.push(select(
                 EFFORT,
                 "Reasoning effort",
                 "How much reasoning effort the model should use",
-                "thought_level",
+                SessionConfigOptionCategory::ThoughtLevel,
                 effort,
                 efforts,
             ));
@@ -357,16 +371,17 @@ impl Settings {
                 FAST,
                 "Fast mode",
                 description,
-                "model_config",
+                SessionConfigOptionCategory::Other("model_config".to_owned()),
                 if self.fast { "on" } else { "off" },
                 vec![
-                    json!({"value": "off", "name": "Off", "description": "Default speed, normal usage"}),
-                    json!({"value": "on", "name": "On", "description": description}),
+                    SessionConfigSelectOption::new("off", "Off")
+                        .description("Default speed, normal usage".to_owned()),
+                    SessionConfigSelectOption::new("on", "On").description(description.to_owned()),
                 ],
             ));
         }
 
-        Value::Array(options)
+        options
     }
 
     /// The settings fields of `turn/start`, which hold for later turns too.
@@ -405,22 +420,16 @@ impl Settings {
 }
 
 fn select(
-    id: &str,
-    name: &str,
+    id: &'static str,
+    name: &'static str,
     description: &str,
-    category: &str,
+    category: SessionConfigOptionCategory,
     current: &str,
-    options: Vec<Value>,
-) -> Value {
-    json!({
-        "id": id,
-        "name": name,
-        "description": description,
-        "category": category,
-        "type": "select",
-        "currentValue": current,
-        "options": options,
-    })
+    options: Vec<SessionConfigSelectOption>,
+) -> SessionConfigOption {
+    SessionConfigOption::select(id, name, current.to_owned(), options)
+        .description(description.to_owned())
+        .category(category)
 }
 
 /// A model's name as Codex's adapter shows it: `gpt-6.2-sol` as `6.2 Sol`.

@@ -5,16 +5,18 @@
 
 pub(super) mod pi;
 
+use super::AgentKind;
 use crate::lock;
 use anyhow::{Context, Result, bail};
 use beep_proto::{FlshAutoCompact, FlshModel, FlshQuantization, FlshSettings};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeSet,
+    ffi::OsString,
     fmt::Display,
     fs,
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, value};
@@ -361,6 +363,63 @@ fn private(file: &fs::File) -> io::Result<()> {
 #[cfg(not(unix))]
 fn private(_: &fs::File) -> io::Result<()> {
     Ok(())
+}
+
+/// Where `kind` keeps flsh's `config.toml`: flsh runs with the kind's
+/// variables on top of the node's own.
+pub(in crate::agents) fn flsh_dir_of(kind: &AgentKind) -> Option<PathBuf> {
+    flsh_config_dir(&env_of(kind), dirs::home_dir().as_deref())
+}
+
+/// Where `kind` keeps pi's `models.json`.
+pub(in crate::agents) fn pi_dir_of(kind: &AgentKind) -> Option<PathBuf> {
+    crate::logs::found::pi::agent_dir_in(&env_of(kind))
+}
+
+/// The variables `kind` runs with: its own on top of the node's.
+fn env_of(kind: &AgentKind) -> impl Fn(&str) -> Option<OsString> + '_ {
+    |name: &str| match kind.env.get(name) {
+        Some(value) => Some(OsString::from(value)),
+        None => std::env::var_os(name),
+    }
+}
+
+/// Where flsh keeps `config.toml`, as flsh finds it: `$FLASHMIND_HOME`,
+/// else `~/.flashmind` when it exists, else the platform's config folder
+/// (`$XDG_CONFIG_HOME` or `~/.config` outside Windows) plus `flashmind`.
+pub(in crate::agents) fn flsh_config_dir(
+    env: &dyn Fn(&str) -> Option<OsString>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = env("FLASHMIND_HOME")
+        && !dir.is_empty()
+    {
+        let dir = PathBuf::from(dir);
+        return dir.is_absolute().then_some(dir);
+    }
+
+    if let Some(legacy) = home.map(|home| home.join(".flashmind"))
+        && legacy.is_dir()
+    {
+        return Some(legacy);
+    }
+
+    crate::config_home(env, home).map(|dir| dir.join("flashmind"))
+}
+
+/// The `model` flsh's `config.toml` at `path` names, when it does.
+pub(in crate::agents) fn flsh_default_model(path: &Path) -> Option<String> {
+    let text = read_capped(path).ok()?;
+    if text.is_empty() {
+        return None;
+    }
+    let config: toml::Table = toml::from_str(&text).ok()?;
+    config
+        .get("model")
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

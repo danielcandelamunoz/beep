@@ -196,34 +196,38 @@ impl Targets {
     }
 }
 
+#[derive(Default)]
+struct MoveState {
+    tracked: Targets,
+    held: HashSet<SessionId>,
+    refused: HashMap<SessionId, String>,
+    /// Held while a target places a worktree of a session and notes it, so
+    /// taking that session's move back waits for that to finish.
+    placing: HashMap<SessionId, Arc<AsyncMutex<()>>>,
+    /// The take-back of each session's last move that did not happen, which
+    /// the session's next move waits for. Moves owns it until it ends.
+    cleaning: HashMap<SessionId, Cleaning>,
+    /// The sessions a target read from this machine for the move it has now.
+    contacted: HashSet<SessionId>,
+}
+
 pub(crate) struct Moves {
     /// What the moves read of the node: the sessions that run, the sessions
     /// kept across the last stop, and the transcripts found.
     pub(super) sessions: Arc<Sessions>,
     pub(super) reopen: Arc<Reopen>,
     pub(super) listings: Arc<Listings>,
-    tracked: Mutex<Targets>,
-    held: Mutex<HashSet<SessionId>>,
-    refused: Mutex<HashMap<SessionId, String>>,
+    state: Mutex<MoveState>,
     /// Where the moves are kept, once they are followed.
     kept: OnceLock<Folder>,
     /// Held while a worktree sent is noted, one at a time.
     noting: Arc<Mutex<()>>,
-    /// Held while a target places a worktree of a session and notes it, so
-    /// taking that session's move back waits for that to finish.
-    placing: Mutex<HashMap<SessionId, Arc<AsyncMutex<()>>>>,
-    /// The take-back of each session's last move that did not happen, which
-    /// the session's next move waits for. Moves owns it until it ends.
-    cleaning: Mutex<HashMap<SessionId, Cleaning>>,
     /// Told each time a move ends on this side, which leaves room for one
     /// that found none: a chat moves as many sessions at once.
     pub(super) ended: Notify,
     /// Counts each time a session stops being held for a move, or a move is
     /// given up, for a target that waits for the source to be done.
     released: watch::Sender<u64>,
-    /// The sessions a target read from this machine for the move it has now,
-    /// and a count of those reads.
-    contacted: Mutex<HashSet<SessionId>>,
     reached: watch::Sender<u64>,
 }
 
@@ -243,7 +247,7 @@ pub(super) struct Held<'a> {
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        lock(&self.moves.held).remove(&self.id);
+        lock(&self.moves.state).held.remove(&self.id);
         self.moves.release();
     }
 }
@@ -258,16 +262,11 @@ impl Moves {
             sessions,
             reopen,
             listings,
-            tracked: Mutex::default(),
-            held: Mutex::default(),
-            refused: Mutex::default(),
+            state: Mutex::default(),
             kept: OnceLock::new(),
             noting: Arc::default(),
-            placing: Mutex::default(),
-            cleaning: Mutex::default(),
             ended: Notify::new(),
             released: watch::Sender::default(),
-            contacted: Mutex::default(),
             reached: watch::Sender::default(),
         }
     }
@@ -276,9 +275,9 @@ impl Moves {
     /// `at` asked for.
     pub(super) fn begin(&self, id: &SessionId, at: u64, source: EndpointId) -> Arc<Tracker> {
         let tracker = Arc::new(Tracker::default());
-        let mut targets = lock(&self.tracked);
-        targets.archive(id);
-        targets.latest.insert(
+        let mut state = lock(&self.state);
+        state.tracked.archive(id);
+        state.tracked.latest.insert(
             id.to_owned(),
             Tracked {
                 at,
@@ -291,24 +290,25 @@ impl Moves {
 
     /// Forgets what this node knew of session `id`'s earlier moves.
     pub(super) fn forget(&self, id: &SessionId) {
-        lock(&self.tracked).archive(id);
-        lock(&self.refused).remove(id);
-        lock(&self.contacted).remove(id);
+        let mut state = lock(&self.state);
+        state.tracked.archive(id);
+        state.refused.remove(id);
+        state.contacted.remove(id);
     }
 
     /// The lock for placing `id`'s worktrees. Only sessions placing now keep one.
     pub(super) fn placing(&self, id: &SessionId) -> Arc<AsyncMutex<()>> {
-        let mut all = lock(&self.placing);
-        all.retain(|_, one| Arc::strong_count(one) > 1);
-        all.entry(id.to_owned()).or_default().clone()
+        let mut state = lock(&self.state);
+        state.placing.retain(|_, one| Arc::strong_count(one) > 1);
+        state.placing.entry(id.to_owned()).or_default().clone()
     }
 
     /// Runs `work`, the take-back of `id`'s move, beside the caller, after
     /// any earlier one of the session. The task stays here, whoever waits for it.
     pub(super) fn clean(&self, id: &SessionId, work: impl Future<Output = ()> + Send + 'static) {
-        let mut all = lock(&self.cleaning);
-        all.retain(|_, one| !one.task.is_finished());
-        let before = all.remove(id);
+        let mut state = lock(&self.state);
+        state.cleaning.retain(|_, one| !one.task.is_finished());
+        let before = state.cleaning.remove(id);
         let (ending, done) = watch::channel(());
         let task = AbortOnDropHandle::new(tokio::spawn(async move {
             let _ending = ending;
@@ -319,13 +319,15 @@ impl Moves {
 
             work.await;
         }));
-        all.insert(id.to_owned(), Cleaning { task, done });
+        state
+            .cleaning
+            .insert(id.to_owned(), Cleaning { task, done });
     }
 
     /// Resolves once the take-back of `id`'s last move, if one is going, has
     /// ended, for its next move to wait for.
     pub(super) fn cleaned(&self, id: &SessionId) -> Option<impl Future<Output = ()> + use<>> {
-        let mut done = lock(&self.cleaning).get(id)?.done.clone();
+        let mut done = lock(&self.state).cleaning.get(id)?.done.clone();
 
         Some(async move {
             let _ = done.changed().await;
@@ -334,7 +336,8 @@ impl Moves {
 
     /// How the move of `id` stands here, when this machine is part of one.
     pub(crate) fn progress(&self, id: &SessionId) -> Option<MoveProgress> {
-        lock(&self.tracked)
+        lock(&self.state)
+            .tracked
             .latest
             .get(id)
             .map(|one| watched::read_sent(&one.tracker.0, |landing| landing.progress.clone()))
@@ -342,10 +345,15 @@ impl Moves {
 
     /// How each move this node is the target of stands, as it pushes it.
     pub(crate) fn entries(&self) -> Vec<MoveEntry> {
-        let targets = lock(&self.tracked);
-        let kept = targets.history.iter().map(|(session, one)| (session, one));
+        let state = lock(&self.state);
+        let kept = state
+            .tracked
+            .history
+            .iter()
+            .map(|(session, one)| (session, one));
 
-        targets
+        state
+            .tracked
             .latest
             .iter()
             .chain(kept)
@@ -360,14 +368,16 @@ impl Moves {
     /// The tracker of the move of `id` made at `at`, kept after it ended
     /// for a while.
     pub(super) fn tracker(&self, id: &SessionId, at: u64) -> Option<Arc<Tracker>> {
-        lock(&self.tracked)
+        lock(&self.state)
+            .tracked
             .find(id, at)
             .map(|one| one.tracker.clone())
     }
 
     /// What the target of the move made at `at` tells its source.
     pub(super) fn target(&self, id: &SessionId, at: u64) -> Target {
-        lock(&self.tracked)
+        lock(&self.state)
+            .tracked
             .find(id, at)
             .map_or(Target::Unknown, |one| {
                 watched::read_sent(&one.tracker.0, Landing::target)
@@ -375,7 +385,8 @@ impl Moves {
     }
 
     pub(super) fn owns_target(&self, id: &SessionId, at: u64, source: EndpointId) -> bool {
-        lock(&self.tracked)
+        lock(&self.state)
+            .tracked
             .find(id, at)
             .is_some_and(|one| one.source == source)
     }
@@ -385,12 +396,12 @@ impl Moves {
     }
 
     pub(super) fn contacted(&self, id: &SessionId) -> bool {
-        lock(&self.contacted).contains(id)
+        lock(&self.state).contacted.contains(id)
     }
 
     /// The target of the move of `id` read from this machine.
     pub(super) fn contact(&self, id: &SessionId) {
-        if lock(&self.contacted).insert(id.to_owned()) {
+        if lock(&self.state).contacted.insert(id.to_owned()) {
             self.reached
                 .send_modify(|count| *count = count.wrapping_add(1));
         }
@@ -407,7 +418,7 @@ impl Moves {
 
     /// Serves session `id` as running until the guard drops.
     pub(super) fn hold(&self, id: &SessionId) -> Held<'_> {
-        lock(&self.held).insert(id.to_owned());
+        lock(&self.state).held.insert(id.to_owned());
         Held {
             moves: self,
             id: id.to_owned(),
@@ -415,17 +426,19 @@ impl Moves {
     }
 
     pub(super) fn holds(&self, id: &SessionId) -> bool {
-        lock(&self.held).contains(id)
+        lock(&self.state).held.contains(id)
     }
 
     /// The source gave the move of `id` up; a target that asks hears why.
     pub(super) fn refuse(&self, id: &SessionId, reason: &str) {
-        lock(&self.refused).insert(id.to_owned(), reason.to_owned());
+        lock(&self.state)
+            .refused
+            .insert(id.to_owned(), reason.to_owned());
         self.release();
     }
 
     pub(super) fn refusal(&self, id: &SessionId) -> Option<String> {
-        lock(&self.refused).get(id).cloned()
+        lock(&self.state).refused.get(id).cloned()
     }
 
     pub(super) fn keep_in(&self, folder: Folder) {

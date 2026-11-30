@@ -5,17 +5,17 @@
 //! comes over, and a session that had ended is kept ended.
 
 use super::{
-    Env, Harness,
+    Env,
     dial::with_stream,
-    files, flsh,
-    folder::{Folders, project_folder},
+    files,
     progress::{Tracker, show},
     read::{self, Checkout, Refused},
     resume::{Arrival, kept_here, resume, store},
     saved::{Folder, Phase, PlacedTree, Saved},
+    store::{Folders, Harness, flsh},
     worktree,
 };
-use crate::agents::{SavedSession, checkouts::watch_paths, conversation};
+use crate::agents::{SavedSession, checkouts::watch_paths, conversation, projects::project_folder};
 use crate::events::paths::Paths;
 use crate::logs::found::Agent;
 use anyhow::{Context, Result, bail};
@@ -104,7 +104,7 @@ async fn move_here(env: &Env, record: &SessionMove, tracker: &Tracker) -> Result
         .named(record.agent.as_ref())
         .with_context(|| format!("this machine has no {}", record.agent))?;
     if kind.name.parse::<Agent>().ok() == Some(Agent::Flsh) {
-        flsh::check(&kind, &env.mesh.name_of(env.mesh.me())).await?;
+        flsh::check(&kind.program, &env.mesh.name_of(env.mesh.me())).await?;
     }
 
     if env.moves.sessions.runs(&record.id) {

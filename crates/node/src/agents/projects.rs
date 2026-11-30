@@ -1,7 +1,6 @@
 //! Project discovery and checkout selection from replicated mesh records.
 
 use crate::agents::machine_list::{find, machines};
-use crate::agents::moving::project_folder;
 use crate::agents::reply::{fail, json_of, parse};
 use beep_mesh::{Key, Mesh};
 use beep_proto::node::{
@@ -11,6 +10,19 @@ use beep_proto::node::{
 use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
+
+/// The folder `project` has on `machine`: from its `sync/<name>` record when
+/// that names the machine, else from the machine's place record. A project
+/// imported on one machine at a time has only the place records.
+pub(crate) fn project_folder(mesh: &Mesh, project: &str, machine: &EndpointId) -> Option<String> {
+    mesh.get(&Key::Sync(project.to_owned()))
+        .and_then(|bytes| SyncSpec::from_bytes(&bytes).ok())
+        .and_then(|mut spec| spec.folders.remove(machine))
+        .or_else(|| {
+            let bytes = mesh.get(&Key::Project(format!("{project}/{machine}")))?;
+            Place::from_bytes(&bytes).ok().map(|place| place.folder)
+        })
+}
 
 #[derive(Serialize)]
 struct Project {

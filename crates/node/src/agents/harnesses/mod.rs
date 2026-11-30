@@ -5,9 +5,9 @@
 mod install;
 
 use super::{
-    AgentKind, flsh_config,
+    AgentKind,
+    flsh_config::{self, flsh_dir_of, pi_dir_of},
     kinds::{direct, in_wsl},
-    models::{flsh_dir_of, pi_dir_of},
 };
 use crate::logs::unix_now;
 use crate::{

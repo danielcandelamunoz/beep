@@ -138,29 +138,27 @@ impl Transcripts {
         last: usize,
         before: Option<u64>,
         followed: Option<(&crate::logs::claude::Followed, Option<u64>)>,
-        keep_pictures: bool,
+        _keep_pictures: bool,
     ) -> Result<Option<(Vec<Entry>, u64)>> {
         if let Some(found) = self.sessions.get(session) {
             return Ok(Some(self.live_transcript(&found, last, before).await));
         }
 
         self.listings
-            .found_transcript(session, last, before, followed, keep_pictures)
+            .found_transcript(session, last, before, followed, false)
             .await
     }
 
     /// The last `last` entries of a session before entry `before`, with how
     /// many come earlier: `None` for a session this node does not have.
-    /// Search indexing reads without keeping the prompts' pictures.
     pub(crate) async fn read_transcript(
         &self,
         session: &SessionId,
         last: u32,
         before: Option<u64>,
-        keep_pictures: bool,
     ) -> Result<Option<(Vec<agent::Entry>, u64)>> {
         let last = usize::try_from(last.min(MAX_TRANSCRIPT)).unwrap_or(usize::MAX);
-        self.transcript_window(session, last, before, None, keep_pictures)
+        self.transcript_window(session, last, before, None, false)
             .await
     }
 }

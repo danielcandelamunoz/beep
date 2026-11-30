@@ -502,26 +502,10 @@ impl Checkout {
 /// metadata can live outside the checkout, and the object database is left
 /// out. Empty outside a repository.
 pub(crate) async fn watch_paths(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut repository = false;
-
-    for folder in root.ancestors() {
-        if tokio::fs::symlink_metadata(folder.join(".git"))
-            .await
-            .is_ok()
-        {
-            repository = true;
-            break;
-        }
-    }
-
-    if !repository {
-        return Ok(Vec::new());
-    }
-
     // Read in process: no git process for each folder the events watch.
     let root = root.to_owned();
     let found = spawn_blocking(move || {
-        let repo = crate::logs::found::repository(&root)?;
+        let repo = crate::fs::git_read::repository(&root)?;
         Some((repo.git_dir().to_owned(), repo.common_dir().to_owned()))
     })
     .await?;

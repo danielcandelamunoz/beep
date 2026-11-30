@@ -17,8 +17,9 @@ use crate::machine::wsl::DistroName;
 use agent_client_protocol::{
     Client, ConnectionTo, JsonRpcMessage, Responder, UntypedMessage,
     v1::schema::{
-        ContentBlock, EmbeddedResourceResource, InitializeRequest, McpServer, Meta, PromptRequest,
-        PromptResponse, SessionId, SessionModeState, SessionUpdate, SetSessionConfigOptionRequest,
+        AvailableCommand, AvailableCommandsUpdate, ContentBlock, EmbeddedResourceResource,
+        InitializeRequest, McpServer, Meta, PromptRequest, PromptResponse, SessionId,
+        SessionUpdate, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
         SetSessionModeRequest, SetSessionModeResponse, StopReason, SystemPrompt, Usage,
     },
 };
@@ -216,6 +217,7 @@ impl Bridge {
             }
             "session/set_config_option" => {
                 let request = SetSessionConfigOptionRequest::parse_message(method, params)?;
+                let responder = responder.cast::<SetSessionConfigOptionResponse>();
                 let Some(session) = self.session.as_mut().filter(|s| s.id == request.session_id)
                 else {
                     return Ok(responder.respond_with_error(unknown_session())?);
@@ -227,9 +229,9 @@ impl Bridge {
                     .unwrap_or_default();
 
                 match session.settings.set(&request.config_id.0, &value) {
-                    Ok(()) => {
-                        responder.respond(json!({"configOptions": session.settings.options()}))?
-                    }
+                    Ok(()) => responder.respond(SetSessionConfigOptionResponse::new(
+                        session.settings.options(),
+                    ))?,
                     Err(e) => responder.respond_with_error(
                         agent_client_protocol::Error::invalid_params().data(e),
                     )?,
@@ -296,19 +298,24 @@ impl Bridge {
                 return Err(e);
             }
         };
-        let modes: SessionModeState = serde_json::from_value(session.settings.modes())?;
-        let options: Vec<_> = serde_json::from_value(session.settings.options())?;
-        start.respond(&self.cx, &session.id, modes, options, replayed)?;
+        start.respond(
+            &self.cx,
+            &session.id,
+            session.settings.modes(),
+            session.settings.options(),
+            replayed,
+        )?;
 
         // The node asks for compaction with the command it advertises.
-        let commands = json!({
-            "sessionUpdate": "available_commands_update",
-            "availableCommands": [{"name": COMPACT.trim_start_matches('/'), "description": "Summarize the conversation to free context"}],
-        });
-
-        if let Some(update) = items::update(commands) {
-            notify(&self.cx, &session.id, update)?;
-        }
+        let commands = vec![AvailableCommand::new(
+            COMPACT.trim_start_matches('/'),
+            "Summarize the conversation to free context",
+        )];
+        notify(
+            &self.cx,
+            &session.id,
+            SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(commands)),
+        )?;
 
         log::info!("Codex runs thread {} in {}", session.id.0, cwd.display());
         self.session = Some(session);

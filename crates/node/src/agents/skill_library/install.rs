@@ -83,14 +83,7 @@ impl Record {
     pub(super) fn save(&self) -> Result<()> {
         let installs: Vec<&Install> = self.installs.values().collect();
         let text = serde_json::to_vec_pretty(&installs).context("encoding the record")?;
-
-        if let Some(parent) = self.file.parent() {
-            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-        }
-
-        let partial = self.file.with_extension("beep");
-        fs::write(&partial, text).with_context(|| format!("writing {}", partial.display()))?;
-        fs::rename(&partial, &self.file).with_context(|| format!("writing {}", self.file.display()))
+        skill_disk::write_atomic(&self.file, text)
     }
 
     /// The names of the skills installed in the agents' own skills folders.
@@ -349,14 +342,7 @@ pub(super) fn write(path: &Path, files: &[SkillFile]) -> Result<()> {
         .file_name()
         .and_then(|name| name.to_str())
         .context("a skill folder has a name")?;
-    skill_disk::check(name, files)?;
-    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let partial = skill_disk::stage(dir, name, files)?;
-
-    match fs::symlink_metadata(path) {
-        Ok(_) => skill_disk::swap(&partial, dir, name),
-        Err(_) => fs::rename(&partial, path).with_context(|| format!("writing {}", path.display())),
-    }
+    skill_disk::write_skill(dir, name, files)
 }
 
 /// Removes each recorded folder no library asks for any more, unless the user edited it; either

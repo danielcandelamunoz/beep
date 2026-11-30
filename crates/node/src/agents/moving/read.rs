@@ -8,9 +8,10 @@
 //! `#[serde(default)]`.
 
 use super::{
-    Harness, files,
+    files,
     progress::{Landing, Moves, Target},
     saved::{MOVED_AWAY, Outgoing, Previous, SentTree},
+    store::{Harness, flsh},
     worktree::{self, MovingWorktree, Work},
 };
 use crate::agents::SavedSession;
@@ -147,9 +148,7 @@ pub(crate) enum Reply {
     /// Was the answer to `List`; never sent now. Kept so the replies after
     /// it keep their place on the wire.
     #[allow(dead_code)]
-    Offers {
-        offers: Vec<Offer>,
-    },
+    Offers {},
     /// The answer to `State`.
     State {
         /// The target can take the session.
@@ -230,23 +229,6 @@ pub(super) enum Asked {
     Read,
     /// A source asks the target how the move stands.
     State(u64),
-}
-
-/// A session a node offered for a background copy, in the unused `Offers`
-/// reply.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Offer {
-    pub(crate) agent: AgentSlug,
-    pub(crate) id: SessionId,
-    /// The mesh project it ran in.
-    pub(crate) project: String,
-    /// The folder it ran in, relative to the project's checkout here.
-    pub(crate) path: String,
-    /// Unix seconds.
-    pub(crate) last_activity: u64,
-    /// The transcript's size and its blake3 hash.
-    pub(crate) size: u64,
-    pub(crate) hash: Vec<u8>,
 }
 
 type CurrentMove<'a> = dyn Fn(&SessionId) -> Option<Outgoing> + Send + Sync + 'a;
@@ -665,7 +647,7 @@ async fn locate(
     let path = match moves.listings.transcript_file(movable, id).await {
         Some(path) => path,
         None if movable == Harness::Flsh && moves.listings.flsh_in_database(id).await => {
-            return Err(super::flsh::outdated(me));
+            return Err(flsh::outdated(me));
         }
         None => return Err(format!("this machine has no {agent} session {id}")),
     };

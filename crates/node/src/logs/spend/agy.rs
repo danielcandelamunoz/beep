@@ -7,9 +7,11 @@ use super::{
     billing::Accounts,
     ledger::{BucketKey, Part, UNKNOWN_MODEL},
 };
+#[cfg(test)]
+use crate::logs::found::agy::Trajectory;
 use crate::logs::found::{
     Agent,
-    agy::{Time, Trajectory},
+    agy::{Time, read_trajectory},
     open_database,
 };
 use crate::logs::prices::Tokens;
@@ -23,7 +25,6 @@ const MAX_ROWS: i64 = 50_000;
 
 const GENERATIONS: &str = "SELECT data FROM gen_metadata ORDER BY idx LIMIT ?1";
 const STEP: &str = "SELECT metadata FROM steps WHERE idx = ?1";
-const TRAJECTORY: &str = "SELECT data FROM trajectory_metadata_blob LIMIT 1";
 
 /// What the conversation in `database` spent from `since` (Unix seconds) on,
 /// under its root session: the file's name, or the session that started it.
@@ -33,18 +34,10 @@ pub(crate) fn conversation(
     accounts: &mut Accounts,
 ) -> rusqlite::Result<BTreeMap<SessionId, Part>> {
     let conn = open_database(database)?;
-    let trajectory = conn
-        .query_row(TRAJECTORY, [], |row| row.get::<_, Vec<u8>>(0))
-        .optional()?
-        .and_then(|data| Trajectory::decode(data.as_slice()).ok())
-        .unwrap_or_default();
-    let cwd = trajectory
-        .workspaces
-        .first()
-        .and_then(|workspace| url::Url::parse(&workspace.uri).ok()?.to_file_path().ok())
+    let (cwd, started) = read_trajectory(&conn)?.unwrap_or((None, 0));
+    let cwd = cwd
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let started = trajectory.created.map_or(0, |time| time.seconds);
     let own = database
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())

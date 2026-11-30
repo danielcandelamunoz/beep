@@ -12,7 +12,6 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    process::Stdio,
 };
 
 /// The folder in the node's folder that holds the libraries.
@@ -227,33 +226,7 @@ fn clone(root: &Path, url: &str) -> Result<()> {
     Ok(())
 }
 
-/// What `git <args>` printed in `dir`; its error output when it failed.
-pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    git_bytes(dir, args).map(|out| String::from_utf8_lossy(&out).into_owned())
-}
-
-/// The bytes `git <args>` printed in `dir`.
-fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let out = crate::process::background_command("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output();
-    crate::process::finished("git", &out);
-    let out = out.context("running git")?;
-
-    if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stderr);
-        bail!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or_default(),
-            said.trim()
-        );
-    }
-
-    Ok(out.stdout)
-}
+pub(super) use crate::fs::git_read::{git, git_bytes};
 
 /// Maps each skill name to its path prefix, including the trailing slash for a subfolder.
 /// Hidden folders (except agent skills folders), nested skills and duplicate names are skipped.

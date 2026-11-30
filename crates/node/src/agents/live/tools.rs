@@ -222,15 +222,12 @@ impl Live {
 
         tool.skill = skill_of(&tool.details, call.raw_input.as_ref());
 
-        if let Some(subagent) = &mut subagent {
-            if let Some(title) = subagent.title.take() {
-                tool.title = title;
-            }
-            for thread in &subagent.threads {
-                self.codex_threads
-                    .insert(thread.clone(), call.tool_call_id.clone());
-            }
+        if let Some(subagent) = &mut subagent
+            && let Some(title) = subagent.title.take()
+        {
+            tool.title = title;
         }
+        self.register_codex_threads(&call.tool_call_id, subagent.as_ref());
 
         tool.subagent = subagent;
         let pictures = self.tool_output(&mut tool, &call.content);
@@ -270,6 +267,14 @@ impl Live {
         }
 
         self.tool_images(&pictures);
+    }
+
+    fn register_codex_threads(&mut self, id: &ToolCallId, subagent: Option<&Subagent>) {
+        if let Some(subagent) = subagent.filter(|sub| sub.codex) {
+            for thread in &subagent.threads {
+                self.codex_threads.insert(thread.clone(), id.clone());
+            }
+        }
     }
 
     /// Codex's report that the subagent `owner` started began or ended:
@@ -424,12 +429,8 @@ impl Live {
             && subagent.codex
         {
             subagent.update(fields.raw_input.as_ref());
-
-            for thread in &subagent.threads {
-                self.codex_threads
-                    .insert(thread.clone(), update.tool_call_id.clone());
-            }
         }
+        self.register_codex_threads(&update.tool_call_id, call.subagent.as_ref());
 
         if let Some(kind) = fields.kind {
             call.kind = kind;
@@ -621,34 +622,17 @@ impl ToolCall {
         };
 
         if !steps.is_empty() || self.subagent.is_some() {
-            text.push_str(&format!("\n[steps] {count}"));
-
-            for step in &steps[steps.len().saturating_sub(MAX_STEPS)..] {
-                let title = step.title.lines().next().unwrap_or_default();
-                text.push_str(&format!(
-                    "\n[step {}] {}",
-                    wire_name(&step.status),
-                    cut(title, MAX_LINE)
-                ));
-            }
-
+            let shown = steps[steps.len().saturating_sub(MAX_STEPS)..]
+                .iter()
+                .map(|step| (wire_name(&step.status), step.title));
             let name = run
                 .and_then(|run| run.name.as_deref())
                 .or(self.subagent.as_ref().and_then(|sub| sub.name.as_deref()));
-            if let Some(name) = name {
-                text.push_str(&format!("\n[agent] {name}"));
-            }
-
-            if let Some(session) = run.and_then(|run| run.session.as_ref()) {
-                text.push_str(&format!("\n[session] {session}"));
-            }
-
+            let session = run.and_then(|run| run.session.as_ref()).map(AsRef::as_ref);
             let model = run
                 .and_then(|run| run.model.as_deref())
                 .or(self.subagent.as_ref().and_then(|sub| sub.model.as_deref()));
-            if let Some(model) = model {
-                text.push_str(&format!("\n[model] {model}"));
-            }
+            crate::logs::subagent::push_steps(&mut text, count, shown, name, session, model);
         }
 
         let output = run

@@ -3,91 +3,20 @@
 //! session's repository lists (`listed_in`), which opens it to reads like a
 //! session's own folder. Read-only: nothing here changes a checkout.
 
-use super::work_diff::git;
-use crate::fs::paths;
-use crate::logs::found::{Memo, common_dir, git_dir};
+#[cfg(test)]
+pub(super) use crate::fs::git_read::{checkout_of, listed_in};
+pub(super) use crate::fs::git_read::{checkout_of_gone, parse_worktrees as parse};
+use crate::fs::{
+    git_read::{git, git_dir},
+    paths,
+};
 use anyhow::Result;
 use beep_proto::{SessionId, node::agent::Worktree};
 use std::{
-    convert::Infallible,
     fs,
     path::{Path, PathBuf},
-    sync::LazyLock,
     time::SystemTime,
 };
-
-/// Characters of a commit hash shown.
-const SHORT_HEAD: usize = 7;
-/// The most repositories whose worktrees are kept for [`listed_in`].
-const MAX_REPOSITORIES: usize = 256;
-
-/// The worktree folders git listed, by the repository file whose stamp
-/// they were listed with. See [`listed_paths`].
-static LISTED: LazyLock<Memo<Vec<PathBuf>>> = LazyLock::new(|| Memo::new(MAX_REPOSITORIES));
-
-/// The worktrees in the output of `git worktree list --porcelain`, the
-/// main checkout first. A bare repository is not one.
-pub(super) fn parse(text: &str) -> Vec<Worktree> {
-    let mut found = Vec::new();
-
-    for block in text.split("\n\n") {
-        let mut tree = Worktree {
-            path: String::new(),
-            branch: None,
-            head: String::new(),
-            own: false,
-            created: false,
-            created_by: Vec::new(),
-        };
-        let mut bare = false;
-
-        for line in block.lines() {
-            if let Some(path) = line.strip_prefix("worktree ") {
-                tree.path = path.to_owned();
-            } else if let Some(head) = line.strip_prefix("HEAD ") {
-                tree.head = head.chars().take(SHORT_HEAD).collect();
-            } else if let Some(branch) = line.strip_prefix("branch ") {
-                let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
-                tree.branch = Some(name.to_owned());
-            } else if line == "bare" {
-                bare = true;
-            }
-        }
-
-        if !tree.path.is_empty() && !bare {
-            found.push(tree);
-        }
-    }
-
-    found
-}
-
-/// The checkout a worktree at `path` was made from: the part before a
-/// `.worktrees` or `.claude/worktrees` folder, where Beep and Claude Code
-/// make them. None for any other path. Reads no file system.
-pub(super) fn checkout_of(path: &Path) -> Option<PathBuf> {
-    let parts: Vec<_> = path.components().collect();
-    let is = |at: usize, name: &str| parts.get(at).is_some_and(|part| part.as_os_str() == name);
-    // The folder's own name is not enough: a worktree's name must follow.
-    let at = (0..parts.len()).find(|&at| {
-        (is(at, ".worktrees") && parts.len() > at + 1)
-            || (is(at, ".claude") && is(at + 1, "worktrees") && parts.len() > at + 2)
-    })?;
-    let checkout: PathBuf = parts[..at].iter().collect();
-    checkout.parent().is_some().then_some(checkout)
-}
-
-/// The repository a session folder that is gone was a worktree of: its
-/// [`checkout_of`] when that holds a `.git` now. Every path check asks this
-/// of each session folder, so it reads the file system, never git.
-pub(super) fn checkout_of_gone(folder: &Path) -> Option<PathBuf> {
-    if folder.exists() {
-        return None;
-    }
-
-    let checkout = checkout_of(folder)?;
-    checkout.join(".git").exists().then_some(checkout)
-}
 
 /// The worktrees of the repository holding `folder`, already resolved and
 /// in reach; the one holding `folder` is marked `own`. When `folder` is a
@@ -178,65 +107,6 @@ pub(super) fn made_since(folder: &Path, since: SystemTime, commands: &[String]) 
                 .is_some_and(|made| made >= since)
         })
         .collect()
-}
-
-/// Whether `real`, already resolved, lies in a worktree that git lists for
-/// the repository of one of `folders`. Every path check outside the
-/// sessions' folders asks this, so git is asked again only once a
-/// repository's worktrees change. Blocks on git and the file system.
-pub(super) fn listed_in(folders: &[PathBuf], real: &Path) -> bool {
-    let mut asked: Vec<PathBuf> = Vec::new();
-
-    for folder in folders {
-        let Ok(folder) = paths::canonicalize(folder) else {
-            continue;
-        };
-
-        if asked.contains(&folder) {
-            continue;
-        }
-
-        // A synced `.git` lists the worktrees of other machines too.
-        let held = listed_paths(&folder)
-            .iter()
-            .filter(|path| path.is_dir())
-            .filter_map(|path| paths::canonicalize(path).ok())
-            // A worktree at `/` would open the whole disk.
-            .filter(|path| path.parent().is_some())
-            .any(|path| real.starts_with(path));
-        asked.push(folder);
-
-        if held {
-            return true;
-        }
-    }
-
-    false
-}
-
-/// The folders git lists as worktrees of the repository holding `folder`,
-/// kept while its `worktrees` folder, or its git folder before it has one,
-/// keeps its stamp: adding or removing a worktree changes it. A worktree
-/// moved in place is seen once another one is added or removed. Empty, and
-/// git is not run, when no `.git` is at or above `folder`; a repository
-/// git cannot read lists nothing until its files change.
-fn listed_paths(folder: &Path) -> Vec<PathBuf> {
-    let Some(common) = common_dir(folder) else {
-        return Vec::new();
-    };
-    // A worktree's `commondir` climbs with `..`; resolved, every worktree
-    // of a repository keys the same entry.
-    let common = paths::canonicalize(&common).unwrap_or(common);
-    let trees = common.join("worktrees");
-    let stamped = if trees.is_dir() { trees } else { common };
-
-    let Ok(paths) = LISTED.read(&stamped, || {
-        let listed = git(folder, &["worktree", "list", "--porcelain"])
-            .map(|text| parse(&text))
-            .unwrap_or_default();
-        Ok::<_, Infallible>(listed.into_iter().map(|tree| tree.path.into()).collect())
-    });
-    paths
 }
 
 /// Whether `command` names `name` as a whole part of a path.

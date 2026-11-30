@@ -72,7 +72,6 @@ impl Stores {
             return Ok(Some(Excerpt {
                 earlier: earlier as u64,
                 entries,
-                pictures: Vec::new(),
             }));
         }
 
@@ -105,7 +104,6 @@ impl Stores {
         Ok(Some(Excerpt {
             earlier: range.start as u64,
             entries: entries[range].to_vec(),
-            pictures: Vec::new(),
         }))
     }
 }
@@ -306,6 +304,32 @@ fn codex(path: &Path) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// A tool call entry for `pi` or `flsh`: a subagent card when the call
+/// starts one, else its Beep or tool title.
+fn tool_call_entry(call: &Value) -> (bool, Option<Entry>) {
+    let name = call["name"].as_str().unwrap_or("tool");
+    if let Some(sub) = Subagent::of_call(Some(name), name, Some(&call["arguments"])) {
+        return (
+            true,
+            Some(
+                SubagentRun {
+                    task: sub.title,
+                    name: sub.name,
+                    model: sub.model,
+                    ..Default::default()
+                }
+                .entry(),
+            ),
+        );
+    }
+
+    let title = match BeepTool::of_name(name) {
+        Some(beep) => beep.title(Some(&call["arguments"])),
+        None => titled_call(name, codex_run::detail(&call["arguments"]).as_deref()),
+    };
+    (false, entry(EntryKind::Tool, &title))
+}
+
 /// A pi session: `message` lines, each a user prompt, an assistant message
 /// of text, thinking and tool calls, or a tool result that marks its call.
 fn pi(path: &Path) -> io::Result<Vec<Entry>> {
@@ -333,31 +357,8 @@ fn pi(path: &Path) -> io::Result<Vec<Entry>> {
                                 part["thinking"].as_str().unwrap_or_default(),
                             ),
                             Some("toolCall") => {
-                                let name = part["name"].as_str().unwrap_or("tool");
-                                if let Some(sub) =
-                                    Subagent::of_call(Some(name), name, Some(&part["arguments"]))
-                                {
-                                    entries.push(
-                                        SubagentRun {
-                                            task: sub.title,
-                                            name: sub.name,
-                                            model: sub.model,
-                                            ..Default::default()
-                                        }
-                                        .entry(),
-                                    );
-                                    continue;
-                                }
-
-                                let title = match BeepTool::of_name(name) {
-                                    Some(beep) => beep.title(Some(&part["arguments"])),
-                                    None => titled_call(
-                                        name,
-                                        codex_run::detail(&part["arguments"]).as_deref(),
-                                    ),
-                                };
-                                let made = entry(EntryKind::Tool, &title);
-                                if let Some(id) = part["id"].as_str() {
+                                let (subagent, made) = tool_call_entry(part);
+                                if !subagent && let Some(id) = part["id"].as_str() {
                                     calls.insert(id.to_owned(), entries.len());
                                 }
                                 made
@@ -405,26 +406,7 @@ fn flsh(path: &Path) -> io::Result<Vec<Entry>> {
                 entries.extend(entry(EntryKind::Agent, content));
 
                 for call in message["toolCalls"].as_array().into_iter().flatten() {
-                    let name = call["name"].as_str().unwrap_or("tool");
-                    if let Some(sub) = Subagent::of_call(Some(name), name, Some(&call["arguments"]))
-                    {
-                        entries.push(
-                            SubagentRun {
-                                task: sub.title,
-                                name: sub.name,
-                                model: sub.model,
-                                ..Default::default()
-                            }
-                            .entry(),
-                        );
-                        continue;
-                    }
-
-                    let title = match BeepTool::of_name(name) {
-                        Some(beep) => beep.title(Some(&call["arguments"])),
-                        None => titled_call(name, codex_run::detail(&call["arguments"]).as_deref()),
-                    };
-                    entries.extend(entry(EntryKind::Tool, &title));
+                    entries.extend(tool_call_entry(call).1);
                 }
             }
             _ => {}

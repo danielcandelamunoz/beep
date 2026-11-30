@@ -12,7 +12,7 @@ use beep_proto::{
 use parse::{Caps, DiffParser, Keep};
 
 #[cfg(feature = "host")]
-pub(super) use read::{git, read};
+pub(super) use read::read;
 
 /// The lines git shows around each change for `ask`.
 #[cfg(feature = "host")]

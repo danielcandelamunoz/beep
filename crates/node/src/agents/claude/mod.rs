@@ -2,8 +2,10 @@
 //! and whether one can be taken over through the ACP adapter. What their
 //! hooks report is the occupancy's.
 
-pub use crate::occupancy::claude::hooks;
+#[cfg(feature = "host")]
 pub(crate) mod watch;
+
+pub use crate::occupancy::claude::hooks;
 
 use beep_proto::node::agent::{ExternalSession, Presence};
 

@@ -1,11 +1,6 @@
-//! Where this machine keeps a session's transcript, and writing one in.
+//! Where this machine keeps a session's transcript, writing one in, and the
+//! pure per-harness transcript folder rewrites.
 
-use super::{
-    claude, codex, flsh,
-    folder::Folders,
-    harness::{Harness, Stored},
-    pi,
-};
 use crate::agents::{delete::Delete, listings::Listings, sessions};
 use crate::logs::claude_dir;
 use crate::logs::found::{self, Agent};
@@ -14,11 +9,125 @@ use beep_proto::SessionId;
 use beep_proto::node::agent::Status;
 use beep_proto::watched;
 use std::{
+    fmt::Write as _,
     fs,
     io::Write,
     path::{Path, PathBuf},
 };
 use tokio::task::spawn_blocking;
+
+/// The harnesses a session can move between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Harness {
+    Claude,
+    Codex,
+    Pi,
+    Flsh,
+}
+
+impl From<Harness> for Agent {
+    fn from(harness: Harness) -> Self {
+        match harness {
+            Harness::Claude => Self::Claude,
+            Harness::Codex => Self::Codex,
+            Harness::Pi => Self::Pi,
+            Harness::Flsh => Self::Flsh,
+        }
+    }
+}
+
+impl TryFrom<Agent> for Harness {
+    type Error = Agent;
+
+    /// The harness for `agent`; `None` for those that keep sessions in
+    /// databases.
+    fn try_from(agent: Agent) -> std::result::Result<Self, Self::Error> {
+        match agent {
+            Agent::Claude => Ok(Self::Claude),
+            Agent::Codex => Ok(Self::Codex),
+            Agent::Pi => Ok(Self::Pi),
+            Agent::Flsh => Ok(Self::Flsh),
+            Agent::OpenCode | Agent::Agy => Err(agent),
+        }
+    }
+}
+
+/// A transcript as the target machine stores it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Stored {
+    pub(crate) bytes: Vec<u8>,
+    /// Where it goes, relative to the harness's store: Claude's `projects`
+    /// folder, Codex's home, pi's or flsh's sessions folder.
+    pub(crate) path: PathBuf,
+}
+
+/// A session's folders before and after moving between machines.
+#[derive(Clone)]
+pub(super) struct Folders {
+    pub(super) old: PathBuf,
+    pub(super) new: PathBuf,
+}
+
+impl Folders {
+    pub(super) fn remap(&self, value: &str) -> Option<String> {
+        remap(value, &self.old, &self.new)
+    }
+}
+
+/// `value` with the folder `old` swapped for `new`, when it is `old` or
+/// inside it; `None` for any other value.
+fn remap(value: &str, old: &Path, new: &Path) -> Option<String> {
+    match value.strip_prefix("file://") {
+        Some(rest) => {
+            let moved = under(&decode(rest)?, old, new)?;
+            Some(format!("file://{}", encode(&moved)))
+        }
+        None => under(value, old, new),
+    }
+}
+
+fn under(path: &str, old: &Path, new: &Path) -> Option<String> {
+    let rest = Path::new(path).strip_prefix(old).ok()?;
+    let moved = if rest.as_os_str().is_empty() {
+        new.to_path_buf()
+    } else {
+        new.join(rest)
+    };
+    Some(moved.to_str()?.to_owned())
+}
+
+fn encode(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+
+    out
+}
+
+fn decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+
+    while let Some(&byte) = bytes.get(i) {
+        if byte == b'%' {
+            let hex = text.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(byte);
+            i += 1;
+        }
+    }
+
+    String::from_utf8(out).ok()
+}
 
 impl Listings {
     /// The transcript file of session `id` of `harness` here, when there
@@ -292,6 +401,195 @@ pub(super) fn rewrite(
         Harness::Codex => codex::rewrite(transcript, file_name, folders),
         Harness::Pi => pi::rewrite(transcript, file_name, folders),
         Harness::Flsh => flsh::rewrite(transcript, id, folders),
+    }
+}
+
+pub(super) mod claude {
+    use crate::agents::moving::json::{Step, replace, string_spans};
+    use crate::agents::moving::store::{Folders, Stored};
+    use crate::logs::claude_dir::slug;
+    use beep_proto::SessionId;
+    use std::path::PathBuf;
+
+    pub(in crate::agents::moving) fn rewrite(
+        transcript: &[u8],
+        id: &SessionId,
+        folders: &Folders,
+    ) -> Stored {
+        let mut bytes = Vec::with_capacity(transcript.len() + 64);
+
+        for line in transcript.split_inclusive(|b| *b == b'\n') {
+            let spans = string_spans(line, &[Step::Key("cwd")]);
+            bytes.extend(replace(line, &spans, |cwd| folders.remap(cwd)));
+        }
+        Stored {
+            bytes,
+            path: PathBuf::from(slug(&folders.new)).join(format!("{id}.jsonl")),
+        }
+    }
+}
+
+pub(super) mod codex {
+    use crate::agents::moving::json::{Step, replace, string_at, string_spans};
+    use crate::agents::moving::store::{Folders, Stored};
+    use std::path::PathBuf;
+
+    pub(in crate::agents::moving) fn rewrite(
+        transcript: &[u8],
+        file_name: &str,
+        folders: &Folders,
+    ) -> Stored {
+        let mut bytes = Vec::with_capacity(transcript.len() + 64);
+
+        for line in transcript.split_inclusive(|b| *b == b'\n') {
+            let mut spans = match string_at(line, &[Step::Key("type")]).as_deref() {
+                Some("session_meta") => {
+                    let mut spans = string_spans(line, &[Step::Key("payload"), Step::Key("cwd")]);
+                    spans.extend(string_spans(
+                        line,
+                        &[
+                            Step::Key("payload"),
+                            Step::Key("runtime_workspace_roots"),
+                            Step::Each,
+                        ],
+                    ));
+                    spans
+                }
+                Some("turn_context") => {
+                    string_spans(line, &[Step::Key("payload"), Step::Key("cwd")])
+                }
+                _ => Vec::new(),
+            };
+            spans.sort_by_key(|span| span.start);
+            bytes.extend(replace(line, &spans, |folder| folders.remap(folder)));
+        }
+        Stored {
+            bytes,
+            path: day_folder(file_name).join(file_name),
+        }
+    }
+
+    fn day_folder(file_name: &str) -> PathBuf {
+        let day = file_name.strip_prefix("rollout-").unwrap_or(file_name);
+        let mut parts = day.splitn(3, '-');
+        let (year, month, rest) = (parts.next(), parts.next(), parts.next());
+        let date = rest.and_then(|rest| rest.get(..2));
+
+        match (year, month, date) {
+            (Some(y), Some(m), Some(d)) => PathBuf::from("sessions").join(y).join(m).join(d),
+            _ => PathBuf::from("sessions"),
+        }
+    }
+}
+
+pub(super) mod pi {
+    use crate::agents::moving::json::{Step, replace, string_at, string_spans};
+    use crate::agents::moving::store::{Folders, Stored};
+    use std::path::{Path, PathBuf};
+
+    pub(in crate::agents::moving) fn rewrite(
+        transcript: &[u8],
+        file_name: &str,
+        folders: &Folders,
+    ) -> Stored {
+        let mut lines = transcript.split_inclusive(|b| *b == b'\n');
+        let mut bytes = Vec::with_capacity(transcript.len() + 64);
+
+        if let Some(header) = lines.next() {
+            if string_at(header, &[Step::Key("type")]).as_deref() == Some("session") {
+                let spans = string_spans(header, &[Step::Key("cwd")]);
+                bytes.extend(replace(header, &spans, |cwd| folders.remap(cwd)));
+            } else {
+                bytes.extend_from_slice(header);
+            }
+        }
+
+        for line in lines {
+            bytes.extend_from_slice(line);
+        }
+        Stored {
+            bytes,
+            path: PathBuf::from(folder_name(&folders.new)).join(file_name),
+        }
+    }
+
+    fn folder_name(folder: &Path) -> String {
+        let text = folder.to_string_lossy();
+        let text: String = text
+            .trim_start_matches(['/', '\\'])
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '\\' | ':') {
+                    '-'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        format!("--{text}--")
+    }
+}
+
+pub(super) mod flsh {
+    use crate::agents::moving::json::{Step, replace, string_spans};
+    use crate::agents::moving::store::{Folders, Stored};
+    use crate::machine::env::output;
+    use anyhow::{Result, bail};
+    use beep_proto::SessionId;
+    use beep_proto::node::harness::{is_newer, parse_version};
+    use sha2::{Digest, Sha256};
+    use std::{
+        hash::{DefaultHasher, Hash, Hasher},
+        path::{Path, PathBuf},
+    };
+
+    const FIRST_JSONL: &str = "0.2.9";
+
+    pub(in crate::agents::moving) fn rewrite(
+        transcript: &[u8],
+        id: &SessionId,
+        folders: &Folders,
+    ) -> Stored {
+        let mut lines = transcript.split_inclusive(|b| *b == b'\n');
+        let mut bytes = Vec::with_capacity(transcript.len() + 64);
+
+        if let Some(header) = lines.next() {
+            let spans = string_spans(header, &[Step::Key("metadata"), Step::Key("working_dir")]);
+            bytes.extend(replace(header, &spans, |dir| folders.remap(dir)));
+        }
+
+        for line in lines {
+            bytes.extend_from_slice(line);
+        }
+        Stored {
+            bytes,
+            path: PathBuf::from(folder_hash(&folders.new)).join(file_name(id.as_ref())),
+        }
+    }
+
+    fn folder_hash(folder: &Path) -> String {
+        let mut hasher = DefaultHasher::new();
+        folder.hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
+    }
+
+    fn file_name(id: &str) -> String {
+        format!("{}.jsonl", hex::encode(Sha256::digest(id.as_bytes())))
+    }
+
+    pub(in crate::agents::moving) async fn check(program: &str, machine: &str) -> Result<()> {
+        let version = output(program, &["--version"])
+            .await
+            .as_deref()
+            .and_then(parse_version);
+        match version {
+            Some(version) if is_newer(FIRST_JSONL, &version) => bail!(outdated(machine)),
+            _ => Ok(()),
+        }
+    }
+
+    pub(in crate::agents::moving) fn outdated(machine: &str) -> String {
+        format!("Update flsh on {machine} to {FIRST_JSONL} to move this session")
     }
 }
 

@@ -375,20 +375,10 @@ pub(super) fn has_edits(main: &Path) -> bool {
 /// The worktrees of the checkout `main` with the branch each has checked
 /// out, none for a detached one.
 fn listed(main: &Path) -> Result<Vec<(PathBuf, Option<String>)>> {
-    let out = text(main, &["worktree", "list", "--porcelain"])?;
-    let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
-
-    for line in out.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            found.push((PathBuf::from(path), None));
-        } else if let Some(branch) = line.strip_prefix("branch refs/heads/")
-            && let Some(last) = found.last_mut()
-        {
-            last.1 = Some(branch.to_owned());
-        }
-    }
-
-    Ok(found)
+    Ok(crate::fs::git_read::worktrees(main)?
+        .into_iter()
+        .map(|tree| (PathBuf::from(tree.path), tree.branch))
+        .collect())
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {

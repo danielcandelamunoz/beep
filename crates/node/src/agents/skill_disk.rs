@@ -438,6 +438,22 @@ pub(crate) fn remove(path: &Path) -> Result<()> {
     }
 }
 
+/// Writes `files` as the skill folder `<dir>/<name>`, replacing any existing
+/// folder or link atomically.
+pub(crate) fn write_skill(dir: &Path, name: &str, files: &[SkillFile]) -> Result<()> {
+    check(name, files)?;
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let partial = stage(dir, name, files)?;
+    let place = dir.join(name);
+
+    match fs::symlink_metadata(&place) {
+        Ok(_) => swap(&partial, dir, name),
+        Err(_) => {
+            fs::rename(&partial, &place).with_context(|| format!("writing {}", place.display()))
+        }
+    }
+}
+
 /// Writes the skill `name` into each target folder that has nothing by that
 /// name. Each copy is written beside its place and renamed, so an agent never
 /// reads half a skill. Whether any was written.
@@ -446,14 +462,11 @@ pub(super) fn install(home: &Path, name: &str, files: &[SkillFile]) -> Result<bo
     let mut wrote = false;
 
     for dir in targets(home) {
-        let place = dir.join(name);
-
-        if fs::symlink_metadata(&place).is_ok() {
+        if fs::symlink_metadata(dir.join(name)).is_ok() {
             continue;
         }
 
-        let partial = stage(&dir, name, files)?;
-        fs::rename(&partial, &place).with_context(|| format!("writing {}", place.display()))?;
+        write_skill(&dir, name, files)?;
         wrote = true;
     }
 
@@ -483,8 +496,7 @@ pub(super) fn replace(
             continue;
         }
 
-        let partial = stage(&dir, name, files)?;
-        swap(&partial, &dir, name)?;
+        write_skill(&dir, name, files)?;
         replaced += 1;
     }
 
@@ -670,15 +682,18 @@ pub(super) struct Saved {
 impl Saved {
     /// Writes the record beside its place and renames it in.
     pub(super) fn write(&self) -> Result<()> {
-        if let Some(parent) = self.file.parent() {
-            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-        }
-
-        let partial = self.file.with_extension("beep");
-        fs::write(&partial, &self.text)
-            .with_context(|| format!("writing {}", partial.display()))?;
-        fs::rename(&partial, &self.file).with_context(|| format!("writing {}", self.file.display()))
+        write_atomic(&self.file, &self.text)
     }
+}
+
+pub(crate) fn write_atomic(file: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    }
+
+    let partial = file.with_extension("beep");
+    fs::write(&partial, bytes).with_context(|| format!("writing {}", partial.display()))?;
+    fs::rename(&partial, file).with_context(|| format!("writing {}", file.display()))
 }
 
 #[cfg(test)]

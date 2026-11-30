@@ -4,7 +4,7 @@
 
 use crate::fs::paths;
 use crate::logs::picture::Picture;
-use beep_proto::sniff_image;
+use beep_proto::{media_mime, sniff_image};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -16,23 +16,9 @@ pub(crate) const MAX_PER_TURN: usize = 8;
 /// The largest image file read, so the caller can be sent it whole.
 pub(crate) const MAX_FILE: usize = super::limits::MAX_IMAGE;
 
-/// The image types read, by file extension.
-const TYPES: &[(&str, &str)] = &[
-    ("png", "image/png"),
-    ("jpg", "image/jpeg"),
-    ("jpeg", "image/jpeg"),
-    ("gif", "image/gif"),
-    ("webp", "image/webp"),
-    ("svg", "image/svg+xml"),
-];
-
 /// The image type of the file `path` names, by its extension.
 fn mime_of(path: &str) -> Option<&'static str> {
-    let (_, extension) = path.rsplit_once('.')?;
-    TYPES
-        .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(extension))
-        .map(|&(_, mime)| mime)
+    media_mime(path).filter(|mime| mime.starts_with("image/") && *mime != "image/avif")
 }
 
 /// The paths of image files `text` names, as written: plain or in

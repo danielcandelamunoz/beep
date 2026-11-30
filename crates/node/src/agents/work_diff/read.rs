@@ -1,20 +1,22 @@
 //! The git side of the diff: runs git in a checkout and reads what it says.
 
 use super::DiffParser;
-use crate::fs::paths;
+pub(in crate::agents) use crate::fs::git_read::git;
+use crate::fs::{
+    git_read::{error_text, git_command, worktrees},
+    paths,
+};
 use anyhow::{Context, Result, bail};
 use beep_proto::{MAX_DIFF_FILES, WorkDiff, node::agent::DiffAsk};
 use std::{
     fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     thread,
 };
 use tempfile::TempDir;
 
-/// The most of git's error kept for the message.
-const MAX_ERROR: usize = 2_000;
 /// The longest branch name taken.
 const MAX_REF: usize = 250;
 /// What git calls the tree with nothing in it, the base before the first
@@ -168,16 +170,9 @@ fn default_base(dir: &Path) -> Option<String> {
 /// The worktree `branch` is checked out in, when it is one inside `root`
 /// (or `root` itself).
 fn worktree_of(root: &Path, branch: &str) -> Result<Option<PathBuf>> {
-    let list = git(root, &["worktree", "list", "--porcelain"])?;
-    let want = format!("branch refs/heads/{branch}");
-    let mut at: Option<&str> = None;
-
-    for line in list.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            at = Some(path);
-        } else if line == want
-            && let Some(path) = at
-            && let Ok(real) = paths::canonicalize(path)
+    for tree in worktrees(root)? {
+        if tree.branch.as_deref() == Some(branch)
+            && let Ok(real) = paths::canonicalize(&tree.path)
             && real.starts_with(root)
         {
             return Ok(Some(real));
@@ -314,37 +309,6 @@ fn untracked_text(dir: &Path, rel: &str, cap: usize) -> Result<Option<Untracked>
     )))
 }
 
-fn git_command(dir: &Path, args: &[&str]) -> Command {
-    let mut command = crate::process::background_command("git");
-    command
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // Reading takes no locks, so a running agent's own git is never in
-        // its way.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        // Callers match git's English messages.
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null());
-    command
-}
-
-/// What `git <args>` printed in `dir`; its error when it failed.
-pub(in crate::agents) fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = git_command(dir, args).output();
-    crate::process::finished("git", &out);
-    let out = out.context("could not run git")?;
-    if !out.status.success() {
-        bail!(
-            "git {}: {}",
-            args.first().unwrap_or(&""),
-            error_text(&out.stderr)
-        );
-    }
-
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// Hands each line `git <args>` prints in `dir` to `each`, as it comes,
 /// so a long diff is never held whole.
 fn stream_git(
@@ -398,17 +362,6 @@ fn stream_git(
     }
 
     Ok(())
-}
-
-fn error_text(stderr: &[u8]) -> String {
-    let text = String::from_utf8_lossy(stderr);
-    let text = text.trim();
-    let mut end = text.len().min(MAX_ERROR);
-
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_owned()
 }
 
 #[cfg(test)]

@@ -3,8 +3,8 @@
 //! time, and offers what it can start now.
 
 use super::{
-    adapters::{install, installs::Install, layout},
-    catalog::Catalog,
+    adapters::{install, layout},
+    catalog::{Catalog, Install},
     kinds::{self, AgentKind, Detection},
 };
 use crate::{known::Known, status::Agent};

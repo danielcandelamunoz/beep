@@ -153,6 +153,26 @@ impl Sessions {
             .collect()
     }
 
+    /// Marks each of `sessions` that this node runs or is starting as taken over.
+    pub(super) fn mark_taken_over(
+        &self,
+        sessions: &mut [beep_proto::node::agent::ExternalSession],
+    ) {
+        let owned = self.owned();
+        let starting = self.starting_pids();
+
+        for session in sessions {
+            if session.taken_over.is_none() {
+                session.taken_over = owned.get(&session.id).cloned().or_else(|| {
+                    session
+                        .pid
+                        .filter(|pid| starting.contains(pid))
+                        .map(|_| session.id.clone())
+                });
+            }
+        }
+    }
+
     /// The sessions this node runs, by the agent's own id, to the node's id.
     pub(super) fn owned(&self) -> HashMap<SessionId, SessionId> {
         self.read()
