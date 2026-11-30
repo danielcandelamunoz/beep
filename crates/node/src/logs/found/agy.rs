@@ -179,6 +179,30 @@ impl AgyTranscript {
             })
             .collect()
     }
+
+    pub(super) fn running_children<'a>(
+        &self,
+        parent: &Path,
+        memos: &Memos,
+        calls: impl Iterator<Item = &'a str>,
+    ) -> u32 {
+        let Some(root) = parent.parent() else {
+            return 0;
+        };
+        let mut matched = calls
+            .filter_map(|id| self.spawns.get(id))
+            .filter_map(|spawn| spawn.child.as_ref())
+            .peekable();
+        if matched.peek().is_none() {
+            return 0;
+        }
+
+        let summaries = summaries(root, memos);
+        let running = matched
+            .filter(|child| summaries.child_states.get(*child) == Some(&AgyStatus::InProgress))
+            .count();
+        u32::try_from(running).unwrap_or(u32::MAX)
+    }
 }
 
 pub(super) fn transcript(database: &Path, memos: &Memos) -> rusqlite::Result<Arc<AgyTranscript>> {

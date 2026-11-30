@@ -187,6 +187,7 @@ async fn only_a_frame_postpones_the_silence_deadline_in_the_follow_loop() {
     let (frames, mut incoming) = tokio::sync::mpsc::unbounded_channel::<u8>();
     let (_screen, mut on_screen) = watch::channel(false);
     let (window, mut window_shown) = watch::channel(None);
+    let (_mirror, mut mirror_rows) = watch::channel(Arc::new(Rows::default()));
     let mut silence = Silence::new();
     let step = Duration::from_secs(10);
 
@@ -202,6 +203,8 @@ async fn only_a_frame_postpones_the_silence_deadline_in_the_follow_loop() {
             &mut on_screen,
             &mut window_shown,
             true,
+            &mut mirror_rows,
+            true,
         )
         .await
         .unwrap();
@@ -216,6 +219,8 @@ async fn only_a_frame_postpones_the_silence_deadline_in_the_follow_loop() {
         None,
         &mut on_screen,
         &mut window_shown,
+        true,
+        &mut mirror_rows,
         true,
     )
     .await;
@@ -235,6 +240,8 @@ async fn only_a_frame_postpones_the_silence_deadline_in_the_follow_loop() {
         &mut on_screen,
         &mut window_shown,
         true,
+        &mut mirror_rows,
+        true,
     )
     .await
     .unwrap();
@@ -249,6 +256,8 @@ async fn only_a_frame_postpones_the_silence_deadline_in_the_follow_loop() {
             None,
             &mut on_screen,
             &mut window_shown,
+            true,
+            &mut mirror_rows,
             true,
         ),
     )

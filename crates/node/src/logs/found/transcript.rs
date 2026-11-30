@@ -130,6 +130,20 @@ impl Stores {
         ))
     }
 
+    /// How many native Antigravity subagents started by `calls` still run.
+    pub(crate) fn agy_running_subagents(&self, parent: &SessionId, calls: &[String]) -> u32 {
+        if calls.is_empty() {
+            return 0;
+        }
+        let Some(database) = self.agy_database(self.agy.as_deref(), parent) else {
+            return 0;
+        };
+        let Ok(log) = agy::transcript(&database, &self.memos) else {
+            return 0;
+        };
+        log.running_children(&database, &self.memos, calls.iter().map(String::as_str))
+    }
+
     /// The database of Antigravity conversation `id`, local or in WSL.
     pub(super) fn agy_database(&self, root: Option<&Path>, id: &SessionId) -> Option<PathBuf> {
         let wsl = (!self.in_wsl).then(super::wsl_stores).into_iter().flatten();

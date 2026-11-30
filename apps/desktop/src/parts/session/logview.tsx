@@ -26,6 +26,7 @@ import { fillLog, pinEnd, type Unit, type TranscriptRow } from "./logwindow.tsx"
 import { answerHtml, blockedReply } from "./turnrows.ts";
 import { stepMark, tickClocks, turnHeading } from "./turn-heading-view.tsx";
 import { type AgentEntry, type AgentPage, AG, openModes, openTasks, openOf, agentPics, agentThumbs, AGENT_ACTIVE } from "../../stores/agents/agents-state.ts";
+import { sessionRuns } from "../../stores/agents/running-state.ts";
 import { agentKind, folderName } from "../../stores/agents/agent-kind.ts";
 import { continuedFrom, continuedIn, continuedLine } from "../../stores/agents/continue-state.ts";
 import { logStale, stoppingNow } from "./open-state.ts";
@@ -120,7 +121,7 @@ export function drawAgentBody(keep?: string, polled = false, older: boolean | "p
       drawPlan(p);
       drawTasks();
       drawQueue();
-      showAgentControl("state", <AgentStatus status={s.status} stopping={stopping} />);
+      showAgentControl("state", <AgentStatus status={s.status} subagents={liveSubagents(p)} stopping={stopping} />);
       // Only a turn that runs can be stopped; stopped, it says so at once,
       // while the agent winds the turn down.
       showAgentStop({ shown: AGENT_ACTIVE.has(s.status), stopping });
@@ -428,16 +429,27 @@ export function workingSubagents() {
   return p ? subagentsShown(p).filter(at => { const x = subOf(at); return x.working && !x.sub.child; }).length : 0;
 }
 
+/// Whether a subagent entry counts toward the session's running subagents:
+/// non-assistant sessions include child sessions started with `start_agent`.
+const countsAsSubagent = (p: AgentPage, x: ReturnType<typeof subOf>) =>
+  (x.working || x.sub.child?.state === "waiting_on_user") && (!x.sub.child || !p.session.assistant);
+
+/// How many subagents run for `p`, from its session state or its visible log.
+function liveSubagents(p: AgentPage) {
+  const shown = subagentsShown(p).filter(at => countsAsSubagent(p, subOf(at))).length;
+  return Math.max(p.session.subagents ?? 0, shown);
+}
+
 /// When this window first saw each background command running, by session and task.
 const taskStarts = new Map<string, number>();
 
-/// What the open session runs in the background: its working subagents, not
-/// agents it started, and its commands that are not a subagent's.
-function backgroundWork(p: AgentPage): BackgroundWork[] {
+/// What the open session runs in the background: its working subagents and its
+/// commands that are not a subagent's.
+export function backgroundWork(p: AgentPage): BackgroundWork[] {
   const subs = subagentsShown(p), now = Date.now();
   const work: BackgroundWork[] = subs.flatMap(at => {
     const x = subOf(at);
-    return x.working && !x.sub.child ? [{ target: { kind: "subagent" as const, at }, title: x.title, start: x.start }] : [];
+    return countsAsSubagent(p, x) ? [{ target: { kind: "subagent" as const, at }, title: x.title, start: x.start }] : [];
   });
 
   for (const task of openTasks()) {
@@ -657,7 +669,7 @@ function runRow(p: AgentPage, ats: number[]): ActivityRow {
 /// The rows of the finished turns last drawn, per session, and what they were
 /// drawn with; anything else changed and they are worked out again.
 interface KeptRows {
-  scope: { session: string; status: string; earlier: number; sessions: typeof sessions; toggles: string };
+  scope: { session: string; status: string; subagents: number; earlier: number; sessions: typeof sessions; toggles: string };
   turns: Map<number, { entries: AgentEntry[]; texts: string[]; rows: readonly TranscriptRow[] }>;
 }
 const KEPT_ROWS = 12;
@@ -691,7 +703,8 @@ const subCall = (en: AgentEntry) => toolRead(en)?.sub ?? false;
 /// when it is drawn (logwindow.ts). With `news` a finished turn before the
 /// last whose entries stayed keeps the rows it had.
 function turnUnits(p: AgentPage, news: boolean): Unit[] {
-  const s = p.session, active = AGENT_ACTIVE.has(s.status);
+  const s = p.session, subagents = liveSubagents(p);
+  const active = AGENT_ACTIVE.has(s.status) || sessionRuns({ status: s.status, subagents });
   const sessionId = AG.open?.session ?? s.id;
   newestStep = null;
   thinking = false;
@@ -701,7 +714,7 @@ function turnUnits(p: AgentPage, news: boolean): Unit[] {
   const entry = (at: number) => p.entries[at - p.earlier];
   const prompt = (t: Turn) => { const said = t.user == null ? null : entry(t.user); return said?.kind === "user" && said.text.trim() ? said.text.trim() : null; };
   const m = noteTurns(sessionId, turns, prompt, active && lastTurn ? lastTurn.key : null);
-  const scope = { session: sessionId, status: s.status, earlier: p.earlier, sessions, toggles: toggleSignature(m) };
+  const scope = { session: sessionId, status: s.status, subagents, earlier: p.earlier, sessions, toggles: toggleSignature(m) };
   const heldRows = keptRowsBySession.get(sessionId);
   const same = !!heldRows && (news || !scope.toggles || heldRows.scope.toggles === scope.toggles)
     && (Object.keys(scope) as (keyof typeof scope)[]).every(k => heldRows.scope[k] === scope[k]);

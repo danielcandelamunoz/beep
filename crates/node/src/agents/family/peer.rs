@@ -390,12 +390,15 @@ pub(crate) fn listed_here(
     ended_since: Option<u64>,
 ) -> Vec<Listed> {
     let mesh = links.mesh();
+    let me = links.me();
 
     sessions
         .peers(ended_since)
         .iter()
         .map(|session| {
-            let info = session.info();
+            let mut info = session.info();
+            let kids = sessions.running_subagent_children(session, me);
+            info.state.subagents = info.state.subagents.saturating_add(kids);
             let mut view = ChildView::of(&info, &session.link_name());
             view.project = mesh
                 .as_ref()

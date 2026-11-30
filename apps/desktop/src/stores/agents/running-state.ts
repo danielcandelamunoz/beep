@@ -39,10 +39,13 @@ export function runningLine(
   return { title: r.title || project || agentName(r.agent), sub: [project, r.machine_name, r.account].filter(Boolean).join(" · ") };
 }
 
-/// When a Running now row last moved: now for an agent in a turn, else its
-/// last step or reply (its end, once it stopped).
-const runningAt = (r: Pick<RunningAgent, "started_at" | "last_activity"> & { status?: string }) =>
-  r.status === "working" ? Date.now() : r.last_activity || r.started_at;
+const activelyWorking = (r: { status?: string; subagents?: number }) =>
+  r.status === "working" || (r.status === "idle" && (r.subagents ?? 0) > 0);
+
+/// When a Running now row last moved: now for an agent in a turn or waiting on
+/// subagents, else its last step or reply (its end, once it stopped).
+const runningAt = (r: Pick<RunningAgent, "started_at" | "last_activity"> & { status?: string; subagents?: number }) =>
+  activelyWorking(r) ? Date.now() : r.last_activity || r.started_at;
 
 /// Whether a session shows as running: a turn runs, or its turn ended while
 /// its subagents or background commands still run.
@@ -52,7 +55,7 @@ export const sessionRuns = (s: { status: string; subagents?: number }) =>
 /// Idle sessions show how long ago they were last active.
 export function runningWhen(r: Parameters<typeof runningAt>[0]) {
   const time = formatAgo(runningAt(r), "short");
-  if (r.status !== "idle" || time === "now") return time;
+  if (r.status !== "idle" || activelyWorking(r) || time === "now") return time;
   return `${time.replace(" min", "m").replace(" h", "h").replace(" d", "d")} ago`;
 }
 

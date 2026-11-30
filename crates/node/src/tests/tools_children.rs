@@ -798,3 +798,86 @@ async fn a_wait_on_a_remote_child_that_notes_every_settle_waits_for_its_wake_and
             .is_some_and(|note| note.starts_with("Still working"))
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_idle_child_lists_as_working_while_its_grandchild_runs() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let mut node = Node::test(dir.path()).await;
+    node.agents = Arc::new(Agents::new(Parts {
+        kinds: vec![kind("top")],
+        mesh: node.mesh.clone(),
+        ..Parts::default()
+    }));
+    let cwd = dir.path().to_string_lossy().into_owned();
+    let parent = node
+        .agents
+        .starter
+        .start(
+            &node.agents.catalog.kinds()[0],
+            Some(&cwd),
+            Begin {
+                prompt: Some("hello".to_owned()),
+                ..Begin::default()
+            },
+        )
+        .await
+        .expect("parent starts");
+    let mut parent_live = parent.live.clone();
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        watched::wait_for(&mut parent_live, |live| {
+            live.agent_session.is_some() && live.info.turns == 1
+        }),
+    )
+    .await
+    .expect("parent settles")
+    .expect("parent kept");
+    let parent_id = parent.link_name();
+
+    let (failed, child_json) = tool(
+        &node,
+        &parent_id,
+        Tool::StartAgent,
+        json!({"harness": "top", "cwd": cwd, "prompt": "hello", "wait": true}),
+    )
+    .await;
+    assert!(!failed, "{child_json}");
+    let child_id = SessionId::from(view(&child_json).id);
+    assert_eq!(view(&child_json).state, "idle");
+
+    let (failed, grand_json) = tool(
+        &node,
+        &child_id,
+        Tool::StartAgent,
+        json!({"harness": "top", "cwd": cwd, "prompt": "hang", "wait": false}),
+    )
+    .await;
+    assert!(!failed, "{grand_json}");
+    let grand_id = view(&grand_json).id;
+
+    let (failed, status_json) = tool(
+        &node,
+        &parent_id,
+        Tool::AgentStatus,
+        json!({"id": child_id.as_ref()}),
+    )
+    .await;
+    assert!(!failed, "{status_json}");
+    assert_eq!(view(&status_json).state, "working");
+
+    let (failed, stopped) = tool(&node, &child_id, Tool::StopAgent, json!({"id": grand_id})).await;
+    assert!(!failed, "{stopped}");
+
+    let (failed, settled_json) = tool(
+        &node,
+        &parent_id,
+        Tool::AgentStatus,
+        json!({"id": child_id.as_ref()}),
+    )
+    .await;
+    assert!(!failed, "{settled_json}");
+    assert_eq!(view(&settled_json).state, "idle");
+
+    node.agents.shutdown().await;
+}

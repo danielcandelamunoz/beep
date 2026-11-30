@@ -360,6 +360,51 @@ impl Sessions {
             .filter(|session| watched::read(&session.live, |live| is_child_of(live, who)))
             .ok_or_else(|| format!("{NO_AGENT} {id}."))
     }
+
+    /// How many local subagent children of `parent` still run, including
+    /// subagents those children started up to `MAX_DEPTH`. Foreground threads
+    /// of an assistant chat are excluded; background and reviewer children count.
+    pub(crate) fn running_subagent_children(
+        &self,
+        parent: &Session,
+        me: Option<EndpointId>,
+    ) -> u32 {
+        running_subagents_in(&self.read(), parent, me, super::family::links::MAX_DEPTH)
+    }
+}
+
+fn running_subagents_in(
+    sessions: &Map,
+    parent: &Session,
+    me: Option<EndpointId>,
+    depth: u8,
+) -> u32 {
+    if depth == 0 {
+        return 0;
+    }
+
+    let assistant = watched::read(&parent.live, |live| live.info.assistant && !parent.reviewer);
+    let who = Who {
+        machine: me,
+        session: parent.link_name(),
+    };
+    let running = sessions
+        .values()
+        .filter(|kid| !std::ptr::eq(kid.as_ref(), parent))
+        .filter(|kid| {
+            let (is_sub, own_runs) = watched::read(&kid.live, |live| {
+                let background = live
+                    .info
+                    .parent
+                    .as_ref()
+                    .is_some_and(|link| link.background);
+                let is_sub = is_child_of(live, &who) && (!assistant || kid.reviewer || background);
+                (is_sub, live.info.state.runs())
+            });
+            is_sub && (own_runs || running_subagents_in(sessions, kid, me, depth - 1) > 0)
+        })
+        .count();
+    u32::try_from(running).unwrap_or(u32::MAX)
 }
 
 fn reserve(

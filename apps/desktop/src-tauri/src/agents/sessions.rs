@@ -681,6 +681,7 @@ pub async fn agent_view(
     }
 
     let rows = app.state::<Arc<SessionMirror>>().current();
+    rows.apply_children(&mut view.session);
     let mirrored = overlaid(&app, &fleet, &rows)
         .iter()
         .any(|s| s.machine_id == view.session.machine_id && s.id == view.session.id);

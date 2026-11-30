@@ -144,6 +144,8 @@ async fn follow(
     mut shown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<FollowEnd> {
     let mut presence = agents.occupancy.presence().subscribe();
+    let mut events = agents.events.subscribe();
+    let children_topic = beep_proto::node::events::Topic::keyed("agent-children", &request.session);
     let mut live = agents
         .sessions
         .get(&request.session)
@@ -276,6 +278,7 @@ async fn follow(
         let follow_presence = live.is_none();
 
         loop {
+            let watch_children = live.is_some();
             tokio::select! {
                 changed = async {
                     match &mut live {
@@ -283,6 +286,21 @@ async fn follow(
                         None => pending().await,
                     }
                 } => if changed.is_err() { return Ok(FollowEnd::LiveWatchClosed); },
+                _ = async {
+                    if !watch_children {
+                        return pending().await;
+                    }
+                    loop {
+                        match events.recv().await {
+                            Ok(change) if change.topic == children_topic => return,
+                            Ok(_) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return,
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                return pending().await;
+                            }
+                        }
+                    }
+                } => {},
                 changed = async {
                     if follow_presence { presence.changed().await } else { pending().await }
                 } => {
@@ -924,10 +942,31 @@ async fn snapshot(
     let started = Instant::now();
     let source = match agents.sessions.get(&request.session) {
         Some(session) => {
-            let info = session.info();
+            let mut info = session.info();
 
             if info.agent != request.agent.as_ref() {
                 bail!("session belongs to another agent");
+            }
+
+            if info.agent == "agy" && info.state.status == Status::Idle {
+                let (parent, calls) = watched::read(&session.live, |live| {
+                    let calls: Vec<String> = live
+                        .agy_calls(0, usize::MAX)
+                        .into_iter()
+                        .map(|(_, id)| id)
+                        .collect();
+                    (live.agent_session.clone(), calls)
+                });
+                if let Some(parent) = parent
+                    && !calls.is_empty()
+                {
+                    let stores = agents.listings.stores().clone();
+                    if let Ok(running) =
+                        spawn_blocking(move || stores.agy_running_subagents(&parent, &calls)).await
+                    {
+                        info.state.subagents = info.state.subagents.saturating_add(running);
+                    }
+                }
             }
 
             SessionSource::Owned(Box::new(info))

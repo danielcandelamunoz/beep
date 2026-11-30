@@ -135,7 +135,7 @@ const noopTile = () => {};
 
 const RailLiveRow = memo(function RailLiveRow({ session, current }: { session: RunningAgent; current: boolean }) {
   const key = runningKey(session);
-  const close = session.status === "idle" && sessionOffers(session).close ? () => void closeAgentSession(session) : undefined;
+  const close = session.status === "idle" && !sessionRuns(session) && sessionOffers(session).close ? () => void closeAgentSession(session) : undefined;
   return <Row picked={current ? key : null} nav={false} openTile={noopTile} onMiddleClick={close} item={{
     key, lead: <HarnessIcon agent={session.agent} />, title: session.title || agentName(session.agent),
     sub: <><PersonaTag persona={session.persona} />{workLine(session)}</>,
@@ -147,7 +147,7 @@ const RailLiveRow = memo(function RailLiveRow({ session, current }: { session: R
   if (prev.current !== next.current) return false;
   const a = prev.session, b = next.session;
   return a === b || (a.machine_id === b.machine_id && a.id === b.id && a.agent === b.agent && a.title === b.title
-    && a.status === b.status && a.doing === b.doing && a.reply_html === b.reply_html && a.last_activity === b.last_activity
+    && a.status === b.status && (a.subagents ?? 0) === (b.subagents ?? 0) && a.doing === b.doing && a.reply_html === b.reply_html && a.last_activity === b.last_activity
     && a.started_at === b.started_at && a.external === b.external && samePersona(a.persona, b.persona) && sameChanges(a.changes, b.changes));
 });
 

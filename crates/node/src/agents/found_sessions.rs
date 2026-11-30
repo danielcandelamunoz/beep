@@ -585,6 +585,45 @@ impl Listings {
             })
             .collect();
 
+        let agy_idle: Vec<(SessionId, SessionId, Vec<String>)> = sessions
+            .iter()
+            .filter(|info| info.agent == "agy" && info.state.status == Status::Idle)
+            .filter_map(|info| {
+                let session = sessions::find_session(&self.sessions.read(), &info.id)?;
+                let (parent, calls) = watched::read(&session.live, |live| {
+                    let calls: Vec<String> = live
+                        .agy_calls(0, usize::MAX)
+                        .into_iter()
+                        .map(|(_, id)| id)
+                        .collect();
+                    (live.agent_session.clone(), calls)
+                });
+                (!calls.is_empty()).then_some((info.id.clone(), parent?, calls))
+            })
+            .collect();
+
+        if !agy_idle.is_empty() {
+            let stores = self.stores().clone();
+            if let Ok(counts) = spawn_blocking(move || {
+                agy_idle
+                    .into_iter()
+                    .map(|(session_id, parent, calls)| {
+                        (session_id, stores.agy_running_subagents(&parent, &calls))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            {
+                for (session_id, running) in counts {
+                    if running > 0
+                        && let Some(info) = sessions.iter_mut().find(|info| info.id == session_id)
+                    {
+                        info.state.subagents = info.state.subagents.saturating_add(running);
+                    }
+                }
+            }
+        }
+
         if owned.is_empty() {
             return sessions;
         }

@@ -260,6 +260,7 @@ impl Starter {
         log::info!("{how} {} session {id} in {}", kind.name, cwd.display());
         let occupancy = self.occupancy.clone();
         let events = self.events.clone();
+        let links = self.links.clone();
         let mut updates = session.live.clone();
         session.keep(tokio::spawn(async move {
             let mut previous = None;
@@ -293,9 +294,29 @@ impl Starter {
                     saved = Some(keeps);
                 }
                 events.changed(beep_proto::node::events::Topic::keyed("agent", &info.id));
+                if let Some(link) = info
+                    .parent
+                    .as_ref()
+                    .filter(|link| link.machine == links.me())
+                {
+                    if !link.key.as_ref().is_empty() {
+                        events.changed(beep_proto::node::events::Topic::keyed(
+                            "agent-children",
+                            &link.key,
+                        ));
+                    }
+                    if link.session != link.key {
+                        events.changed(beep_proto::node::events::Topic::keyed(
+                            "agent-children",
+                            &link.session,
+                        ));
+                    }
+                }
                 let summary = (
                     info.id.clone(),
                     info.state.status,
+                    info.state.subagents,
+                    info.question.as_ref().map(|q| q.id),
                     info.title.clone(),
                     info.turns,
                     info.state.tasks.clone(),

@@ -1,5 +1,6 @@
 import { answerHtml } from "./turnrows.ts";
 import type { AgentQuestion } from "../../stores/agents/agents-state.ts";
+import { sessionRuns } from "../../stores/agents/running-state.ts";
 import { Button, Spinner } from "../../ui/kit.tsx";
 
 /// A question on screen as its buttons show it: the key it was drawn for, whether
@@ -25,11 +26,11 @@ export function shownQuestionsIn(first: Element | null) {
 export function AgentMode({ name, plan }: { name: string; plan: boolean }) {
   return <button className={`agc-pill agmode${plan ? " on" : ""}`} id="agmodeb" title="Switch mode (Shift+Tab)">{name}</button>;
 }
-export function AgentStatus({ status, stopping }: { status: string; stopping: boolean }) {
+export function AgentStatus({ status, subagents, stopping }: { status: string; subagents?: number; stopping: boolean }) {
   if (stopping) return <span className="dstate run">Stopping</span>;
   if (status === "asking") return <span className="dstate ask">Waiting for you</span>;
   if (status === "waiting") return <span className="dstate ask">Waiting in terminal</span>;
-  if (status === "working" || status === "running" || status === "starting") return <span className="dstate run">{status === "starting" ? "Starting" : "Working"}</span>;
+  if (sessionRuns({ status, subagents })) return <span className="dstate run">{status === "starting" ? "Starting" : "Working"}</span>;
   return <span className="dstate">{status === "ended" ? "Ended" : "Idle"}</span>;
 }
 export function AgentStopFace({ stopping }: { stopping: boolean }) {

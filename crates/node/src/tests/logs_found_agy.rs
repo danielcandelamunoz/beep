@@ -307,6 +307,17 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
         )
         .expect("live call IDs resolve");
     assert_eq!(live, [(7, page.entries[0].text.clone())]);
+    assert_eq!(
+        stores.agy_running_subagents(
+            &parent_id,
+            &[
+                "call-native".into(),
+                "call-cancelled".into(),
+                "unrelated".into(),
+            ],
+        ),
+        1
+    );
     assert_eq!(parent_page(3).earlier, 1);
     assert!(parent_page(3).entries[0].text.starts_with("Cancelled task"));
 
@@ -332,6 +343,10 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
             [],
         )
         .expect("the child finishes");
+    assert_eq!(
+        stores.agy_running_subagents(&parent_id, &["call-native".into()]),
+        0
+    );
     assert!(
         parent_page(20).entries[0]
             .text
@@ -340,6 +355,10 @@ fn native_invocations_keep_their_card_state_and_open_the_child_transcript() {
     summary
         .execute("UPDATE conversation_summaries SET killed = 1", [])
         .expect("the child stops");
+    assert_eq!(
+        stores.agy_running_subagents(&parent_id, &["call-native".into()]),
+        0
+    );
     assert!(
         parent_page(20).entries[0]
             .text

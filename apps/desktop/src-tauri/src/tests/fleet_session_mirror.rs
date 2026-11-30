@@ -927,3 +927,138 @@ async fn started_and_owned_sessions_drop_matching_scan_and_presence_rows() {
     let rows = rows_where(&rig.mirror, |rows| rows.iter().all(|row| !row.external)).await;
     assert_eq!(ids(&rows, a), ["s1", "s2"]);
 }
+
+#[tokio::test]
+async fn an_idle_parent_lists_as_working_while_its_subagent_children_run() {
+    let (a, b) = (machine(1), machine(2));
+    let rig = rig(vec![a, b], Vec::new());
+
+    let child = |session: MachineSession,
+                 parent_machine: Option<EndpointId>,
+                 parent: &str,
+                 background: bool| Linked {
+        session,
+        parent: Some(ParentLink {
+            machine: parent_machine,
+            session: parent.into(),
+            key: SessionId::default(),
+            root_machine: parent_machine,
+            root: parent.into(),
+            depth: 1,
+            others: 0,
+            agent: "claude".into(),
+            mode: None,
+            background,
+        }),
+        reviewer: false,
+    };
+
+    let mut chat = session(a, "chat1", AgentStatus::Idle {});
+    chat.assistant = true;
+
+    rig.mirror.pushed(
+        a,
+        vec![
+            top(session(a, "p1", AgentStatus::Idle {})),
+            child(session(a, "c1", AgentStatus::Working {}), None, "p1", false),
+            top(chat.clone()),
+            child(
+                session(a, "thread1", AgentStatus::Working {}),
+                None,
+                "chat1",
+                false,
+            ),
+        ],
+    );
+    rig.mirror.pushed(
+        b,
+        vec![
+            child(session(b, "c2", AgentStatus::Idle {}), Some(a), "p1", true),
+            child(session(b, "g1", AgentStatus::Working {}), None, "c2", true),
+        ],
+    );
+
+    let rows = rows_where(&rig.mirror, |rows| rows.live(a) && rows.live(b)).await;
+    let p1 = rows.session(&a.to_string(), &"p1".into()).unwrap();
+    assert_eq!(p1.status, AgentStatus::Working {});
+    assert_eq!(p1.subagents, 2);
+
+    let c2 = rows.session(&b.to_string(), &"c2".into()).unwrap();
+    assert_eq!(c2.status, AgentStatus::Working {});
+    assert_eq!(c2.subagents, 1);
+
+    // Foreground assistant threads do not mark the assistant chat as working.
+    let shown_chat = rows.session(&a.to_string(), &"chat1".into()).unwrap();
+    assert_eq!(shown_chat.status, AgentStatus::Idle {});
+    assert_eq!(shown_chat.subagents, 0);
+
+    let mut raw_p1 = session(a, "p1", AgentStatus::Idle {});
+    assert_eq!(rows.apply_children(&mut raw_p1), 2);
+    assert_eq!(raw_p1.status, AgentStatus::Working {});
+    assert_eq!(raw_p1.subagents, 2);
+
+    // A background subagent on an assistant chat does mark it as working.
+    rig.mirror.pushed(
+        a,
+        vec![
+            top(session(a, "p1", AgentStatus::Idle {})),
+            child(session(a, "c1", AgentStatus::Working {}), None, "p1", false),
+            top(chat),
+            child(
+                session(a, "bg1", AgentStatus::Working {}),
+                None,
+                "chat1",
+                true,
+            ),
+        ],
+    );
+    let with_bg = rows_where(&rig.mirror, |r| {
+        r.session(&a.to_string(), &"chat1".into())
+            .is_some_and(|row| row.subagents == 1)
+    })
+    .await;
+    assert_eq!(
+        with_bg
+            .session(&a.to_string(), &"chat1".into())
+            .unwrap()
+            .status,
+        AgentStatus::Working {}
+    );
+
+    // Finishing the remote grandchild updates both machines' rows.
+    rig.mirror.pushed(
+        b,
+        vec![
+            child(session(b, "c2", AgentStatus::Idle {}), Some(a), "p1", true),
+            child(session(b, "g1", AgentStatus::Idle {}), None, "c2", true),
+        ],
+    );
+    let after_remote = rows_where(&rig.mirror, |r| {
+        r.session(&a.to_string(), &"p1".into())
+            .is_some_and(|row| row.subagents == 1)
+    })
+    .await;
+    assert_eq!(after_remote.changed_since(&with_bg), HashSet::from([a, b]));
+    assert_eq!(
+        after_remote
+            .session(&a.to_string(), &"p1".into())
+            .unwrap()
+            .status,
+        AgentStatus::Working {}
+    );
+
+    // Closing the remaining local child returns the parent to Idle immediately.
+    rig.mirror.closed(&a.to_string(), &"c1".into());
+    let settled = rows_where(&rig.mirror, |r| {
+        r.session(&a.to_string(), &"p1".into())
+            .is_some_and(|row| row.status == AgentStatus::Idle {})
+    })
+    .await;
+    assert_eq!(
+        settled
+            .session(&a.to_string(), &"p1".into())
+            .unwrap()
+            .subagents,
+        0
+    );
+}

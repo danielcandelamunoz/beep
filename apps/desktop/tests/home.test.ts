@@ -69,6 +69,7 @@ test("a Running row shows time since last activity between turns", t => {
   t.mock.method(Date, "now", () => now);
   const agent = { status: "idle", started_at: now - 86_400_000, last_activity: now - 180_000 };
   assert.equal(runningWhen({ ...agent, status: "working" }), "now");
+  assert.equal(runningWhen({ ...agent, subagents: 2 }), "now");
   assert.equal(runningWhen(agent), "3m ago");
   assert.equal(runningWhen({ ...agent, last_activity: now - 7_200_000 }), "2h ago");
   assert.equal(runningWhen({ ...agent, last_activity: now }), "now");

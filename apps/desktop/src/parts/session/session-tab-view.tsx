@@ -138,7 +138,7 @@ export function SessionTabView({ session, hidden, close, links }: { session: Spl
         <b>{current?.title || session.title || agentName(session.agent)}</b>
         <small>{[base(current?.cwd || session.cwd), current?.machine_name || session.machine_name].filter(Boolean).join(" @ ")}</small>
       </span>
-      <AgentStatus status={status} stopping={false} />
+      <AgentStatus status={status} subagents={current?.subagents} stopping={false} />
       <Button look="quiet" small onClick={promote} title="Move this session to the main pane">Open main</Button>
     </div>
     <div className="dbody agsplit-body" ref={scroller} onScroll={event => {

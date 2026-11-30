@@ -10,7 +10,10 @@ use crate::store::lock;
 use crate::{
     center::window::{OnScreen, hidden},
     error::{DesktopError, Result},
-    fleet::Machines,
+    fleet::{
+        Machines,
+        session_mirror::{Rows, SessionMirror},
+    },
 };
 use beep_mesh::machine;
 use beep_proto::watched;
@@ -378,6 +381,9 @@ pub async fn agent_follow(
         let mut retried = false;
         let mut waiting_for_page = Some(started);
         let mut watching = true;
+        let mut mirror_rows = app.state::<Arc<SessionMirror>>().watch();
+        let mut mirror_open = true;
+        let mut last_child_subagents: Option<u32> = None;
         pace.window(hidden(&window_shown), Instant::now());
 
         let mut silence = Silence::new();
@@ -385,7 +391,7 @@ pub async fn agent_follow(
         loop {
             let due = pace.due();
             let keep_due = keeper.due();
-            let update = match wake(
+            let (kind, snapshot, shown, from_node) = match wake(
                 rx.recv::<SessionUpdate>(),
                 &mut silence,
                 due,
@@ -393,10 +399,131 @@ pub async fn agent_follow(
                 &mut on_screen,
                 &mut window_shown,
                 watching,
+                &mut mirror_rows,
+                mirror_open,
             )
             .await?
             {
-                Woke::Frame(update) => update,
+                Woke::Frame(update) => {
+                    if app.get_webview_window(window.label()).is_none() {
+                        return Ok(());
+                    }
+
+                    // Only the session on screen counts as read; those followed off
+                    // screen still notify.
+                    let shown = watched::read(&on_screen, |shown| *shown);
+
+                    if shown {
+                        app.state::<AgentsShown>().read(
+                            window.label(),
+                            &machine_id,
+                            request.agent.as_ref(),
+                            &session,
+                            Instant::now(),
+                        );
+                    }
+
+                    let (kind, snapshot) = match update {
+                        SessionUpdate::Snapshot(snapshot) => {
+                            let snapshot = *snapshot;
+                            follow_state.record_snapshot(&snapshot, true);
+                            if snapshot.controls {
+                                node_controls = true;
+                            }
+                            (UpdateKind::Snapshot, snapshot)
+                        }
+                        SessionUpdate::Delta(snapshot) => {
+                            let snapshot = *snapshot;
+                            follow_state.record_snapshot(&snapshot, false);
+                            if snapshot.controls {
+                                node_controls = true;
+                            }
+                            (UpdateKind::Delta, snapshot)
+                        }
+                        SessionUpdate::Patch(patch) => {
+                            node_controls = true;
+                            let snapshot = follow_state.apply_patch(*patch)?;
+                            (UpdateKind::Delta, snapshot)
+                        }
+                        SessionUpdate::KeepAlive => continue,
+                        // A full node: the shown session takes the place of one of
+                        // this window's background readers there, once. A background
+                        // reader turned away just ends; it reads again when opened.
+                        SessionUpdate::Error { reason }
+                            if shown
+                                && !retried
+                                && node_full(&reason)
+                                && follows.readers().release_on(
+                                    window.label(),
+                                    &machine_id,
+                                    id,
+                                ) =>
+                        {
+                            retried = true;
+                            waiting_for_page = Some(Instant::now());
+                            sleep(RELEASE_WAIT).await;
+                            let visible =
+                                watched::read(&on_screen, |shown| *shown) && !hidden(&window_shown);
+                            let mut retry_request = request.clone();
+                            retry_request.shown = visible;
+                            (tx, rx) = client
+                                .open_sending(SESSION_FOLLOW_PROTOCOL, &retry_request)
+                                .await?;
+                            follow_state = FollowState::default();
+                            last_child_subagents = None;
+                            node_controls = false;
+                            sent_shown = visible;
+                            silence.heard();
+                            continue;
+                        }
+                        SessionUpdate::Error { reason } => {
+                            return Err(DesktopError::BadRequest(reason));
+                        }
+                    };
+
+                    let visible = shown && !hidden(&window_shown);
+                    if node_controls && visible != sent_shown {
+                        sent_shown = visible;
+                        let _ = tx.send(&FollowControl::Shown(visible)).await;
+                    }
+                    if let Some(started) = waiting_for_page.take() {
+                        tracing::info!(
+                            elapsed_ms = started.elapsed().as_millis(),
+                            resumed = snapshot.resumed,
+                            "session follow received its first page"
+                        );
+                    }
+
+                    (kind, snapshot, shown, true)
+                }
+                Woke::Mirror { closed } => {
+                    if closed {
+                        mirror_open = false;
+                        continue;
+                    }
+
+                    let now_rows = watched::read_and_update(&mut mirror_rows, Arc::clone);
+                    let Some(snapshot) = follow_state.session_only() else {
+                        continue;
+                    };
+                    let SessionSource::Owned(ref info) = snapshot.source else {
+                        continue;
+                    };
+                    let probe = machine::beep_session(&fleet.host_of(machine), (**info).clone());
+                    let is_reviewer = now_rows
+                        .link(&probe.machine_id, &probe.id)
+                        .is_some_and(|link| link.reviewer);
+                    let now_children = now_rows.active_child_subagents(&probe, is_reviewer);
+                    if last_child_subagents == Some(now_children) {
+                        continue;
+                    }
+                    if app.get_webview_window(window.label()).is_none() {
+                        return Ok(());
+                    }
+
+                    let shown = watched::read(&on_screen, |shown| *shown);
+                    (UpdateKind::Delta, snapshot, shown, false)
+                }
                 Woke::Pace => {
                     if let Some(pushed) = pace.flush(Instant::now()) {
                         on_event.send(pushed.into())?;
@@ -450,89 +577,6 @@ pub async fn agent_follow(
                     continue;
                 }
             };
-            if app.get_webview_window(window.label()).is_none() {
-                return Ok(());
-            }
-
-            // Only the session on screen counts as read; those followed off
-            // screen still notify.
-            let shown = watched::read(&on_screen, |shown| *shown);
-
-            if shown {
-                app.state::<AgentsShown>().read(
-                    window.label(),
-                    &machine_id,
-                    request.agent.as_ref(),
-                    &session,
-                    Instant::now(),
-                );
-            }
-
-            let (kind, snapshot) = match update {
-                SessionUpdate::Snapshot(snapshot) => {
-                    let snapshot = *snapshot;
-                    follow_state.record_snapshot(&snapshot, true);
-                    if snapshot.controls {
-                        node_controls = true;
-                    }
-                    (UpdateKind::Snapshot, snapshot)
-                }
-                SessionUpdate::Delta(snapshot) => {
-                    let snapshot = *snapshot;
-                    follow_state.record_snapshot(&snapshot, false);
-                    if snapshot.controls {
-                        node_controls = true;
-                    }
-                    (UpdateKind::Delta, snapshot)
-                }
-                SessionUpdate::Patch(patch) => {
-                    node_controls = true;
-                    let snapshot = follow_state.apply_patch(*patch)?;
-                    (UpdateKind::Delta, snapshot)
-                }
-                SessionUpdate::KeepAlive => continue,
-                // A full node: the shown session takes the place of one of
-                // this window's background readers there, once. A background
-                // reader turned away just ends; it reads again when opened.
-                SessionUpdate::Error { reason }
-                    if shown
-                        && !retried
-                        && node_full(&reason)
-                        && follows
-                            .readers()
-                            .release_on(window.label(), &machine_id, id) =>
-                {
-                    retried = true;
-                    waiting_for_page = Some(Instant::now());
-                    sleep(RELEASE_WAIT).await;
-                    let visible =
-                        watched::read(&on_screen, |shown| *shown) && !hidden(&window_shown);
-                    let mut retry_request = request.clone();
-                    retry_request.shown = visible;
-                    (tx, rx) = client
-                        .open_sending(SESSION_FOLLOW_PROTOCOL, &retry_request)
-                        .await?;
-                    follow_state = FollowState::default();
-                    node_controls = false;
-                    sent_shown = visible;
-                    silence.heard();
-                    continue;
-                }
-                SessionUpdate::Error { reason } => return Err(DesktopError::BadRequest(reason)),
-            };
-
-            let visible = shown && !hidden(&window_shown);
-            if node_controls && visible != sent_shown {
-                sent_shown = visible;
-                let _ = tx.send(&FollowControl::Shown(visible)).await;
-            }
-            if let Some(started) = waiting_for_page.take() {
-                tracing::info!(
-                    elapsed_ms = started.elapsed().as_millis(),
-                    resumed = snapshot.resumed,
-                    "session follow received its first page"
-                );
-            }
 
             let (mut view, modes, tasks) = match snapshot.source {
                 SessionSource::Owned(info) => {
@@ -549,11 +593,12 @@ pub async fn agent_follow(
                         plan: info.plan_ready.clone(),
                     };
                     let tasks = machine::session_tasks(info.state.tasks.clone()).tasks;
-                    (
-                        machine::beep_view(&fleet.host_of(machine), *info),
-                        Some(modes.into()),
-                        tasks,
-                    )
+                    let mut view = machine::beep_view(&fleet.host_of(machine), *info);
+                    let extra = watched::read_and_update(&mut mirror_rows, |rows| {
+                        rows.apply_children(&mut view.session)
+                    });
+                    last_child_subagents = Some(extra);
+                    (view, Some(modes.into()), tasks)
                 }
                 SessionSource::External(info) => {
                     let last_message = info.last_message.clone();
@@ -589,7 +634,7 @@ pub async fn agent_follow(
             // What the outbox showed as sent goes once this push lists it. A patch's
             // `view.entries` holds only the changed tail, so check the full retained
             // window when a sent row is waiting on an entry from an earlier frame.
-            if !view.session.external {
+            if from_node && !view.session.external {
                 if super::outbox::has_delivered(&app, &followed)
                     && follow_state.earlier < snapshot.earlier
                 {
@@ -631,7 +676,7 @@ pub async fn agent_follow(
                 on_event.send(pushed.into())?;
             }
 
-            if shown {
+            if from_node && shown {
                 crate::notes::agent_viewed(&app, &machine_id, request.agent.as_ref(), &session);
             }
         }
@@ -657,12 +702,14 @@ enum Woke<T> {
     Keep,
     Screen { closed: bool },
     Window { closed: bool },
+    Mirror { closed: bool },
 }
 
 /// Waits for the node's next frame or for something else the loop does:
 /// held pages due, a transcript write due, a change of what is on screen or
 /// of the window. Only a frame postpones `silence`; the node's heartbeats
 /// make a quiet but healthy stream send one at least every 15 s.
+#[allow(clippy::too_many_arguments)]
 async fn wake<T, E: Into<DesktopError>>(
     recv: impl Future<Output = std::result::Result<Option<T>, E>>,
     silence: &mut Silence,
@@ -671,6 +718,8 @@ async fn wake<T, E: Into<DesktopError>>(
     on_screen: &mut watch::Receiver<bool>,
     window_shown: &mut watch::Receiver<Option<bool>>,
     watching: bool,
+    mirror_rows: &mut watch::Receiver<Arc<Rows>>,
+    mirror_open: bool,
 ) -> Result<Woke<T>> {
     tokio::select! {
         frame = recv => {
@@ -691,6 +740,7 @@ async fn wake<T, E: Into<DesktopError>>(
         }
         changed = on_screen.changed() => Ok(Woke::Screen { closed: changed.is_err() }),
         changed = window_shown.changed(), if watching => Ok(Woke::Window { closed: changed.is_err() }),
+        changed = mirror_rows.changed(), if mirror_open => Ok(Woke::Mirror { closed: changed.is_err() }),
     }
 }
 
@@ -717,6 +767,7 @@ impl Silence {
 #[derive(Default)]
 struct FollowState {
     source: Option<SessionSource>,
+    cursor: Option<SessionCursor>,
     earlier: u64,
     entries: Vec<Entry>,
 }
@@ -724,6 +775,7 @@ struct FollowState {
 impl FollowState {
     fn record_snapshot(&mut self, snapshot: &SessionSnapshot, is_snapshot: bool) {
         self.source = Some(snapshot.source.clone());
+        self.cursor = Some(snapshot.cursor.clone());
 
         if (is_snapshot && !snapshot.resumed)
             || self.entries.is_empty()
@@ -820,12 +872,26 @@ impl FollowState {
             .min(patch.cursor.next);
         let start = usize::try_from(earlier - self.earlier).unwrap_or(self.entries.len());
         let entries = self.entries[start..].to_vec();
+        self.cursor = Some(patch.cursor.clone());
 
         Ok(SessionSnapshot {
             source,
             entries,
             earlier,
             cursor: patch.cursor,
+            resumed: false,
+            controls: true,
+        })
+    }
+
+    fn session_only(&self) -> Option<SessionSnapshot> {
+        let source = self.source.clone()?;
+        let cursor = self.cursor.clone()?;
+        Some(SessionSnapshot {
+            source,
+            entries: Vec::new(),
+            earlier: cursor.next,
+            cursor,
             resumed: false,
             controls: true,
         })

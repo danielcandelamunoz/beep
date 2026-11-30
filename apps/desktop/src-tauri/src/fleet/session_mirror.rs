@@ -50,12 +50,19 @@ const IN_FLIGHT: usize = 4;
 /// How often at most the views file takes the rows.
 const KEEP_EVERY: Duration = Duration::from_secs(30);
 const WAITING: usize = 256;
+/// Maximum depth of nested subagent children rolled into a parent session.
+const MAX_CHILD_DEPTH: usize = 3;
 
 /// One machine's rows.
 #[derive(Clone, Default)]
 pub(crate) struct Machine {
-    /// Beep's own sessions on it.
+    /// Beep's own sessions on it, as reported before child rollups.
+    raw_beep: Vec<MachineSession>,
+    /// Beep's own sessions on it, with running subagent children rolled in.
     beep: Vec<MachineSession>,
+    /// The sessions its agents started and the temporary reviewers, before
+    /// grandchild rollups.
+    raw_children: Vec<MachineSession>,
     /// The sessions its agents started and the temporary reviewers, which the
     /// parent agent panel shows and the lists leave out.
     children: Vec<MachineSession>,
@@ -153,11 +160,12 @@ impl Rows {
             if session.external {
                 held.scans.push(session);
             } else {
-                held.beep.push(session);
+                held.raw_beep.push(session);
             }
         }
 
         for held in rows.machines.values_mut() {
+            held.beep.clone_from(&held.raw_beep);
             drop_owned(&held.beep, &held.children, &mut held.scans);
         }
 
@@ -293,6 +301,88 @@ impl Rows {
         self.machines
             .get(&machine)
             .is_some_and(|machine| machine.source == Source::Live)
+    }
+
+    /// Rolls running subagent children into their parent's `subagents` and
+    /// `status`, up to `MAX_CHILD_DEPTH` levels deep across all machines.
+    fn rollup_subagents(&mut self) {
+        for machine in self.machines.values_mut() {
+            machine.beep.clone_from(&machine.raw_beep);
+            machine.children.clone_from(&machine.raw_children);
+        }
+
+        for _ in 0..MAX_CHILD_DEPTH {
+            let active: Vec<(SessionParent, bool, bool)> = self
+                .children_of(None)
+                .filter(|(child, _)| session_runs(child))
+                .filter_map(|(child, link)| {
+                    Some((
+                        link.parent(&child.machine_id)?,
+                        link.reviewer,
+                        link.background(),
+                    ))
+                })
+                .collect();
+
+            if active.is_empty() {
+                break;
+            }
+
+            for machine in self.machines.values_mut() {
+                for (row, raw) in machine
+                    .beep
+                    .iter_mut()
+                    .zip(&machine.raw_beep)
+                    .chain(machine.children.iter_mut().zip(&machine.raw_children))
+                {
+                    let is_reviewer = machine.links.get(&row.id).is_some_and(|link| link.reviewer);
+                    let extra = count_subagents_for(row, is_reviewer, &active);
+                    row.subagents = raw.subagents.saturating_add(extra);
+                    row.status = raw.status;
+                    if matches!(row.status, AgentStatus::Idle {}) && row.subagents > 0 {
+                        row.status = AgentStatus::Working {};
+                    }
+                }
+            }
+        }
+    }
+
+    /// Rolls running subagent children held in the mirror into `session` and
+    /// returns how many were added.
+    pub(crate) fn apply_children(&self, session: &mut MachineSession) -> u32 {
+        let is_reviewer = self
+            .link(&session.machine_id, &session.id)
+            .is_some_and(|link| link.reviewer);
+        let extra = self.active_child_subagents(session, is_reviewer);
+        if extra > 0 {
+            session.subagents = session.subagents.saturating_add(extra);
+            if matches!(session.status, AgentStatus::Idle {}) {
+                session.status = AgentStatus::Working {};
+            }
+        }
+
+        extra
+    }
+
+    /// How many running subagent children in the mirror hang under `session`.
+    pub(crate) fn active_child_subagents(
+        &self,
+        session: &MachineSession,
+        is_reviewer: bool,
+    ) -> u32 {
+        let count = self
+            .children_of(None)
+            .filter(|(child, _)| session_runs(child))
+            .filter(|(child, link)| {
+                link.parent(&child.machine_id).is_some_and(|parent| {
+                    matches_parent(&parent, session)
+                        && (!(session.assistant && !is_reviewer)
+                            || link.reviewer
+                            || link.background())
+                })
+            })
+            .count();
+        u32::try_from(count).unwrap_or(u32::MAX)
     }
 }
 
@@ -772,7 +862,11 @@ impl<O: Outside> Actor<O> {
         self.revise(|rows| {
             let before = rows.machines.len();
             rows.machines.retain(|machine, _| members.contains(machine));
-            rows.machines.len() != before
+            let removed = rows.machines.len() != before;
+            if removed {
+                rows.rollup_subagents();
+            }
+            removed
         });
         self.reads.retain(|machine, _| members.contains(machine));
     }
@@ -952,23 +1046,31 @@ impl<O: Outside> Actor<O> {
         let mut drawn = false;
 
         self.revise(|all| {
+            let before_beep = snapshot_beep(&all.machines);
+            let before_children = snapshot_children(&all.machines);
             let held = all.machines.entry(machine).or_default();
-            let mut beep = held.beep.clone();
-            if !beep
+            let mut raw_beep = held.raw_beep.clone();
+            if !raw_beep
                 .iter()
-                .chain(&held.children)
+                .chain(&held.raw_children)
                 .any(|row| row.agent == session.agent && row.id == session.id)
             {
-                beep.push(session);
+                raw_beep.push(session);
             }
             let mut scans = held.scans.clone();
-            drop_owned(&beep, &held.children, &mut scans);
-            drawn = differ(&held.beep, &beep) || differ(&held.scans, &scans);
-            let changed = held.beep != beep || held.scans != scans;
-            held.beep = beep;
+            drop_owned(&raw_beep, &held.raw_children, &mut scans);
+            let scans_differ = differ(&held.scans, &scans);
+            let scans_changed = held.scans != scans;
+            let raw_changed = held.raw_beep != raw_beep;
+            held.raw_beep = raw_beep;
             held.scans = scans;
+            all.rollup_subagents();
+            drawn = beep_differ(&before_beep, &all.machines) || scans_differ;
 
-            changed
+            raw_changed
+                || scans_changed
+                || rows_changed(&before_beep, &all.machines, |m| &m.beep)
+                || rows_changed(&before_children, &all.machines, |m| &m.children)
         });
 
         if drawn {
@@ -1049,22 +1151,28 @@ impl<O: Outside> Actor<O> {
         let mut drawn = false;
 
         self.revise(|all| {
+            let before_beep = snapshot_beep(&all.machines);
+            let before_children = snapshot_children(&all.machines);
             let held = all.machines.entry(machine).or_default();
             let mut scans = held.scans.clone();
             drop_owned(&rows, &children, &mut scans);
-            drawn = differ(&held.beep, &rows) || differ(&held.scans, &scans);
-            let changed = held.beep != rows
-                || held.children != children
+            let scans_differ = differ(&held.scans, &scans);
+            let held_changed = held.raw_beep != rows
+                || held.raw_children != children
                 || held.links != links
                 || held.scans != scans
                 || held.source != Source::Live;
-            held.beep = rows;
-            held.children = children;
+            held.raw_beep = rows;
+            held.raw_children = children;
             held.links = links;
             held.scans = scans;
             held.source = Source::Live;
+            all.rollup_subagents();
+            drawn = beep_differ(&before_beep, &all.machines) || scans_differ;
 
-            changed
+            held_changed
+                || rows_changed(&before_beep, &all.machines, |m| &m.beep)
+                || rows_changed(&before_children, &all.machines, |m| &m.children)
         });
 
         drawn
@@ -1100,9 +1208,13 @@ impl<O: Outside> Actor<O> {
             let mut changed = false;
 
             for machine in rows.machines.values_mut() {
-                changed |= change(&mut machine.beep);
-                changed |= change(&mut machine.children);
+                changed |= change(&mut machine.raw_beep);
+                changed |= change(&mut machine.raw_children);
                 changed |= change(&mut machine.scans);
+            }
+
+            if changed {
+                rows.rollup_subagents();
             }
 
             changed
@@ -1221,7 +1333,79 @@ fn same(old: &MachineSession, new: &MachineSession) -> bool {
     old.machine_id == new.machine_id
         && old.id == new.id
         && old.status == new.status
+        && old.subagents == new.subagents
         && old.question.as_ref().map(|q| q.id) == new.question.as_ref().map(|q| q.id)
+}
+
+fn session_runs(session: &MachineSession) -> bool {
+    match session.status {
+        AgentStatus::Idle {} => session.subagents > 0,
+        AgentStatus::Ended {} | AgentStatus::Waiting {} => false,
+        AgentStatus::Starting {}
+        | AgentStatus::Working {}
+        | AgentStatus::Asking {}
+        | AgentStatus::Running {} => true,
+    }
+}
+
+fn matches_parent(parent: &SessionParent, session: &MachineSession) -> bool {
+    parent.machine_id == session.machine_id
+        && (parent.id == session.id
+            || (!parent.key.as_ref().is_empty() && parent.key == session.id))
+}
+
+fn count_subagents_for(
+    session: &MachineSession,
+    is_reviewer: bool,
+    active: &[(SessionParent, bool, bool)],
+) -> u32 {
+    let count = active
+        .iter()
+        .filter(|(parent, reviewer, background)| {
+            matches_parent(parent, session)
+                && (!(session.assistant && !is_reviewer) || *reviewer || *background)
+        })
+        .count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn snapshot_beep(
+    machines: &HashMap<EndpointId, Machine>,
+) -> HashMap<EndpointId, Vec<MachineSession>> {
+    machines
+        .iter()
+        .map(|(&id, machine)| (id, machine.beep.clone()))
+        .collect()
+}
+
+fn snapshot_children(
+    machines: &HashMap<EndpointId, Machine>,
+) -> HashMap<EndpointId, Vec<MachineSession>> {
+    machines
+        .iter()
+        .map(|(&id, machine)| (id, machine.children.clone()))
+        .collect()
+}
+
+fn beep_differ(
+    before: &HashMap<EndpointId, Vec<MachineSession>>,
+    after: &HashMap<EndpointId, Machine>,
+) -> bool {
+    after
+        .iter()
+        .any(|(id, machine)| differ(before.get(id).map_or(&[][..], Vec::as_slice), &machine.beep))
+}
+
+fn rows_changed(
+    before: &HashMap<EndpointId, Vec<MachineSession>>,
+    after: &HashMap<EndpointId, Machine>,
+    pick: impl Fn(&Machine) -> &Vec<MachineSession>,
+) -> bool {
+    after.iter().any(|(id, machine)| {
+        before
+            .get(id)
+            .map_or(!pick(machine).is_empty(), |old| old != pick(machine))
+    })
 }
 
 /// The mirror's machines and windows, in the app.
