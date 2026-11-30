@@ -855,6 +855,11 @@ fn setup(
         }
         Err(e) => log::warn!("plugins unavailable: {e}"),
     }
+    // The files the app uploads, served to the nodes that fetch them.
+    let chat_files = handle.path().app_cache_dir()?.join("chat-files");
+    let uploads =
+        tauri::async_runtime::block_on(async { agents::uploads::Uploads::new(chat_files) });
+    let upload_server = uploads.server();
     // This Mac's node, and the mesh it is in, which opens in the background.
     #[cfg(desktop)]
     let machine = machines::this_mac::Machine::new(
@@ -863,19 +868,22 @@ fn setup(
         Some(projects::agent::tools(&handle)),
     );
     #[cfg(desktop)]
-    let fleet = Arc::new(tauri::async_runtime::block_on(Fleet::new(
-        endpoint,
-        &dir.join("node"),
-        machine.name(),
-        machine.offers(),
-    )));
+    let fleet = Arc::new(
+        tauri::async_runtime::block_on(Fleet::new(
+            endpoint,
+            &dir.join("node"),
+            machine.name(),
+            machine.offers(),
+        ))
+        .with_uploads(upload_server),
+    );
     // A phone embeds no node: it observes the mesh a desktop pairs it with, if any.
     #[cfg(mobile)]
     let machine = machines::this_mac::Machine;
     #[cfg(mobile)]
     let fleet = {
         let mesh = dir.join("workspace").join(endpoint.id().to_string());
-        Arc::new(Fleet::observer(endpoint, &mesh))
+        Arc::new(Fleet::observer(endpoint, &mesh).with_uploads(upload_server))
     };
     app.manage(fleet.clone());
     app.manage(fleet::session_lists::SessionLists::start(
@@ -883,13 +891,9 @@ fn setup(
         fleet.clone(),
     ));
     let opened_files = handle.path().app_cache_dir()?.join("agent-files");
-    let files = {
-        let files = Arc::new(agents::file_cache::FileCache::new(
-            handle.path().app_cache_dir()?.join("chat-files"),
-        ));
-        app.manage(files.clone());
-        files
-    };
+    let files = uploads.cache.clone();
+    app.manage(files.clone());
+    app.manage(uploads);
     tauri::async_runtime::spawn(async move {
         loop {
             agents::media::sweep_open_files(&opened_files).await;

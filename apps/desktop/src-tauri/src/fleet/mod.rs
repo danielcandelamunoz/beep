@@ -30,6 +30,7 @@ pub(crate) mod tool_updates;
 pub(crate) mod view_signal;
 pub(crate) mod work_copy;
 
+use crate::agents::uploads::UploadServer;
 use crate::error::{DesktopError, Result};
 use beep_fleet::MeshState;
 use beep_mesh::{
@@ -169,6 +170,8 @@ pub struct Fleet {
     serving: Mutex<Option<Arc<Serving>>>,
     /// A phone's answer to the mesh and join protocols, held while the mesh is in use.
     observing: Mutex<Option<Router>>,
+    /// Serves the files this app uploads to the nodes that fetch them.
+    uploads: Option<UploadServer>,
     /// Since when the phone app is in the background, by the wall clock, which
     /// also runs while the phone sleeps.
     #[cfg(mobile)]
@@ -214,6 +217,7 @@ impl Fleet {
             folders,
             serving: Mutex::default(),
             observing: Mutex::default(),
+            uploads: None,
             joining: AsyncMutex::new(()),
             copies: Copies::default(),
             releases: ToolReleases::default(),
@@ -235,6 +239,7 @@ impl Fleet {
             endpoint,
             dir: dir.to_owned(),
             observing: Mutex::default(),
+            uploads: None,
             away: Mutex::default(),
             joining: AsyncMutex::new(()),
             copies: Copies::default(),
@@ -242,6 +247,12 @@ impl Fleet {
             projections: projections::Projections::default(),
             node_ops: Arc::new(jobs::NodeOps::default()),
         }
+    }
+
+    /// This fleet, serving the files the app uploads on its endpoint.
+    pub(crate) fn with_uploads(mut self, uploads: UploadServer) -> Self {
+        self.uploads = Some(uploads);
+        self
     }
 
     /// `serve`, then `start_services`. Takes the time it takes and is meant
@@ -262,7 +273,11 @@ impl Fleet {
     /// for no service.
     #[cfg(desktop)]
     async fn serve(&self) {
-        let serving = Arc::new(Serving::spawn(&self.endpoint, &self.peers));
+        let serving = Arc::new(Serving::spawn(
+            &self.endpoint,
+            &self.peers,
+            self.uploads.as_ref(),
+        ));
         *self.serving.lock().unwrap_or_else(PoisonError::into_inner) = Some(serving);
         self.open().await;
     }
@@ -559,7 +574,13 @@ impl Fleet {
     /// protocols, and follows the machines.
     #[cfg(mobile)]
     async fn observe(&self, mesh: Mesh) {
-        match beep_fleet::observe(&mesh, &self.endpoint).await {
+        let router = beep_mesh::router(&self.endpoint);
+        let router = match &self.uploads {
+            Some(uploads) => uploads.add_to(router),
+            None => router,
+        };
+
+        match beep_fleet::observe(&mesh, router).await {
             Ok(router) => {
                 *self
                     .observing

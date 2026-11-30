@@ -13,8 +13,9 @@ use beep_proto::SessionId;
 use futures::StreamExt;
 use iroh::EndpointId;
 use iroh_blobs::{
-    Hash, HashAndFormat,
+    BlobsProtocol, Hash, HashAndFormat,
     api::remote::GetProgressItem,
+    provider::events::EventSender,
     store::{
         GcConfig,
         fs::{FsStore, options::Options},
@@ -72,11 +73,15 @@ struct Entry {
 
 struct Opened {
     store: FsStore,
+    /// Serves the store to the nodes that fetch uploads, as the gate allows.
+    blobs: BlobsProtocol,
     index: Mutex<Index>,
 }
 
 pub(crate) struct FileCache {
     dir: PathBuf,
+    /// The gate of the blobs the store serves.
+    events: EventSender,
     opened: OnceCell<Opened>,
     /// The file each machine and path held when it was last asked, for
     /// the reads after the first part.
@@ -84,12 +89,23 @@ pub(crate) struct FileCache {
 }
 
 impl FileCache {
-    pub(crate) fn new(dir: PathBuf) -> Self {
+    pub(crate) fn new(dir: PathBuf, events: EventSender) -> Self {
         Self {
             dir,
+            events,
             opened: OnceCell::new(),
             known: Mutex::default(),
         }
+    }
+
+    /// The store's blobs protocol, opening the store if it is not.
+    pub(crate) async fn protocol(&self) -> Result<BlobsProtocol> {
+        Ok(self.open().await?.blobs.clone())
+    }
+
+    /// The store, opening it if it is not.
+    pub(crate) async fn fs_store(&self) -> Result<&FsStore> {
+        Ok(&self.open().await?.store)
     }
 
     /// Where opened copies of the files go, for the apps that show them.
@@ -310,6 +326,7 @@ impl FileCache {
                     .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                     .unwrap_or_default();
                 Ok(Opened {
+                    blobs: BlobsProtocol::new(&store, Some(self.events.clone())),
                     store,
                     index: Mutex::new(index),
                 })

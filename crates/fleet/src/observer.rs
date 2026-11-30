@@ -3,7 +3,7 @@
 
 use crate::error::{FleetError, Result};
 use beep_mesh::{DeviceKind, Invitation, JOIN_ALPN, JoinTicket, Key, Mesh, PEER_ALPN, ShortTicket};
-use iroh::{Endpoint, protocol::Router};
+use iroh::protocol::{Router, RouterBuilder};
 
 /// The invite in `text`: the short code of a desktop's phone QR code, or a full phone pairing
 /// ticket copied from the desktop.
@@ -24,15 +24,16 @@ pub fn phone_ticket(text: &str) -> Result<Invitation> {
 }
 
 /// Marks this device as an observer (once; the mark replicates) and serves the mesh and join
-/// protocols on `endpoint`. Hold the router for as long as `mesh` is in use.
-pub async fn observe(mesh: &Mesh, endpoint: &Endpoint) -> Result<Router> {
+/// protocols on `router`, which the caller may have given more. Hold the router for as long as
+/// `mesh` is in use.
+pub async fn observe(mesh: &Mesh, router: RouterBuilder) -> Result<Router> {
     if mesh.is_member(mesh.me()) && !mesh.is_observer(mesh.me()) {
         mesh.set(Key::Observer(mesh.me().to_string()), Some(Vec::new()))
             .await?;
     }
 
     let (peer, join) = mesh.protocols();
-    Ok(beep_mesh::router(endpoint)
+    Ok(router
         .accept(PEER_ALPN, peer)
         .accept(JOIN_ALPN, join)
         .spawn())
@@ -42,7 +43,7 @@ pub async fn observe(mesh: &Mesh, endpoint: &Endpoint) -> Result<Router> {
 mod tests {
     use super::*;
     use beep_proto::watched;
-    use iroh::{SecretKey, address_lookup::memory::MemoryLookup, endpoint::presets};
+    use iroh::{Endpoint, SecretKey, address_lookup::memory::MemoryLookup, endpoint::presets};
     use iroh_tickets::Ticket;
     use std::time::Duration;
     use tempfile::TempDir;
@@ -76,7 +77,9 @@ mod tests {
         let phone = Mesh::join(phone_dir.path(), phone_endpoint.clone(), ticket, "phone")
             .await
             .expect("the phone joins");
-        let _phone_router = observe(&phone, &phone_endpoint).await.expect("observing");
+        let _phone_router = observe(&phone, beep_mesh::router(&phone_endpoint))
+            .await
+            .expect("observing");
 
         assert!(phone.is_observer(phone.me()));
         let phone_id = phone.me();
