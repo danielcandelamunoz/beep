@@ -19,7 +19,8 @@ globalThis.FileReader = class {
 } as unknown as typeof FileReader;
 
 const session = { id: "session-one", agent: "codex", machine_id: "machine-one", machine_name: "build-box", cwd: "/srv/project" };
-const uploads = () => calls.filter(c => c.cmd === "agent_tree_upload").map(c => c.args as Record<string, unknown>);
+const uploads = () => calls.filter(c => c.cmd === "agent_upload_send").map(c => c.args as Record<string, unknown>);
+const staged = () => calls.filter(c => c.cmd === "agent_upload_stage").map(c => c.args as Record<string, unknown>);
 
 function setup(result: string) {
   resetMentions();
@@ -27,18 +28,20 @@ function setup(result: string) {
   Object.assign(MN, { paths: [], uploads: [], ask: null });
   MN.error = error => assert.fail(error);
   calls.length = 0;
-  answers.agent_tree_upload = result;
+  answers.agent_upload_send = result;
+  answers.agent_upload_stage = null;
 }
 
-test("a dropped file is kept for the next message and nothing is uploaded", async () => {
-  setup("/cache/never");
+test("a dropped file uploads at once and the message mentions the path it went to", async () => {
+  setup("/cache/attachments/clip.mp4");
   await uploadDropped([new File([new Uint8Array(UPLOAD_PART + 1)], "clip.mp4", { type: "video/mp4" })]);
-  assert.deepEqual(uploads(), []);
-  const [key] = MN.paths;
-  assert.match(key, /^attachment:\d+:clip\.mp4$/);
-  const file = MN.files.get(key);
-  assert.deepEqual([file?.name, file?.mime, file?.size], ["clip.mp4", "video/mp4", UPLOAD_PART + 1]);
-  assert.equal(file?.data.length, Math.ceil((UPLOAD_PART + 1) / 3) * 4);
+  assert.equal(staged().length, 2);
+  const [upload] = uploads();
+  assert.deepEqual([upload.path, upload.agent, upload.session, upload.root], ["clip.mp4", "codex", "session-one", "/srv/project"]);
+  assert.deepEqual(MN.paths, ["/cache/attachments/clip.mp4"]);
+  const file = MN.files.get("/cache/attachments/clip.mp4");
+  assert.deepEqual([file?.name, file?.mime, file?.size, file?.preview], ["clip.mp4", "video/mp4", UPLOAD_PART + 1, null]);
+  assert.equal(MN.uploads.length, 0);
 });
 
 test("a file over the limit is refused with its name and the field keeps nothing of it", async () => {
@@ -59,7 +62,7 @@ test("choosing the project root or another folder uploads at once and keeps it p
     setup(path);
     await uploadDropped([new File(["notes"], "notes.txt")], folder);
     assert.equal(uploads()[0].path, path);
-    assert.equal(uploads()[0].attachment, null);
+    assert.equal(uploads()[0].agent, "");
     assert.deepEqual(MN.paths, [path]);
     assert.equal(MN.files.size, 0);
   }

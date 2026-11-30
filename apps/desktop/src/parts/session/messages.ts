@@ -11,10 +11,9 @@ import { NEW_THREAD } from "../../stores/agents/threads-state.ts";
 import { conversationKey } from "../../stores/agents/conversation-state.ts";
 import { S } from "../../stores/bar/core.ts";
 import { withMentions } from "../../stores/agentpane/files-state.ts";
-import { bytesOf } from "../../stores/agentpane/media-state.ts";
 import { StartFiles } from "../../stores/agents/start-files.ts";
 import { paneSession } from "../../stores/agentpane/pane-state.ts";
-import { MN, attachReads, attachmentKey, currentMentions, mentionImages, setAttachError, setAttached, setMentionImages, type MentionState } from "../../stores/agents/mentions.ts";
+import { MN, attachReads, currentMentions, mentionImages, releaseFile, setAttachError, setAttached, setMentionImages, type MentionState } from "../../stores/agents/mentions.ts";
 import { disposeQueue, showAgentQueue } from "./composer-ui.tsx";
 import { type AgentRow, type AgentSession, type OpenAgent, type SentImage, type Started, type Steer, AG, AGENT_SEND_WAIT_MS, sentImage, where } from "../../stores/agents/agents-state.ts";
 import { type SendError, sendError } from "../../stores/agents/reconnect-state.ts";
@@ -92,10 +91,12 @@ function takeMessage(input: HTMLTextAreaElement | null, reading = false): Waitin
   const images = [...AG.att], paths = [...MN.paths];
   // Files still being read join it when they are.
   if (!typed && !images.length && !paths.length && !reading) return null;
-  const files = paths.flatMap(path => { const file = MN.files.get(path); return file ? [{ path, file }] : []; });
-  const text = files.length ? typed : withMentions(typed, paths, images.length);
+  // The pictures' object URLs go with the message; a draft put back shows them as files.
+  const files = paths.flatMap(path => { const file = MN.files.get(path); return file ? [{ path, file: { ...file, preview: null } }] : []; });
+  const text = withMentions(typed, paths, images.length);
   const root = paneSession()?.cwd ?? "";
   MN.paths = [];
+  MN.files.forEach(releaseFile);
   MN.files.clear();
   MN.redraw();
   if (input) input.value = "";
@@ -153,8 +154,8 @@ function resumeFor(o: OpenAgent): Resume {
   return { model: o.agent === "codex" ? configure?.model ?? null : null, pick: configure };
 }
 
-/// What goes beside the message to `o`: its files, and the resume when its session ended.
-function extrasOf(o: OpenAgent, q: Pick<Waiting, "paths" | "files" | "root" | "reading"> | null, ended: boolean): Extras {
+/// What goes beside the message to `o`: the files still uploading, and the resume when its session ended.
+function extrasOf(o: OpenAgent, q: { root?: string; reading?: string } | null, ended: boolean): Extras {
   return { attach: q ? attachOf(q) : null, resume: ended ? resumeFor(o) : null };
 }
 
@@ -220,7 +221,7 @@ function forgetSteered(session: string) {
 function recordSteer(session: string, row: OutboxRow) {
   const names = row.images;
   const same = (images: readonly Attached[]) => images.length === names.length && images.every((image, at) => image.name === names[at]);
-  const at = names.length ? pendingPics.findIndex(p => p.session === session && same(p.draft.images) && (p.draft.files?.length || outgoing(p.draft.text, p.draft.images).text === row.text)) : -1;
+  const at = names.length ? pendingPics.findIndex(p => p.session === session && same(p.draft.images) && (outgoing(p.draft.text, p.draft.images).text === row.text)) : -1;
   const images = at >= 0 ? pendingPics.splice(at, 1)[0].draft.images : [];
   // The node lists each picture in `queued_messages` by its upload name.
   const form = listedAs(row.text, names);
@@ -420,14 +421,11 @@ async function completeRead(draft: Waiting, reads: ReturnType<typeof attachReads
     if (await Promise.resolve(sending).catch(() => false) === false) return;
     await Promise.all(reads.map(batch => batch.ready));
     if (!await joinRead(draft, reads, state, session)) return void await invoke("outbox_cancel", { token });
-    const files = draft.files ?? [], own = new Set(files.map(({ path }) => path));
     const attached = await invoke<boolean>("outbox_attach", {
       token,
       read: {
         text: draft.text, root: draft.root ?? "",
         images: draft.images.map(sentImage),
-        files: files.map(({ file: { name, mime, data } }) => ({ name, mime, data })),
-        mentions: draft.paths.filter(path => !own.has(path)),
       },
     });
 
@@ -450,7 +448,8 @@ async function joinRead(draft: Waiting, reads: ReturnType<typeof attachReads>, s
   for (const path of paths) {
     if (!draft.paths.includes(path)) draft.paths.push(path);
     const file = state.files.get(path);
-    if (file) (draft.files ??= []).push({ path, file });
+    if (file) (draft.files ??= []).push({ path, file: { ...file, preview: null } });
+    releaseFile(file);
     state.files.delete(path);
   }
 
@@ -468,7 +467,7 @@ async function joinRead(draft: Waiting, reads: ReturnType<typeof attachReads>, s
     return false;
   }
 
-  draft.text = draft.files?.length ? draft.typed : withMentions(draft.typed, draft.paths, draft.images.length);
+  draft.text = withMentions(draft.typed, draft.paths, draft.images.length);
   return true;
 }
 
@@ -626,7 +625,6 @@ async function continueChat(o: OpenAgent, draft: Waiting, state: MentionState) {
   const uploads = new StartFiles();
 
   try {
-    uploads.add((draft.files ?? []).map(({ file }) => new File([bytesOf(file.data)], file.name, { type: file.mime })));
     const { text, images } = outgoing(await uploads.prompt(draft.text, row.machine_id, row.cwd), draft.images);
     const model = pick.model || null, fast = pick.agent === "codex" ? pick.fast : null;
     const started = await invoke<Started>("agent_begin", { machineId: row.machine_id, agent: pick.agent, cwd: row.cwd, prompt: text, images: images ?? [], model, effort: pick.effort, fast, checkout: null, assistant: false, account: null, continues: row.id });
@@ -644,7 +642,7 @@ async function continueChat(o: OpenAgent, draft: Waiting, state: MentionState) {
 }
 
 /// Sends a prepared message, preserving it in the field if refused.
-async function sendMessage(input: HTMLTextAreaElement, text: string, images: Attached[], draft?: Draft, ended = false) {
+async function sendMessage(input: HTMLTextAreaElement, text: string, images: Attached[], draft?: Waiting, ended = false) {
   const o = AG.open!;
   if (!draft) input.value = "";
 
@@ -752,7 +750,7 @@ export function resumeEndedSession(session: OpenAgent, opened: (started: AgentSe
 // ----- The outbox: messages waiting on this device for their machine -----
 
 /// A waiting message as `outbox_take` gives it back.
-interface Taken { text: string; images: SentImage[]; files: SentImage[]; mentions: string[] }
+interface Taken { text: string; images: SentImage[]; mentions: string[] }
 
 /// What `outbox-changed` tells every window. A session that ended and was
 /// resumed for a message comes as `resumed`, the session that goes on from it.
@@ -842,18 +840,10 @@ export async function drainOutbox(o: OpenAgent): Promise<Draft[]> {
   }
 }
 
-const draftOf = ({ text, images, files, mentions }: Taken): Draft => {
-  const kept = files.map(({ name, mime, data }) => ({ path: attachmentKey(name), file: { name, mime, size: base64Size(data), data } }));
-  return {
-    typed: text, paths: [...mentions, ...kept.map(({ path }) => path)], files: kept, images: imagesOf(images),
-  };
-};
+const draftOf = ({ text, images, mentions }: Taken): Draft => ({ typed: text, paths: mentions, images: imagesOf(images) });
 
 const imagesOf = (images: SentImage[]): Attached[] =>
   images.map(({ name, mime, data }) => ({ name, mime, data, size: Math.floor(data.length * 3 / 4), url: `data:${mime};base64,${data}`, original: null }));
-
-/// The bytes a base64 text holds.
-const base64Size = (data: string) => Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
 
 /// Starts the message that asks the chat `s` for a thread, for the user to say what it is for:
 /// in its field when it is open, else in its kept draft, which shows once it opens.

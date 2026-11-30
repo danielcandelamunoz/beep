@@ -94,7 +94,7 @@ function pendingRead() {
     attach(path: string) {
       batch.paths.push(path);
       MN.paths.push(path);
-      MN.files.set(path, { name: "report.txt", mime: "text/plain", size: 5, data: "bm90ZXM=" });
+      MN.files.set(path, { name: "report.txt", mime: "text/plain", size: 5, preview: null });
     },
   };
 }
@@ -102,7 +102,7 @@ function pendingRead() {
 const later = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
 type Sent = { session: string; steer: { steer: { text: string; images?: unknown[] } }; attach?: { reading?: string; files: unknown[]; mentions: string[] } };
 const sentSteers = () => calls.filter(c => c.cmd === "agent_steer").map(c => c.args as Sent);
-const attached = () => calls.filter(c => c.cmd === "outbox_attach").map(c => c.args as { token: string; read: { text: string; images: unknown[]; files: { name: string }[]; mentions: string[] } });
+const attached = () => calls.filter(c => c.cmd === "outbox_attach").map(c => c.args as { token: string; read: { text: string; images: unknown[] } });
 
 test("a message whose files are still read goes to the outbox at Enter with its words, and the files join it when read", async () => {
   openSession("idle");
@@ -118,20 +118,19 @@ test("a message whose files are still read goes to the outbox at Enter with its 
   assert.equal(input.value, "");
   assert.deepEqual(attached(), []);
 
-  read.attach("attachment:1:report.txt");
+  read.attach("/cache/attachments/report.txt");
   read.picture(png);
   read.finish();
   await later();
   const [done] = attached();
   assert.equal(attached().length, 1);
   assert.equal(done.token, first.attach?.reading);
-  // The words alone: the outbox adds the mention once the file is on the machine.
-  assert.equal(done.read.text, "Describe this");
+  // The file is on the machine already: its path is a mention of the text.
+  assert.equal(done.read.text, "Describe this\n\n@/cache/attachments/report.txt");
   assert.equal(done.read.images.length, 1);
-  assert.deepEqual(done.read.files.map(file => file.name), ["report.txt"]);
   assert.deepEqual(MN.paths, []);
   assert.deepEqual(AG.att, []);
-  assert.equal(calls.filter(c => c.cmd === "agent_tree_upload").length, 0);
+  assert.equal(calls.filter(c => c.cmd === "agent_upload_send").length, 0);
   clearTimeout(AG.timer);
 });
 
@@ -152,12 +151,11 @@ test("Enter pressed again while a file is read takes neither the file nor an emp
   assert.match(sentSteers()[0].attach?.reading ?? "", /^read-/);
   assert.equal(sentSteers()[1].attach, undefined);
 
-  read.attach("attachment:7:report.txt");
+  read.attach("/cache/attachments/report.txt");
   read.finish();
   await later();
   assert.equal(attached().length, 1);
-  assert.equal(attached()[0].read.files.length, 1);
-  assert.equal(JSON.stringify(sentSteers()).includes("attachment:"), false);
+  assert.equal(JSON.stringify(sentSteers()).includes("report.txt"), false);
 });
 
 test("leaving the conversation while its files are read still completes the message there", async () => {
@@ -172,11 +170,10 @@ test("leaving the conversation while its files are read still completes the mess
   assert.equal(sentSteers().length, 1);
   assert.equal(sentSteers()[0].session, "s1");
 
-  read.attach("attachment:2:report.txt");
+  read.attach("/cache/attachments/report.txt");
   read.finish();
   await later();
   assert.equal(attached().length, 1);
-  assert.equal(attached()[0].read.files.length, 1);
   assert.equal(field().value, "Other conversation");
   assert.deepEqual(MN.paths, []);
 });
@@ -190,11 +187,11 @@ test("files read for a message the outbox no longer holds go back in the field, 
   field().value = "Describe this";
   await sendAgentMessage();
 
-  read.attach("attachment:1:report.txt");
+  read.attach("/cache/attachments/report.txt");
   read.finish();
   await later();
   assert.equal(attached().length, 1);
-  assert.deepEqual(MN.paths, ["attachment:1:report.txt"]);
+  assert.deepEqual(MN.paths, ["/cache/attachments/report.txt"]);
 });
 
 test("Stop all returns text and images to its session when navigation interrupts the drain", async t => {

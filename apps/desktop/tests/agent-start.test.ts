@@ -19,12 +19,12 @@ async function attach(name: string, path: string) {
   const field = bar.querySelector<HTMLInputElement>('input[type="file"]');
   assert.ok(field);
   const sent = deferred<void>();
-  Object.defineProperty(answers, "agent_tree_upload", { configurable: true, get() { sent.resolve(); return path; } });
+  Object.defineProperty(answers, "agent_upload_send", { configurable: true, get() { sent.resolve(); return path; } });
   Object.defineProperty(field, "files", { value: [new window.File(["Fixture"], name)] });
   field.dispatchEvent(new window.Event("change", { bubbles: true }));
   await sent.promise;
   await settle();
-  delete answers.agent_tree_upload;
+  delete answers.agent_upload_send;
 }
 
 test("a submitted form keeps its account and cannot finish a later form's start", { timeout: 5000 }, async t => {

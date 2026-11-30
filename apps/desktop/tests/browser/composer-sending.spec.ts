@@ -10,7 +10,7 @@ async function open(page: Page, status = "idle", responses: Record<string, unkno
   const row = { ...session, status };
   await openDesktop(page, false, {
     agent_view: { session: row, model: null, plan: [], earlier: 0, error: null, turns: 0, queued: 0, queued_messages: [], entries: [] },
-    agent_steer: [], agent_tree_upload: uploaded, ...responses,
+    agent_steer: [], agent_upload_send: uploaded, ...responses,
   });
   await page.evaluate(agent => window.__navigation.open({ agent }), row);
 }
@@ -67,54 +67,20 @@ async function keepFilesInOutbox(page: Page) {
 
 declare global { interface Window { __rows: { set(update: (rows: { id: number; how: string; text: string; images: string[]; state: string; reason: string | null }[]) => { id: number; how: string; text: string; images: string[]; state: string; reason: string | null }[]): void } } }
 
-test("a message with files shows at once as uploading and the field stays usable", async ({ page }) => {
+test("a dropped file uploads at once and the message goes with its path", async ({ page }) => {
   await open(page);
-  await keepFilesInOutbox(page);
   await picker(page).setInputFiles([notes]);
   await expect(page.locator("#agfield .attachment-count")).toHaveText("1 file");
+  expect(await calls(page, "agent_upload_send")).toMatchObject([{ args: { machineId: "build-box", path: "notes.txt", agent: "codex", session: "send-one" } }]);
   await page.locator("#agmsg").fill("Read the notes");
   await page.locator("#agmsg").press("Enter");
 
-  const out = page.locator(".ag-queue .it.out");
-  await expect(out).toHaveCount(1);
-  await expect(out.first()).toContainText("Read the notes");
-  await expect(out.first()).toContainText("uploading");
-  await expect(out.first().locator(".dspin")).toBeVisible();
-  await expect(out.first().locator('[data-act="edit"]')).toBeDisabled();
+  await expect.poll(async () => (await calls(page, "agent_steer")).length).toBe(1);
+  const [steer] = await calls(page, "agent_steer");
+  expect(steer.args).toMatchObject({ steer: { steer: { text: expect.stringContaining("Read the notes") } } });
+  expect(JSON.stringify(steer.args)).toContain(uploaded);
+  expect((steer.args as { attach?: unknown }).attach ?? null).toBeNull();
   await expect(page.locator("#agmsg")).toHaveValue("");
-  await expect(page.locator("#agmsg")).toBeEditable();
-  await expect(page.locator("#agsend")).toBeEnabled();
-
-  // The window hands over the files with the words, and uploads nothing itself.
-  const sent = await page.evaluate(() => (window as unknown as { __asked: { args: unknown }[] }).__asked);
-  expect(sent).toHaveLength(1);
-  expect(sent[0].args).toMatchObject({ steer: { steer: { text: "Read the notes" } }, attach: { files: [{ name: "notes.txt", mime: "text/plain", data: "bm90ZXM=" }], mentions: [] } });
-  expect(await calls(page, "agent_tree_upload")).toEqual([]);
-
-  // The outbox moves it on: its row says sending, then it is gone.
-  await page.evaluate(() => window.__rows.set(rows => rows.map(row => ({ ...row, state: "sending" }))));
-  await expect(out.first()).toContainText("sending");
-  await page.evaluate(() => window.__rows.set(() => []));
-  await expect(out).toHaveCount(0);
-});
-
-test("a message whose upload failed stays as a failed row, and Edit puts its words and files back", async ({ page }) => {
-  await open(page);
-  await keepFilesInOutbox(page);
-  await picker(page).setInputFiles([notes]);
-  await page.locator("#agmsg").fill("Read the notes");
-  await page.locator("#agmsg").press("Enter");
-  const out = page.locator(".ag-queue .it.out");
-  await expect(out).toHaveCount(1);
-
-  await page.evaluate(() => window.__rows.set(rows => rows.map(row => ({ ...row, state: "failed", reason: "no space left" }))));
-  await expect(out.first()).toContainText("no space left");
-  await out.first().locator('[data-act="edit"]').click();
-
-  await expect(out).toHaveCount(0);
-  await expect(page.locator("#agmsg")).toHaveValue("Read the notes");
-  await expect(page.locator("#agfield .attachment-count")).toHaveText("1 file");
-  expect(await calls(page, "agent_tree_upload")).toEqual([]);
 });
 
 test("Enter pressed again while a dropped file is read sends no junk message, and the messages go in the order of Enter", async ({ page }) => {
@@ -192,7 +158,7 @@ test("resuming an ended session under the same id clears its error card and foll
     session: endedRow, model: null, plan: [], earlier: 0, error: "the agent exited",
     turns: 1, queued: 0, queued_messages: [], entries: [{ kind: "agent", text: "Before exit" }],
   };
-  await openDesktop(page, false, { agent_view: endedPage, agent_steer: [], agent_tree_upload: uploaded });
+  await openDesktop(page, false, { agent_view: endedPage, agent_steer: [], agent_upload_send: uploaded });
   await page.evaluate(({ where, endedPage, session }) => {
     const invoke = window.__TAURI__.core.invoke;
     let live = false;
@@ -286,7 +252,7 @@ test("a pasted image crosses once, with the message, and is not uploaded", async
 
   const all = await page.evaluate(() => window.__navigation.calls().map(call => ({ command: call.command, text: JSON.stringify(call.args) })));
   expect(all.filter(call => call.text.includes(tiny)).map(call => call.command)).toEqual(["agent_steer"]);
-  expect(all.filter(call => call.command === "agent_tree_upload")).toEqual([]);
+  expect(all.filter(call => call.command === "agent_upload_send")).toEqual([]);
   await expect(page.locator(".dcoderen.user").first()).toContainText("Look");
 });
 

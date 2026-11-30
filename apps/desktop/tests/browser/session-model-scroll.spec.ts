@@ -268,7 +268,7 @@ test("conversation scrollbar preferences apply immediately and survive reload", 
 
 test("sending an image keeps a conversation that was at the bottom following its end", async ({ page }) => {
   const active = { ...session, status: "idle", external: false };
-  await openDesktop(page, false, { agent_view: view(active), agent_tree_upload: "/cache/uploads/shot.png", agent_steer: ["uploaded-picture"] });
+  await openDesktop(page, false, { agent_view: view(active), agent_upload_send: "/cache/uploads/shot.png", agent_steer: ["uploaded-picture"] });
   await page.evaluate(agent => window.__navigation.open({ agent: { ...agent, kind: "agent" } }), active);
   const body = page.locator("#agbody");
   await expect(body).toContainText("Message 39");
@@ -314,7 +314,7 @@ test("two files with one name sent from this window open as what the machine hol
 test("a pending attachment send finishes in its original conversation after navigation", async ({ page }) => {
   const active = { ...session, status: "idle", external: false };
   const other = { ...active, id: "other-session", title: "Another conversation" };
-  await openDesktop(page, false, { agent_view: view(active), agent_tree_upload: "/cache/uploads/notes.txt", agent_steer: [] });
+  await openDesktop(page, false, { agent_view: view(active), agent_upload_send: "/cache/uploads/notes.txt", agent_steer: [] });
   await page.evaluate(agent => window.__navigation.open({ agent: { ...agent, kind: "agent" } }), active);
   await expect(page.locator("#agbody")).toContainText("Message 39");
   await page.locator('#agfield input[type="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Notes for the original conversation") });

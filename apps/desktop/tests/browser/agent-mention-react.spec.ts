@@ -33,7 +33,7 @@ test("late command results cannot remount a removed composer", async ({ page }) 
 });
 
 test("agent file picker preserves composer focus and attaches an image", async ({ page }) => {
-  await openDesktop(page, true, { agent_tree_upload: "/cache/uploads/example.png" });
+  await openDesktop(page, true, { agent_upload_send: "/cache/uploads/example.png" });
   await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } }));
   const input = page.locator("#agmsg"), picker = page.getByRole("button", { name: "Attach files" });
   await input.focus();

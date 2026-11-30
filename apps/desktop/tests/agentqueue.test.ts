@@ -22,12 +22,9 @@ test("a sent row says what the machine does with it until its list shows it", ()
   assert.equal(outboxNote({ ...row, how: "prompt" }), "sent");
 });
 
-test("files go to the outbox with the paths the message mentions beside them", () => {
-  const file = { name: "a.txt", mime: "text/plain", size: 1, data: "YQ==" };
-  assert.equal(attachOf({ paths: ["src/lib.rs"], files: [] }), null);
-  assert.deepEqual(attachOf({ paths: ["src/lib.rs", "attachment:1:a.txt"], files: [{ path: "attachment:1:a.txt", file }], root: "/srv/project" }), {
-    root: "/srv/project", files: [{ name: "a.txt", mime: "text/plain", data: "YQ==" }], mentions: ["src/lib.rs"],
-  });
+test("only a message whose files are still uploading goes to the outbox with a token", () => {
+  assert.equal(attachOf({ root: "/srv/project" }), null);
+  assert.deepEqual(attachOf({ root: "/srv/project", reading: "t1" }), { root: "/srv/project", files: [], mentions: [], reading: "t1" });
 });
 
 test("an outbox row that uploads says so", () => {

@@ -2,6 +2,7 @@ import { uploadParts, withMentions } from "../agentpane/files-state.ts";
 import { fileBase64 } from "../chat/pics.ts";
 import { invoke } from "../../ui/tauri.ts";
 import { reason } from "../../ui/format.ts";
+import { followUpload, unfollowUpload } from "./mentions.ts";
 
 /// The machine holding the cache, and the work folder older nodes check.
 interface Destination { machine: string; root: string }
@@ -118,8 +119,9 @@ export class StartFiles {
     Object.assign(entry, { at: where, started: Date.now(), path: null, done: 0, error: null });
     this.changed();
     const name = entry.file.name || "file";
-    let path = name, written = false;
+    const id = crypto.randomUUID();
     const gone = () => !this.pending.includes(entry) || this.where !== where;
+    followUpload(id, ({ done }) => { entry.done = done; this.changed(); });
 
     try {
       for (const part of uploadParts(entry.file.size)) {
@@ -129,25 +131,28 @@ export class StartFiles {
         try { data = await fileBase64(entry.file.slice(part.offset, part.offset + part.len)); }
         catch { throw new Error(`${name} could not be read; drop files rather than folders`); }
 
-        path = await invoke<string>("agent_tree_upload", {
-          machineId: where.machine, root: where.root, path, offset: part.offset, size: entry.file.size, data,
-          attachment: { agent: "draft", session: this.draft },
-        });
-        written = true;
-        entry.done = part.offset + part.len;
-        this.changed();
+        await invoke("agent_upload_stage", { id, offset: part.offset, size: entry.file.size, data });
       }
 
       if (gone()) {
-        if (written) this.removeUpload(where.machine, path);
+        void invoke("agent_upload_cancel", { id }).catch(() => {});
         if (entry.at === where) entry.at = null;
-      } else entry.path = path;
+      } else {
+        const path = await invoke<string>("agent_upload_send", { id, machineId: where.machine, root: where.root, path: name, agent: "draft", session: this.draft });
+
+        if (gone()) {
+          this.removeUpload(where.machine, path);
+          if (entry.at === where) entry.at = null;
+        } else entry.path = path;
+      }
     } catch (e) {
-      if (written) this.removeUpload(where.machine, path);
+      void invoke("agent_upload_cancel", { id }).catch(() => {});
       if (!gone()) {
         entry.error = reason(e);
         this.failed(entry.error);
       }
+    } finally {
+      unfollowUpload(id);
     }
 
     this.changed();

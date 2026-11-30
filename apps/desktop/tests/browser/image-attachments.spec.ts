@@ -12,7 +12,7 @@ test("an assistant can start with a pasted image and no project folder", async (
     agent_sessions: [],
     assistant_settings_get: { agent: "codex", model: null, effort: null, fast: null },
     agent_begin: { session: { ...session, cwd: "/srv", assistant: true }, why: "" },
-    agent_tree_upload: cached,
+    agent_upload_send: cached,
   });
   await page.locator("#side").getByRole("button", { name: "Assistant", exact: true }).click();
   const prompt = page.locator("#agprompt");
@@ -31,8 +31,8 @@ test("an assistant can start with a pasted image and no project folder", async (
     machineId: session.machine_id, agent: "codex", assistant: true, cwd: null, prompt: `Read the screenshot\n\n@${cached}`,
     images: [{ name: "screenshot.png", mime: "image/png", data: tiny }],
   } }]);
-  const uploads = await page.evaluate(() => window.__navigation.calls().filter(call => call.command === "agent_tree_upload"));
-  expect(uploads).toMatchObject([{ args: { machineId: session.machine_id, root: "", path: "screenshot.png", attachment: { agent: "draft", session: expect.any(String) } } }]);
+  const uploads = await page.evaluate(() => window.__navigation.calls().filter(call => call.command === "agent_upload_send"));
+  expect(uploads).toMatchObject([{ args: { machineId: session.machine_id, root: "", path: "screenshot.png", agent: "draft", session: expect.any(String) } }]);
 });
 
 async function screenshot(page: Page) {
@@ -54,7 +54,7 @@ async function screenshot(page: Page) {
 async function openSession(page: Page, entries: { kind: string; text: string }[] = [], responses: Record<string, unknown> = {}) {
   await openDesktop(page, false, {
     agent_view: { session, model: null, plan: [], earlier: 0, error: null, turns: entries.length, queued: 0, queued_messages: [], entries },
-    agent_steer: [], agent_tree_upload: path, ...responses,
+    agent_steer: [], agent_upload_send: path, ...responses,
   });
   await page.evaluate(agent => window.__navigation.open({ agent }), session);
 }
@@ -78,7 +78,7 @@ for (const mode of ["original", "oversized", "aggregate", "separate batches"] as
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
     window.__TAURI__.core.invoke = <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "agent_tree_upload") {
+      if (command === "agent_upload_send") {
         const name = String(args?.path).split("/").pop();
         window.__navigation.respond(command, `/srv/project/.beep/uploads/${name}`);
       }

@@ -88,7 +88,7 @@ async function fullOf({ original, url }: Attached) {
   if (original instanceof File) return `data:${original.type};base64,${await fileBase64(original)}`;
   const file = typeof original === "string" ? MN.files.get(original) : undefined;
 
-  return file ? `data:${file.mime};base64,${file.data}` : url;
+  return file?.preview ?? url;
 }
 
 /// The thumbnails that failed for a reason other than being gone: failures

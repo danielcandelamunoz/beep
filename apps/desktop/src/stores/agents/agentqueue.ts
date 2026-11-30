@@ -1,5 +1,4 @@
 // Messages typed for a coding agent, waiting on this device or held by its node.
-import type { StashFile } from "../chat/stash-state.ts";
 
 /// An image waiting to go with a message.
 export interface Attached {
@@ -14,6 +13,15 @@ export interface Attached {
   original: string | File | null;
 }
 
+/// A file uploaded for the next message, whose path is in the message's mentions.
+export interface AttachedFile {
+  name: string;
+  mime: string;
+  size: number;
+  /// An object URL of a picture, for its chip; null for other files.
+  preview: string | null;
+}
+
 /// A message taken from the field.
 export interface Waiting {
   /// What was typed, as the row shows it.
@@ -22,7 +30,7 @@ export interface Waiting {
   text: string;
   paths: string[];
   images: Attached[];
-  files?: { path: string; file: StashFile }[];
+  files?: { path: string; file: AttachedFile }[];
   /// The session's folder, where its files upload to.
   root?: string;
   /// Set while its files are still being read: the outbox keeps the words under this token,
@@ -59,9 +67,8 @@ export function outboxNote(row: OutboxRow) {
   }
 }
 
-/// What `agent_steer` takes for the files a message uploads before it goes:
-/// the files, which go to the machine behind the row, and the other paths it
-/// mentions. Null when it has no files.
+/// What `agent_steer` takes for a message whose files are still uploading: its
+/// folder and the token that completes it. Null otherwise.
 export interface Attach { root: string; files: { name: string; mime: string; data: string }[]; mentions: string[]; reading?: string }
 
 /// What an ended session needs before a message goes: it resumes, on `model`
@@ -71,12 +78,8 @@ export interface Resume { model: string | null; pick: { model: string | null; ef
 /// What `agent_steer` takes beside a message: its files, and the resume of an ended session.
 export interface Extras { attach?: Attach | null; resume?: Resume | null }
 
-export function attachOf({ paths, files = [], root = "", reading }: { paths: readonly string[]; files?: readonly { path: string; file: StashFile }[]; root?: string; reading?: string }): Attach | null {
-  if (reading) return { root, files: [], mentions: [], reading };
-  if (!files.length) return null;
-  const uploaded = new Set(files.map(({ path }) => path));
-
-  return { root, files: files.map(({ file: { name, mime, data } }) => ({ name, mime, data })), mentions: paths.filter(path => !uploaded.has(path)) };
+export function attachOf({ root = "", reading }: { root?: string; reading?: string }): Attach | null {
+  return reading ? { root, files: [], mentions: [], reading } : null;
 }
 
 /// A message the node holds for the turn, as its list gives it: the words, and the names of

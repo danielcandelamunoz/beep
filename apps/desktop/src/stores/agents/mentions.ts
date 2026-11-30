@@ -1,16 +1,28 @@
 import { AG } from "./agents-state.ts";
-import type { Attached } from "./agentqueue.ts";
+import type { Attached, AttachedFile } from "./agentqueue.ts";
 import { conversationKey } from "./conversation-state.ts";
 import { agentMessage } from "./session-frame-state.ts";
 import type { Transfer } from "../agentpane/files-state.ts";
-import type { StashFile } from "../chat/stash-state.ts";
 
 // The paths and files a session's next message carries: the state of its mentions and uploads.
 
-/// A file on its way to the session's machine.
+/// A file on its way to the session's machine. `done` follows the machine's
+/// progress, pushed under `id`.
 export interface Upload extends Transfer {
+  id: string;
   name: string;
+  file: File;
 }
+
+/// How far an upload has come, as the app pushes it.
+export interface UploadProgress { id: string; done: number; size: number }
+
+const followers = new Map<string, (progress: UploadProgress) => void>();
+
+/// Calls `follow` with the progress of upload `id` until `unfollow`.
+export const followUpload = (id: string, follow: (progress: UploadProgress) => void) => { followers.set(id, follow); };
+export const unfollowUpload = (id: string) => { followers.delete(id); };
+export const uploadProgressed = (progress: UploadProgress) => followers.get(progress.id)?.(progress);
 
 /// One attachment batch: files being read, or uploaded to a folder; `size`
 /// and `done` count the bytes of all its files.
@@ -37,7 +49,7 @@ export interface MentionState {
   uploads: Upload[];
   pending: Set<UploadBatch>;
   ask: UploadAsk | null;
-  files: Map<string, StashFile>;
+  files: Map<string, AttachedFile>;
   reading: number;
   images: Attached[];
   error: string;
@@ -113,7 +125,9 @@ export function addMention(path: string) {
 
 export function removeMention(index: number) {
   if (index < 0) return;
-  MN.paths.splice(index, 1);
+  const [path] = MN.paths.splice(index, 1);
+  releaseFile(MN.files.get(path));
+  MN.files.delete(path);
   MN.redraw();
   agentMessage.current?.focus();
 }
@@ -125,10 +139,10 @@ export function askUpload(files: File[], folder: string, root: string) {
   MN.redraw();
 }
 
-/// The key of a file attached to the next message and not uploaded yet: its
-/// path in `MN.paths`, and its entry in `MN.files`.
-export const attachmentKey = (name: string) => `attachment:${++attachments}:${name}`;
-let attachments = 0;
+/// Frees the object URL of an uploaded file's preview.
+export function releaseFile(file: AttachedFile | undefined) {
+  if (file?.preview) URL.revokeObjectURL(file.preview);
+}
 
 /// The largest file a message uploads; the app refuses larger ones too.
 export const MAX_ATTACH_BYTES = 512 * 1024 * 1024;

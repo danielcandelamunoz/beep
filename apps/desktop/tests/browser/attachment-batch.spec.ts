@@ -23,7 +23,7 @@ for (const width of [1280, 390]) test(`large sent and pending batches stay compa
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
     window.__TAURI__.core.invoke = <T>(command: string, args?: Record<string, unknown>) => {
-      if (command === "agent_tree_upload") window.__navigation.respond(command, `/path/to/uploads/batch/files/${String(args?.path)}`);
+      if (command === "agent_upload_send") window.__navigation.respond(command, `/path/to/uploads/batch/files/${String(args?.path)}`);
       return invoke<T>(command, args);
     };
   });

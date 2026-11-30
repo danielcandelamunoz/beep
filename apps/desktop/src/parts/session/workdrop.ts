@@ -1,16 +1,18 @@
 // Paths mentioned in a coding agent session's next message, and files dropped
-// or pasted on the session: they go with the next message, which uploads them
-// into its host's temporary cache and mentions them by absolute path.
+// or pasted on the session: they upload at once into its host's temporary
+// cache, and the next message mentions them by absolute path.
 
 import { attachPreview, staysInline } from "./images.tsx";
-import { ERROR_SHOWN_MS, MAX_ATTACH_BYTES, MN, attachmentKey, currentMentions, mentionImages, redrawUploads, type MentionState, type Upload, type UploadBatch } from "../../stores/agents/mentions.ts";
+import { ERROR_SHOWN_MS, MAX_ATTACH_BYTES, MN, currentMentions, followUpload, mentionImages, redrawUploads, unfollowUpload, uploadProgressed, type MentionState, type Upload, type UploadBatch, type UploadProgress } from "../../stores/agents/mentions.ts";
 import { joinPath, uploadParts } from "../../stores/agentpane/files-state.ts";
 import { fileBase64, type PastedFiles } from "../../stores/chat/pics.ts";
 import { reloadFolder } from "./files.ts";
 import { paneSession } from "../../stores/agentpane/pane-state.ts";
 import { mentioned } from "../../stores/agentpane/worktree-state.ts";
-import { invoke } from "../../ui/tauri.ts";
+import { invoke, listen } from "../../ui/tauri.ts";
 import { reason } from "../../ui/format.ts";
+
+void listen<UploadProgress>("agent-upload-progress", event => uploadProgressed(event.payload));
 
 export function answerUpload(choice: "there" | "default" | "cancel") {
   const ask = MN.ask;
@@ -19,9 +21,8 @@ export function answerUpload(choice: "there" | "default" | "cancel") {
   if (ask && choice !== "cancel") void uploadDropped(ask.files, choice === "there" ? ask.folder : null, ask.root);
 }
 
-/// Files dropped or pasted on the session: attached to the next message,
-/// which uploads them behind its row, or uploaded to `folder` at once when
-/// that is chosen.
+/// Files dropped or pasted on the session: uploaded to the session's cache
+/// for the next message, which waits for them, or into `folder` when that is chosen.
 export async function uploadDropped(files: PastedFiles, folder: string | null = null, root = paneSession()?.cwd ?? "", preview = false) {
   const state = currentMentions(), session = paneSession();
   const pending = state.pending;
@@ -38,8 +39,8 @@ export async function uploadDropped(files: PastedFiles, folder: string | null = 
   finally { pending.delete(batch); }
 }
 
-/// Keeps `files` for the next message. A picture that goes inline as it is
-/// crosses the link once, in the message; the others upload with it.
+/// Attaches `files` to the next message. A picture that goes inline as it is
+/// crosses the link once, in the message; the others upload now.
 async function attachFiles(files: File[], preview: boolean, batch: UploadBatch, state: MentionState, session: ReturnType<typeof paneSession>) {
   state.error = "";
 
@@ -62,17 +63,17 @@ async function attachFiles(files: File[], preview: boolean, batch: UploadBatch, 
         continue;
       }
 
-      const key = attachmentKey(f.name || "file");
-      state.files.set(key, { name: f.name || "file", mime: f.type || "application/octet-stream", size: f.size, data: await fileBase64(f) });
-      state.paths.push(key);
-      batch.paths.push(key);
+      const path = await uploadOne(f, { attachment: { agent: session.agent, session: session.id } }, session, state);
+      state.paths.push(path);
+      state.files.set(path, { name: f.name || "file", mime: f.type || "application/octet-stream", size: f.size, preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : null });
+      batch.paths.push(path);
 
       if (preview && f.type.startsWith("image/")) {
-        const added = await attachPreview(mentionImages(state), f, key);
+        const added = await attachPreview(mentionImages(state), f, path);
         if (added) batch.images.push(added);
       }
-    } catch {
-      const message = `${f.name || "That file"} could not be read; folders do not attach, drop the files in them`;
+    } catch (e) {
+      const message = `${f.name || "That file"} did not upload: ${reason(e)}`;
       state.error = message;
       if (state === currentMentions()) MN.error(message);
       setTimeout(() => { if (state.error === message) state.error = ""; }, ERROR_SHOWN_MS);
@@ -92,7 +93,7 @@ async function uploadFiles(files: File[], folder: string, root: string, batch: U
 
     try {
       state.reading++;
-      const path = await uploadOne(f, folder, root, session, state, batch);
+      const path = await uploadOne(f, { folder, root }, session, state, batch);
       if (path && !state.paths.includes(path)) state.paths.push(path);
     } catch (e) {
       const message = `${f.name || "That file"} did not upload: ${reason(e)}`;
@@ -111,35 +112,45 @@ async function uploadFiles(files: File[], folder: string, root: string, batch: U
   if (state === currentMentions()) reloadFolder(folder);
 }
 
-/// Uploads `file` into `folder` of the session's folder, a part at a time;
-/// the path it took there, or "" when the session went away.
-async function uploadOne(file: File, folder: string, root: string, s = paneSession(), state = currentMentions(), batch: UploadBatch | null = null) {
+/// Where an upload goes: a folder of the session's, or its attachment cache.
+type Target = { folder: string; root: string } | { attachment: { agent: string; session: string } };
+
+/// Uploads `file` to `target` as the app sends it, and its path there; with a
+/// folder, the path as the message mentions it. "" when the session went away.
+/// The file crosses to the app in parts, then the app has the machine fetch it.
+async function uploadOne(file: File, target: Target, s = paneSession(), state = currentMentions(), batch: UploadBatch | null = null) {
   if (!s) return "";
-  const up: Upload = { name: file.name || "file", started: Date.now(), size: file.size, done: 0 };
+  const up: Upload = { id: crypto.randomUUID(), name: file.name || "file", file, started: Date.now(), size: file.size, done: 0 };
+  const before = batch?.done ?? 0;
   state.uploads.push(up);
+  followUpload(up.id, ({ done }) => {
+    up.done = done;
+    if (batch) batch.done = before + done;
+    redrawUploads(state);
+  });
   redrawUploads(state);
 
   try {
-    let path = joinPath(folder, up.name);
-
     for (const part of uploadParts(file.size)) {
-      // A folder dropped from Finder fails to read here.
       let data: string;
 
       try { data = await fileBase64(file.slice(part.offset, part.offset + part.len)); }
       catch { throw new Error("it could not be read; folders do not upload, drop the files in them"); }
 
-      path = await invoke<string>("agent_tree_upload", {
-        machineId: s.machine_id, root, path, offset: part.offset, size: file.size, data,
-        attachment: null,
-      });
-      up.done = part.offset + part.len;
-      if (batch) batch.done += part.len;
-      redrawUploads(state);
+      await invoke("agent_upload_stage", { id: up.id, offset: part.offset, size: file.size, data });
     }
 
-    return mentioned(root, s.cwd, path);
+    const to = "folder" in target
+      ? { root: target.root, path: joinPath(target.folder, up.name), agent: "" }
+      : { root: s.cwd, path: up.name, agent: target.attachment.agent };
+    const path = await invoke<string>("agent_upload_send", { id: up.id, machineId: s.machine_id, ...to, session: s.id });
+
+    return "folder" in target ? mentioned(target.root, s.cwd, path) : path;
+  } catch (e) {
+    void invoke("agent_upload_cancel", { id: up.id }).catch(() => {});
+    throw e;
   } finally {
+    unfollowUpload(up.id);
     state.uploads = state.uploads.filter(u => u !== up);
   }
 }

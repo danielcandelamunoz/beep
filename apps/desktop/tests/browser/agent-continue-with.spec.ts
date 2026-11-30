@@ -88,7 +88,7 @@ test("the next message starts the chat under the harness picked, naming the one 
 test("an attached file uploads to the chat's folder and goes with the continued message", async ({ page }) => {
   const idle = { ...earlier, status: "idle" };
   const started = { ...base, id: "new", agent: "codex", title: null, status: "starting", continues: "early" };
-  await openDesktop(page, false, { agent_sessions: [idle], agent_view: view(idle), agent_hosts: [host], agent_models: models, agent_begin: { session: started, why: "" }, agent_tree_upload: "/srv/project/.cache/notes.txt" });
+  await openDesktop(page, false, { agent_sessions: [idle], agent_view: view(idle), agent_hosts: [host], agent_models: models, agent_begin: { session: started, why: "" }, agent_upload_send: "/srv/project/.cache/notes.txt" });
   await page.evaluate(agent => window.__navigation.open({ agent: { ...agent, kind: "agent" } }), idle);
   await page.locator("#agmodelb").click();
   await page.locator('[data-agh="codex"]').click();
@@ -100,8 +100,8 @@ test("an attached file uploads to the chat's folder and goes with the continued 
   await expect.poll(() => page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_begin").map(c => c.args))).toMatchObject([
     { machineId: "build-box", agent: "codex", cwd: "/srv/project", continues: "early", prompt: expect.stringContaining("/srv/project/.cache/notes.txt") },
   ]);
-  const uploads = await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_tree_upload").map(c => c.args));
-  expect(uploads).toMatchObject([{ machineId: "build-box", root: "/srv/project", path: "notes.txt", size: 13 }]);
+  const uploads = await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_upload_send").map(c => c.args));
+  expect(uploads).toMatchObject([{ machineId: "build-box", root: "/srv/project", path: "notes.txt", agent: "claude" }]);
 });
 
 test("the picker offers only the harnesses the chat's project allows", async ({ page }) => {

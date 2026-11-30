@@ -269,10 +269,10 @@ test("a text message that fails to send goes back in the field under the error",
 });
 
 for (const status of ["idle", "working", "ended"]) {
-  test(`a refused ${status} message keeps attachment bytes for a later stash`, async t => {
+  test(`a refused ${status} message keeps the attachment for a later stash`, async t => {
     openSession(status);
     const input = field("check the attachment"), path = ".beep/uploads/sample.bin";
-    const file = { name: "sample.bin", mime: "application/octet-stream", size: 4, data: "AAH+/w==" };
+    const file = { name: "sample.bin", mime: "application/octet-stream", size: 4, preview: null };
     show({}, input);
     MN.paths = [path];
     MN.files.set(path, file);
