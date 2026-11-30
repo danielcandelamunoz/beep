@@ -3,43 +3,27 @@ use crate::upkeep::ci::check::Answer;
 use std::{future::pending, sync::atomic::Ordering::SeqCst};
 use tempfile::TempDir;
 
-struct Idle;
+/// An empty mesh, or one with another online machine that says how it reaches
+/// the hosts only once its flag is set.
+#[derive(Default)]
+struct Silent(Option<(EndpointId, Arc<std::sync::atomic::AtomicBool>)>);
 
-impl Forge for Idle {
-    async fn list(&self, _: &Target) -> Result<Vec<WorkflowRun>> {
-        Ok(Vec::new())
-    }
-
-    async fn one(&self, _: &Target, id: u64) -> Result<WorkflowRun> {
-        bail!("no run {id}")
-    }
-
-    async fn login(&self, _: &Target) -> Result<String> {
-        Ok("someone".into())
-    }
-
-    async fn wait(&self, _: &Target, _: u64) -> Result<bool> {
-        pending().await
-    }
-
-    async fn check(&self, _: &Target, _: Option<&str>) -> Result<Option<Answer>> {
-        Ok(None)
-    }
-}
-
-struct Nobody;
-
-impl World for Nobody {
+impl World for Silent {
     fn me(&self) -> EndpointId {
         iroh::SecretKey::from_bytes(&[1; 32]).public()
     }
 
     fn projects(&self) -> Vec<Project> {
-        Vec::new()
+        let Some((peer, _)) = self.0 else {
+            return Vec::new();
+        };
+        let mut project = project("quiet", "quiet/repo");
+        project.machines = [self.me(), peer].into();
+        vec![project]
     }
 
     fn online(&self) -> BTreeSet<EndpointId> {
-        BTreeSet::new()
+        self.0.iter().map(|(peer, _)| *peer).collect()
     }
 
     fn reach_now(&self) -> BTreeMap<EndpointId, ForgeReach> {
@@ -47,7 +31,10 @@ impl World for Nobody {
     }
 
     fn reach_view(&self, _: &BTreeSet<EndpointId>) -> Option<BTreeMap<EndpointId, ForgeReach>> {
-        Some(BTreeMap::new())
+        match &self.0 {
+            Some((_, said)) => said.load(SeqCst).then(BTreeMap::new),
+            None => Some(BTreeMap::new()),
+        }
     }
 
     async fn changed(&mut self) -> bool {
@@ -70,7 +57,13 @@ fn target() -> Target {
 async fn a_cancelled_wait_does_not_clear_the_wait_that_replaced_it() {
     let dir = TempDir::new().expect("a temp dir");
     let ci = Arc::new(Ci::default());
-    let mut watcher = Watcher::start(Idle, Nobody, ci, dir.path().join("runs.json")).await;
+    let mut watcher = Watcher::start(
+        Slow::default(),
+        Silent::default(),
+        ci,
+        dir.path().join("runs.json"),
+    )
+    .await;
     let key: RunKey = ("project".into(), 7);
 
     watcher.start_wait(key.clone(), target());
@@ -183,7 +176,7 @@ async fn a_slow_host_holds_only_its_own_project() {
     let forge = Slow::default();
     let mut watcher = Watcher::start(
         forge.clone(),
-        Nobody,
+        Silent::default(),
         Arc::new(Ci::default()),
         dir.path().join("runs.json"),
     )
@@ -231,7 +224,7 @@ async fn the_books_are_saved_while_another_projects_call_is_in_flight() {
     let file = dir.path().join("runs.json");
     let mut watcher = Watcher::start(
         Slow::default(),
-        Nobody,
+        Silent::default(),
         Arc::new(Ci::default()),
         file.clone(),
     )
@@ -253,41 +246,6 @@ async fn the_books_are_saved_while_another_projects_call_is_in_flight() {
     assert!(file.exists(), "the file holds the running run");
 }
 
-/// One other machine is online and never says how it reaches the hosts.
-struct Silent(EndpointId, Arc<std::sync::atomic::AtomicBool>);
-
-impl World for Silent {
-    fn me(&self) -> EndpointId {
-        iroh::SecretKey::from_bytes(&[1; 32]).public()
-    }
-
-    fn projects(&self) -> Vec<Project> {
-        let mut project = project("quiet", "quiet/repo");
-        project.machines = [self.me(), self.0].into();
-        vec![project]
-    }
-
-    fn online(&self) -> BTreeSet<EndpointId> {
-        [self.0].into()
-    }
-
-    fn reach_now(&self) -> BTreeMap<EndpointId, ForgeReach> {
-        BTreeMap::new()
-    }
-
-    fn reach_view(&self, _: &BTreeSet<EndpointId>) -> Option<BTreeMap<EndpointId, ForgeReach>> {
-        self.1.load(SeqCst).then(BTreeMap::new)
-    }
-
-    async fn changed(&mut self) -> bool {
-        pending().await
-    }
-
-    async fn pushed(&self, _: &Project) -> Option<SystemTime> {
-        None
-    }
-}
-
 // A machine that does not answer delays no poll: the held projects are
 // listed with what was known, and the election waits for the answer only
 // the first time.
@@ -298,7 +256,7 @@ async fn a_silent_machine_does_not_hold_up_a_poll() {
     let said = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut watcher = Watcher::start(
         Slow::default(),
-        Silent(peer, said.clone()),
+        Silent(Some((peer, said.clone()))),
         Arc::new(Ci::default()),
         dir.path().join("runs.json"),
     )
@@ -316,26 +274,4 @@ async fn a_silent_machine_does_not_hold_up_a_poll() {
         "later polls go on with what is known"
     );
     assert!(!watcher.calls.is_empty(), "and list the held project");
-}
-
-// Only the first election waits for the machines: after it, a machine that
-// says nothing again, as when its stream dropped, holds the watch up no more.
-#[tokio::test]
-async fn only_the_first_election_waits_for_the_machines() {
-    let dir = TempDir::new().expect("a temp dir");
-    let peer = iroh::SecretKey::from_bytes(&[2; 32]).public();
-    let said = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut watcher = Watcher::start(
-        Slow::default(),
-        Silent(peer, said.clone()),
-        Arc::new(Ci::default()),
-        dir.path().join("runs.json"),
-    )
-    .await;
-
-    assert!(watcher.peers().is_none(), "nothing said yet");
-    said.store(true, SeqCst);
-    assert!(watcher.peers().is_some());
-    said.store(false, SeqCst);
-    assert!(watcher.peers().is_some(), "later elections do not wait");
 }

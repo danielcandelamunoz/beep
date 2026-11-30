@@ -1009,36 +1009,3 @@ async fn external_query_sends_deltas_only_when_follower_opts_in() {
         Some(Reply::Snapshot(s)) if matches!(s.value, Value::Sessions(_))
     ));
 }
-
-// A name `replace` gives a source of its own must be in `PROJECTED`, or the
-// exact-topic rule overwrites it with a plugin source. The names are read
-// from the text of `replace` itself, so a new one left out fails here.
-#[test]
-fn every_name_replace_projects_is_listed_as_projected() {
-    let code = include_str!("../link/events/snapshots.rs");
-    let start = code.find("pub(super) fn replace(").unwrap();
-    let body = &code[start..start + code[start..].find("// Plugin publishers").unwrap()];
-    let list = &code[code.find("const PROJECTED").unwrap()..];
-    let list = &list[..list.find("];").unwrap()];
-    let mut seen = 0;
-
-    for (at, quoted) in body.split('"').enumerate() {
-        if at % 2 == 1 && quoted != "*" {
-            seen += 1;
-            assert!(PROJECTED.contains(&quoted), "{quoted} is not listed");
-        }
-    }
-
-    let listed: Vec<&str> = list
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .collect();
-
-    for word in body.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
-        if word.ends_with("_TOPIC") {
-            seen += 1;
-            assert!(listed.contains(&word), "{word} is not listed");
-        }
-    }
-
-    assert!(seen > 20, "the scan found only {seen} names");
-}

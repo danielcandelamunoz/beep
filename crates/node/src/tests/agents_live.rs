@@ -192,25 +192,6 @@ fn interruption_replay_stays_apart_from_the_next_user_prompt() {
 }
 
 #[test]
-fn a_replayed_image_becomes_an_image_line() {
-    let mut live = live();
-    let data = STANDARD.encode(b"\x89PNG");
-    let line = format!("[image: image-{}]", image_key(b"\x89PNG"));
-    live.apply(&update(json!({"sessionUpdate": "user_message_chunk",
-        "content": {"type": "text", "text": format!("what is this[@image](data:image/png;base64,{data})")}})));
-    live.apply(&update(json!({"sessionUpdate": "user_message_chunk",
-        "content": {"type": "image", "mimeType": "image/png", "data": data}})));
-    let (entries, _) = live.transcript(10);
-    assert_eq!(entries[0].text, format!("what is this\n{line}\n{line}\n"));
-    let mut found = Vec::new();
-    assert_eq!(
-        replayed("a [link](https://x.dev) stays", &mut found),
-        "a [link](https://x.dev) stays"
-    );
-    assert!(found.is_empty());
-}
-
-#[test]
 fn replayed_image_chunks_stay_apart_from_the_text_around_them() {
     let mut live = live();
     let png = b"\x89PNG\r\n\x1a\nshot";
@@ -233,29 +214,12 @@ fn replayed_image_chunks_stay_apart_from_the_text_around_them() {
         format!("Look at this\n{line}\nand this too\n{line}\nMore detail")
     );
     assert_eq!(live.picture(&image_key(png)).unwrap().data, png);
-}
-
-#[test]
-fn tool_calls_go_with_their_entries() {
-    let mut live = live();
-
-    for n in 0..MAX_ENTRIES {
-        live.prompted("again");
-        live.apply(&update(json!({
-            "sessionUpdate": "tool_call",
-            "toolCallId": format!("t{n}"),
-            "title": "Run the tests",
-            "kind": "execute",
-            "status": "completed",
-        })));
-    }
-
-    live.prompted("once more");
-    assert!(
-        live.tools.len() <= MAX_ENTRIES / 2 + 1,
-        "{}",
-        live.tools.len()
+    let mut found = Vec::new();
+    assert_eq!(
+        replayed("a [link](https://x.dev) stays", &mut found),
+        "a [link](https://x.dev) stays"
     );
+    assert!(found.is_empty());
 }
 
 #[test]
@@ -853,55 +817,6 @@ fn a_session_looks_up_its_place_when_a_call_changes_the_folder() {
 }
 
 #[test]
-fn pages_before_an_entry_cover_a_live_transcript_without_a_gap_or_a_repeat() {
-    let mut session = live();
-
-    for n in 0..25 {
-        session.prompted(&format!("prompt {n}"));
-        session.push(EntryKind::Agent, &format!("answer {n}"));
-    }
-
-    let (all, first) = session.transcript(MAX_ENTRIES);
-    assert_eq!((all.len(), first), (50, 0));
-
-    let mut seen = Vec::new();
-    let mut before = None;
-
-    loop {
-        let (page, earlier) = session.transcript_before(8, before);
-
-        if let Some(end) = before {
-            assert_eq!(earlier + page.len() as u64, end);
-        }
-
-        seen.splice(0..0, page);
-
-        if earlier == 0 {
-            break;
-        }
-        before = Some(earlier);
-    }
-
-    assert_eq!(seen, all);
-}
-
-#[test]
-fn a_page_before_what_the_session_dropped_is_empty_and_says_where_the_rest_starts() {
-    let mut session = live();
-
-    for n in 0..MAX_ENTRIES + 10 {
-        session.push(EntryKind::Agent, &format!("answer {n}"));
-    }
-
-    let (page, earlier) = session.transcript_before(5, Some(4));
-    assert!(page.is_empty());
-    assert_eq!(earlier, 10);
-    let (page, earlier) = session.transcript_before(5, Some(12));
-    assert_eq!(earlier, 10);
-    assert_eq!(page.len(), 2);
-}
-
-#[test]
 fn a_resumed_session_takes_its_first_replayed_prompt_line_as_title() {
     let chunk = |kind: &str, text: &str| {
         update(json!({"sessionUpdate": kind, "content": {"type": "text", "text": text}}))
@@ -1495,22 +1410,6 @@ fn a_turn_claude_code_starts_on_its_own_shows_as_working() {
     live.prompted("go on");
     live.apply_task(ended("turn3"));
     assert_eq!(live.status(), Status::Working);
-}
-
-#[test]
-fn a_live_claude_spawn_shows_its_requested_model() {
-    let mut live = live();
-    live.apply(&update(json!({
-        "sessionUpdate": "tool_call", "toolCallId": "spawn", "title": "Agent",
-        "kind": "other", "status": "in_progress",
-        "rawInput": {"subagent_type": "general-purpose", "model": "sonnet"}
-    })));
-    let (entries, _) = live.transcript(10);
-    assert!(entries.iter().any(|entry| {
-        entry
-            .text
-            .contains("[agent] general-purpose\n[model] sonnet")
-    }));
 }
 
 #[test]

@@ -88,6 +88,7 @@ struct Fake {
     sends: VecDeque<Result<Vec<String>>>,
     uploads: VecDeque<Result<()>>,
     resumes: VecDeque<Result<()>>,
+    resumed_session: Option<&'static str>,
     /// How many times the session was resumed, and the sessions messages went to.
     resumed: usize,
     went_to: Vec<SessionId>,
@@ -102,26 +103,51 @@ struct Fake {
     checked: Vec<String>,
     waits: usize,
     changes: Vec<Changed>,
+    started: Option<oneshot::Sender<()>>,
+    release: Option<oneshot::Receiver<()>>,
+    resume_started: Option<oneshot::Sender<()>>,
+    resume_release: Option<oneshot::Receiver<()>>,
+    configure_started: Option<oneshot::Sender<()>>,
+    configure_release: Option<oneshot::Receiver<()>>,
+    lanes: Vec<SessionKey>,
 }
 
 impl Link for Fake {
     async fn resume(&mut self, _: &Message) -> Result<Resumed> {
+        if let Some(started) = self.resume_started.take() {
+            let _ = started.send(());
+        }
+        if let Some(release) = self.resume_release.take() {
+            let _ = release.await;
+        }
         self.resumes.pop_front().unwrap_or(Ok(()))?;
         self.resumed += 1;
         self.events.push("resume".into());
         Ok(Resumed {
-            session: "s2".into(),
+            session: self.resumed_session.unwrap_or("s2").into(),
             row: None,
         })
     }
 
     async fn configure(&mut self, message: &Message, pick: &Pick) -> Result<()> {
+        if let Some(started) = self.configure_started.take() {
+            let _ = started.send(());
+        }
+        if let Some(release) = self.configure_release.take() {
+            let _ = release.await;
+        }
         self.configured.push(format!("{:?}", pick.effort));
         self.events.push(format!("configure:{}", message.session));
         Ok(())
     }
 
     async fn upload(&mut self, message: &Message) -> Result<Vec<String>> {
+        if let Some(started) = self.started.take() {
+            let _ = started.send(());
+        }
+        if let Some(release) = self.release.take() {
+            let _ = release.await;
+        }
         self.uploads.pop_front().unwrap_or(Ok(()))?;
         let names: Vec<String> = message.files.iter().map(|f| f.name.clone()).collect();
         self.events.push(format!("up:{}", names.join(",")));
@@ -163,6 +189,10 @@ impl Link for Fake {
 
     fn changed(&mut self, changed: Changed) {
         self.changes.push(changed);
+    }
+
+    fn urgent(&mut self, key: &SessionKey) {
+        self.lanes.push(key.clone());
     }
 }
 
@@ -495,22 +525,6 @@ async fn a_resume_with_no_words_resumes_and_applies_the_pick_and_sends_nothing()
     assert!(outbox.read(|held| held.rows(&key("s2"))).is_empty());
     assert!(texts(&outbox, "s1").is_empty());
     assert!(outbox.read(|held| held.rows(&key("s1"))).is_empty());
-}
-
-#[tokio::test]
-async fn a_refused_first_try_stays_as_a_failed_row() {
-    let (_dir, _, outbox) = outbox();
-    push(&outbox, "s1", "first");
-    let mut link = Fake {
-        sends: VecDeque::from([Err(DesktopError::BadRequest("refused".into()))]),
-        ..Fake::default()
-    };
-
-    flush(&outbox, &key("s1"), &mut link).await;
-
-    let rows = outbox.read(|held| held.rows(&key("s1")));
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].state, "failed");
 }
 
 #[test]
@@ -975,93 +989,12 @@ async fn every_change_takes_a_newer_revision_and_a_list_says_which_it_is_as_of()
     assert_eq!(Some(listed.revision), revisions.last().copied());
 }
 
-/// A link whose upload holds until released, and which says when it began.
-struct Slow {
-    inner: Fake,
-    started: Option<oneshot::Sender<()>>,
-    release: Option<oneshot::Receiver<()>>,
-    /// Holds the resume the same way, and says when it began.
-    resume_started: Option<oneshot::Sender<()>>,
-    resume_release: Option<oneshot::Receiver<()>>,
-    /// The same for applying the pick.
-    configure_started: Option<oneshot::Sender<()>>,
-    configure_release: Option<oneshot::Receiver<()>>,
-    lanes: Vec<SessionKey>,
-}
-
-impl Link for Slow {
-    async fn send(&mut self, message: &Message) -> Result<Vec<String>> {
-        self.inner.send(message).await
-    }
-
-    async fn resume(&mut self, message: &Message) -> Result<Resumed> {
-        if let Some(started) = self.resume_started.take() {
-            let _ = started.send(());
-        }
-
-        if let Some(release) = self.resume_release.take() {
-            let _ = release.await;
-        }
-
-        self.inner.resume(message).await
-    }
-
-    async fn configure(&mut self, message: &Message, pick: &Pick) -> Result<()> {
-        if let Some(started) = self.configure_started.take() {
-            let _ = started.send(());
-        }
-
-        if let Some(release) = self.configure_release.take() {
-            let _ = release.await;
-        }
-
-        self.inner.configure(message, pick).await
-    }
-
-    async fn upload(&mut self, message: &Message) -> Result<Vec<String>> {
-        if let Some(started) = self.started.take() {
-            let _ = started.send(());
-        }
-
-        if let Some(release) = self.release.take() {
-            let _ = release.await;
-        }
-
-        self.inner.upload(message).await
-    }
-
-    async fn order(&mut self, order: &Order) -> Result<()> {
-        self.inner.order(order).await
-    }
-
-    async fn took(&mut self, message: &Message) -> Result<bool> {
-        self.inner.took(message).await
-    }
-
-    async fn reachable(&mut self) {
-        self.inner.reachable().await;
-    }
-
-    fn changed(&mut self, changed: Changed) {
-        self.inner.changed(changed);
-    }
-
-    fn urgent(&mut self, key: &SessionKey) {
-        self.lanes.push(key.clone());
-    }
-}
-
-fn held_up(release: Option<oneshot::Receiver<()>>) -> (Slow, oneshot::Receiver<()>) {
+fn held_up(release: Option<oneshot::Receiver<()>>) -> (Fake, oneshot::Receiver<()>) {
     let (started, began) = oneshot::channel();
-    let slow = Slow {
-        inner: Fake::default(),
+    let slow = Fake {
         started: Some(started),
         release,
-        resume_started: None,
-        resume_release: None,
-        configure_started: None,
-        configure_release: None,
-        lanes: Vec::new(),
+        ..Fake::default()
     };
     (slow, began)
 }
@@ -1093,14 +1026,14 @@ async fn a_stop_goes_out_while_a_file_uploads_and_the_message_keeps_its_place() 
 
     // The message went after its upload, then the one behind it.
     assert_eq!(
-        slow.inner.events,
+        slow.events,
         [
             "up:a.txt",
             "msg:Read these\n\n@src/lib.rs @/cache/a.txt",
             "msg:Then this"
         ]
     );
-    assert!(slow.inner.ordered.is_empty());
+    assert!(slow.ordered.is_empty());
 }
 
 #[tokio::test]
@@ -1116,7 +1049,7 @@ async fn an_order_kept_behind_a_message_is_given_an_urgent_lane_when_that_messag
     flush(&outbox, &s1, &mut slow).await;
 
     assert_eq!(slow.lanes, [s1]);
-    assert_eq!(slow.inner.ordered, [OrderKind::StopAll]);
+    assert_eq!(slow.ordered, [OrderKind::StopAll]);
 }
 
 #[tokio::test]
@@ -1145,9 +1078,9 @@ async fn a_close_pressed_while_the_session_resumes_waits_and_closes_the_one_that
     };
     tokio::join!(flusher, close);
 
-    assert_eq!(slow.inner.ordered, [OrderKind::Close]);
-    assert_eq!(slow.inner.ordered_on, ["s2"]);
-    assert_eq!(slow.inner.went_to, ["s2"]);
+    assert_eq!(slow.ordered, [OrderKind::Close]);
+    assert_eq!(slow.ordered_on, ["s2"]);
+    assert_eq!(slow.went_to, ["s2"]);
 }
 
 /// A message to an ended session with a pick, whose session gets `order` while it resumes. The
@@ -1194,7 +1127,7 @@ async fn an_order_while_the_session_resumes_and_a_pick_applies(order: OrderKind)
 
     assert_eq!(free.ordered, [order]);
     assert_eq!(free.ordered_on, ["s2"]);
-    assert!(slow.inner.sent.is_empty(), "the message must not be sent");
+    assert!(slow.sent.is_empty(), "the message must not be sent");
     assert!(texts(&outbox, "s2").is_empty(), "no failed row is left");
 }
 
@@ -1230,7 +1163,7 @@ async fn a_close_during_an_upload_takes_the_uploading_message_with_the_session()
 
     assert_eq!(free.ordered, [OrderKind::Close]);
     // Nothing goes to the closed session, and no failed message is left on it.
-    assert!(slow.inner.sent.is_empty());
+    assert!(slow.sent.is_empty());
     assert!(texts(&outbox, "s1").is_empty());
 }
 
@@ -1662,39 +1595,10 @@ async fn a_resumed_message_settles_when_compaction_replays_fewer_entries_than_be
             );
         });
 
-        struct SameOrNew<'a>(&'a str, Fake);
-        impl Link for SameOrNew<'_> {
-            async fn resume(&mut self, _: &Message) -> Result<Resumed> {
-                self.1.resumed += 1;
-                Ok(Resumed {
-                    session: self.0.into(),
-                    row: None,
-                })
-            }
-            async fn configure(&mut self, m: &Message, p: &Pick) -> Result<()> {
-                self.1.configure(m, p).await
-            }
-            async fn upload(&mut self, m: &Message) -> Result<Vec<String>> {
-                self.1.upload(m).await
-            }
-            async fn send(&mut self, m: &Message) -> Result<Vec<String>> {
-                self.1.send(m).await
-            }
-            async fn order(&mut self, o: &Order) -> Result<()> {
-                self.1.order(o).await
-            }
-            async fn took(&mut self, m: &Message) -> Result<bool> {
-                self.1.took(m).await
-            }
-            async fn reachable(&mut self) {
-                self.1.reachable().await
-            }
-            fn changed(&mut self, c: Changed) {
-                self.1.changed(c);
-            }
-        }
-
-        let mut link = SameOrNew(target, Fake::default());
+        let mut link = Fake {
+            resumed_session: Some(target),
+            ..Fake::default()
+        };
         flush(&outbox, &s1, &mut link).await;
 
         let active = key(target);

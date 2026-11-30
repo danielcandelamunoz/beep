@@ -19,7 +19,7 @@ async fn link() -> TeamLink {
         .await
         .expect("an endpoint");
 
-    TeamLink::new(endpoint, Arc::new(Forge))
+    TeamLink::new(endpoint, Arc::new(Forge::default()))
 }
 
 async fn answer(caller: &Caller, request: &Request) -> Reply {

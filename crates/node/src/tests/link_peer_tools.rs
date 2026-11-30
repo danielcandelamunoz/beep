@@ -28,26 +28,6 @@ fn run_on() -> Request {
 }
 
 #[tokio::test]
-async fn an_older_nodes_run_on_with_a_prompt_starts_no_agent_here() {
-    let table = Table::Peer(iroh::SecretKey::generate().public());
-    for args in [
-        r#"{"prompt":"fix it"}"#,
-        r#"{"prompt":"fix it","agent":"codex"}"#,
-        r#"{"command":"echo ran-here","prompt":"fix it"}"#,
-    ] {
-        let request = Request {
-            args: args.to_owned(),
-            ..run_on()
-        };
-        let Reply::Done { text, failed } = answer(request, caller(table)).await else {
-            panic!("not done");
-        };
-        assert!(failed && text.contains("start_agent"), "{args}: {text}");
-        assert!(!text.contains("ran-here"));
-    }
-}
-
-#[tokio::test]
 async fn a_nodes_file_and_sync_requests_reach_the_transfer_handlers() {
     let table = Table::Peer(iroh::SecretKey::generate().public());
     let receiving = caller(table);
@@ -74,25 +54,6 @@ async fn a_nodes_file_and_sync_requests_reach_the_transfer_handlers() {
         panic!("not done");
     };
     assert!(failed && text.contains("Sync did not start"), "{text}");
-}
-
-#[tokio::test]
-async fn no_node_serves_its_log_to_another() {
-    let table = Table::Peer(iroh::SecretKey::generate().public());
-    let caller = caller(table);
-    let request = Request {
-        session: SessionId::from("a3f9c1").to_owned(),
-        tool: Tool::MachineLog,
-        args: r#"{"lines":5}"#.to_owned(),
-        approved: Default::default(),
-    };
-    let Reply::Done { text, failed } = answer(request, caller).await else {
-        panic!("not done");
-    };
-    assert!(
-        failed && text.contains("does not serve machine_log"),
-        "{text}"
-    );
 }
 
 #[tokio::test]

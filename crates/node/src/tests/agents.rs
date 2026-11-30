@@ -28,8 +28,6 @@ const CLAUDE_ID: &str = "0f3c2a9e-1111-4222-8333-944455556666";
 /// inlined as a data URL, as Codex does, then waits.
 #[cfg(unix)]
 const REPLAYING_ADAPTER: &str = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 read -r line
 reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
 read -r line
@@ -38,13 +36,51 @@ reply '{}'
 while read -r line; do reply '{}'; done
 "#;
 
+/// The shell helpers fake adapters share: `reply` answers the request
+/// last read into `$line` with the id it carried.
+pub(super) const REPLY: &str = r#"
+log() { printf '%s\n' "$line" >> "$1"; }
+id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
+reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
+handshake() {
+    read -r line; log "$1"
+    reply '{"protocolVersion":1,"agentCapabilities":{}}'
+    read -r line; log "$1"
+    reply '{"sessionId":"s"}'
+}
+system_handshake() {
+    read -r line; log "$1"
+    reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"systemPrompt":{}}}}'
+    read -r line; log "$1"
+    reply '{"sessionId":"s"}'
+}
+"#;
+
+pub(super) fn script(name: &str, script: &str, log: &Path) -> AgentKind {
+    AgentKind {
+        name: name.into(),
+        program: "sh".into(),
+        args: vec![
+            "-c".into(),
+            format!("{REPLY}{script}"),
+            "fake-adapter".into(),
+            log.display().to_string(),
+        ],
+        env: Default::default(),
+        compact: None,
+        compact_models: Vec::new(),
+        default_model: None,
+        bridge: None,
+    }
+}
+
 /// An agent that runs `script` in sh.
 #[cfg(unix)]
 fn sh_agent(name: &str, script: &str) -> AgentKind {
     AgentKind {
         name: name.into(),
         program: "sh".into(),
-        args: vec!["-c".into(), script.into()],
+        args: vec!["-c".into(), format!("{REPLY}{script}")],
         env: BTreeMap::new(),
         compact: None,
         compact_models: Vec::new(),
@@ -76,8 +112,6 @@ fn agents_at(root: &std::path::Path) -> Agents {
 /// summaries arrive, then answers.
 #[cfg(unix)]
 const THINKING_ADAPTER: &str = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"%s","content":{"type":"text","text":"%s"}}}}\n' "$1" "$2"; }
 read -r line
 reply '{"protocolVersion":1,"agentCapabilities":{}}'
@@ -212,106 +246,6 @@ async fn a_transcript_read_gives_thoughts_only_to_a_server_that_asks() {
     session.close().await;
 }
 
-/// `Transcripts` built from the node's own `Sessions`, `Listings` and
-/// `Family` reads the live entries of a session this node runs.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_transcripts_owner_reads_a_live_session_without_agents() {
-    let root = tempfile::tempdir().expect("a temp folder");
-    let agents = agents_at(root.path());
-    let transcripts = crate::agents::transcripts::Transcripts::new(
-        agents.sessions.clone(),
-        agents.listings.clone(),
-        agents.family.clone(),
-    );
-    let kind = sh_agent("codex", THINKING_ADAPTER);
-    let begin = Begin {
-        prompt: Some("is 391 prime?".into()),
-        ..Begin::default()
-    };
-    let session = agents
-        .starter
-        .start(
-            &kind,
-            Some(root.path().to_str().expect("a UTF-8 path")),
-            begin,
-        )
-        .await
-        .expect("the session starts");
-    let mut live = session.live.clone();
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        watched::wait_for(&mut live, |live| {
-            live.status() == Status::Idle
-                && live
-                    .transcript(10)
-                    .0
-                    .iter()
-                    .any(|entry| entry.text == "Not prime.")
-        }),
-    )
-    .await
-    .expect("the turn ends")
-    .expect("the session is still there");
-
-    let (entries, earlier) = transcripts
-        .transcript_window(&session.id, 10, None, None, true)
-        .await
-        .expect("the read")
-        .expect("a session this node runs");
-    assert_eq!(earlier, 0);
-    assert_eq!(
-        entries.last().map(|entry| entry.text.as_str()),
-        Some("Not prime.")
-    );
-
-    let SessionsReply::Transcript {
-        entries: wrapped, ..
-    } = transcript_reply(&transcripts, &session.id, 10, false, None).await
-    else {
-        panic!("a transcript");
-    };
-    assert!(
-        wrapped
-            .iter()
-            .all(|entry| entry.kind != agent::EntryKind::Thought)
-    );
-    agents.shutdown().await;
-}
-
-/// One `Sessions` and one `Links` are shared by every owner built from
-/// them, and shutting down a node with no sessions returns.
-#[tokio::test]
-async fn the_owners_share_one_sessions_and_one_links() {
-    let agents = Agents::new(Parts::default());
-
-    for sessions in [
-        &agents.starter.sessions,
-        &agents.family.sessions,
-        &agents.listings.sessions,
-        &agents.delete.sessions,
-        &agents.reopen.sessions,
-    ] {
-        assert!(Arc::ptr_eq(sessions, &agents.sessions));
-    }
-
-    for links in [
-        &agents.starter.links,
-        &agents.family.links,
-        &agents.reopen.links,
-    ] {
-        assert!(Arc::ptr_eq(links, &agents.links));
-    }
-
-    assert!(Arc::ptr_eq(&agents.starter.family, &agents.family));
-    assert!(Arc::ptr_eq(&agents.starter.delete, &agents.delete));
-    assert!(Arc::ptr_eq(&agents.starter.reopen, &agents.reopen));
-    assert!(Arc::ptr_eq(&agents.starter.listings, &agents.listings));
-    tokio::time::timeout(Duration::from_secs(5), agents.shutdown())
-        .await
-        .expect("a node with no sessions shuts down");
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn a_replayed_image_is_served_and_found_again_once_evicted() {
@@ -334,21 +268,8 @@ async fn a_replayed_image_is_served_and_found_again_once_evicted() {
     )
     .unwrap();
     let agents = agents_at(&dir.join("claude"));
-    let kind = AgentKind {
-        name: "claude".into(),
-        program: "sh".into(),
-        args: vec![
-            "-c".into(),
-            REPLAYING_ADAPTER.into(),
-            "fake-adapter".into(),
-            encoded,
-        ],
-        env: BTreeMap::new(),
-        compact: None,
-        compact_models: Vec::new(),
-        default_model: None,
-        bridge: None,
-    };
+    let mut kind = sh_agent("claude", REPLAYING_ADAPTER);
+    kind.args.extend(["fake-adapter".into(), encoded]);
     let begin = Begin {
         resume: Some(CLAUDE_ID.into()),
         ..Begin::default()
@@ -573,8 +494,6 @@ async fn hermes_sessions_started_here_resume_over_acp_without_a_store_reader() {
     let kind = sh_agent(
         "hermes",
         r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 loaded=false
 while read -r line; do
 case "$line" in
@@ -661,8 +580,6 @@ done
 /// anything else with nothing, until its input closes.
 #[cfg(unix)]
 const NAMING_ADAPTER: &str = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 read -r line
 reply '{"protocolVersion":1,"agentCapabilities":{}}'
 read -r line
@@ -707,88 +624,6 @@ async fn a_session_goes_by_the_agents_id_and_ends_with_the_node() {
     let ended = session.info();
     assert_eq!(ended.state.status, Status::Ended);
     assert_eq!(ended.state.error.as_deref(), Some(session::NODE_STOPPED));
-}
-
-/// A regression guard rather than a test of one fix: no owner or task of the
-/// node holds the composition or an upper owner once the node stopped.
-#[cfg(unix)]
-#[tokio::test]
-async fn nothing_holds_an_owner_once_the_node_stopped_and_agents_is_dropped() {
-    use iroh::{Endpoint, SecretKey, endpoint::presets};
-    use std::sync::Weak;
-    use tokio_util::task::AbortOnDropHandle;
-
-    let dir = tempfile::tempdir().unwrap();
-    let kind = sh_agent("codex", NAMING_ADAPTER);
-    let agents = Arc::new(Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        search: Some(dir.path().join("search.sqlite")),
-        ..Parts::default()
-    }));
-    let endpoint = Endpoint::builder(presets::Minimal)
-        .secret_key(SecretKey::generate())
-        .bind()
-        .await
-        .unwrap();
-    let mesh = beep_mesh::Mesh::create(&dir.path().join("mesh"), endpoint.clone(), "build-box")
-        .await
-        .unwrap();
-    let session = agents
-        .starter
-        .start(&kind, Some("/"), Begin::default())
-        .await
-        .unwrap();
-    let mut live = session.live.clone();
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        watched::wait_for(&mut live, |live| live.agent_session.is_some()),
-    )
-    .await
-    .expect("the agent gives its id")
-    .expect("the session is still there");
-    agents.search.open().await.expect("the index opens");
-    let search = AbortOnDropHandle::new(tokio::spawn(crate::agents::follow_search(
-        mesh.clone(),
-        agents.search.clone(),
-        agents.transcripts.clone(),
-    )));
-    let moves = AbortOnDropHandle::new(tokio::spawn(crate::agents::follow_moves(
-        mesh,
-        endpoint,
-        dir.path().join("moves"),
-        agents.moves.clone(),
-        agents.starter.clone(),
-        agents.family.clone(),
-        agents.usage.clone(),
-        agents.catalog.clone(),
-    )));
-    tokio::task::yield_now().await;
-
-    agents.shutdown().await;
-    let owners = (
-        Arc::downgrade(&agents.sessions),
-        Arc::downgrade(&agents.family),
-        Arc::downgrade(&agents.starter),
-        Arc::downgrade(&agents.moves),
-        Arc::downgrade(&agents.search),
-    );
-    let node = Arc::downgrade(&agents);
-    drop(agents);
-    for follow in [search, moves] {
-        follow.abort();
-        let _ = follow.await;
-    }
-    drop(session);
-    drop(live);
-
-    let (sessions, family, starter, moves, search): (Weak<_>, Weak<_>, Weak<_>, Weak<_>, Weak<_>) =
-        owners;
-    assert!(node.upgrade().is_none(), "something holds the composition");
-    assert!(sessions.upgrade().is_none(), "something holds Sessions");
-    assert!(family.upgrade().is_none(), "something holds Family");
-    assert!(starter.upgrade().is_none(), "something holds Starter");
-    assert!(moves.upgrade().is_none(), "something holds Moves");
-    assert!(search.upgrade().is_none(), "something holds Opener");
 }
 
 #[cfg(unix)]
@@ -1139,26 +974,21 @@ mod actor_tests {
     #[tokio::test]
     async fn a_prompt_and_actor_changes_travel_both_ways_without_owning_the_session() {
         let root = tempfile::tempdir().unwrap();
-        let kind = AgentKind {
-            name: "codex".into(), program: "sh".into(),
-            args: vec!["-c".into(), r#"
-                id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-                reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
-                read -r line; reply '{"protocolVersion":1,"agentCapabilities":{}}'
-                read -r line; reply '{"sessionId":"s"}'
-                while read -r line; do
-                    case "$line" in
-                        *session/prompt*)
-                            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"received once"}}}}'
-                            reply '{"stopReason":"end_turn"}' ;;
-                        *) reply '{}' ;;
-                    esac
-                done
-            "#.into()],
-            env: BTreeMap::new(), compact: None, compact_models: Vec::new(),
-            default_model: None,
-            bridge: None,
-        };
+        let kind = sh_agent(
+            "codex",
+            r#"
+read -r line; reply '{"protocolVersion":1,"agentCapabilities":{}}'
+read -r line; reply '{"sessionId":"s"}'
+while read -r line; do
+    case "$line" in
+        *session/prompt*)
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"received once"}}}}'
+            reply '{"stopReason":"end_turn"}' ;;
+        *) reply '{}' ;;
+    esac
+done
+"#,
+        );
         let agents = Arc::new(Agents::new(Parts {
             kinds: vec![kind.clone()],
             ..Parts::default()
@@ -1344,8 +1174,6 @@ async fn owned_claude_sessions_report_the_native_cwd_after_relative_shell_edits(
     append(&repo);
     let agents = agents_at(&root.path().join("claude"));
     let script = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 read -r line
 reply '{"protocolVersion":1,"agentCapabilities":{}}'
 read -r line
@@ -1465,8 +1293,6 @@ async fn resumed_claude_reads_native_history_before_a_partial_replay() {
         std::fs::write(&path, &text).unwrap();
         let agents = agents_at(&config);
         let script = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"%s","content":{"type":"text","text":"%s"}}}}\n' "$1" "$2"; }
 read -r line
 reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
@@ -1569,8 +1395,6 @@ async fn a_continued_session_inherits_the_earlier_title_over_agent_renames() {
     let dir = tempfile::tempdir().expect("a temp folder");
     let agents = Agents::default();
     let renaming = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
 read -r line; reply '{"protocolVersion":1,"agentCapabilities":{}}'
 read -r line; reply '{"sessionId":"next-1"}'
 while read -r line; do

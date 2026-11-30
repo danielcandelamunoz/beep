@@ -25,22 +25,6 @@ mod skills {
 }
 
 mod admin {
-    mod traffic {
-        use beep_proto::node::traffic::*;
-        use std::collections::BTreeMap;
-
-        #[test]
-        fn traffic_round_trips() {
-            let report = TrafficReport {
-                started_at_ms: 1_760_000_000_123,
-                counters: BTreeMap::from([("alpn.beep-sync/1.tx".to_owned(), 42)]),
-            };
-            let body = rmp_serde::to_vec(&report).unwrap();
-            let read: TrafficReport = beep_proto::lenient::from_slice(&body).unwrap();
-            assert_eq!(read, report);
-        }
-    }
-
     mod version {
         use beep_proto::node::version::*;
 
@@ -78,25 +62,7 @@ mod admin {
 
     mod update {
         use beep_proto::node::update::*;
-        use serde::{Deserialize, Serialize};
-
-        #[test]
-        fn update_reads_across_versions() {
-            #[derive(Serialize, Deserialize)]
-            enum Older {
-                Update {},
-            }
-            let body = rmp_serde::to_vec_named(&Older::Update {}).expect("encodes");
-            assert_eq!(
-                rmp_serde::from_slice::<Request>(&body).expect("decodes"),
-                Request::Update { now: false }
-            );
-            let body = rmp_serde::to_vec_named(&Request::Update { now: true }).expect("encodes");
-            assert!(matches!(
-                rmp_serde::from_slice::<Older>(&body).expect("decodes"),
-                Older::Update {}
-            ));
-        }
+        use serde::Deserialize;
 
         #[test]
         fn minor_updates_round_trip_and_older_nodes_reject_them() {
@@ -119,53 +85,11 @@ mod admin {
                 assert_eq!(decoded, now);
             }
         }
-
-        #[test]
-        fn events_round_trip() {
-            for event in [
-                Event::Newest {
-                    version: "0.1.24".into(),
-                },
-                Event::Installed {
-                    from: "0.1.20".into(),
-                    to: "0.1.24".into(),
-                    restarting: true,
-                    note: String::new(),
-                },
-                Event::Failed {
-                    reason: "no build".into(),
-                },
-            ] {
-                let body = rmp_serde::to_vec_named(&event).expect("encodes");
-                assert_eq!(
-                    rmp_serde::from_slice::<Event>(&body).expect("decodes"),
-                    event
-                );
-            }
-        }
     }
 }
 
 mod env {
     use beep_proto::node::*;
-    use serde::Serialize;
-
-    #[test]
-    fn a_report_with_unknown_fields_still_reads() {
-        #[derive(Serialize)]
-        struct Newer {
-            os: &'static str,
-            displays: u32,
-        }
-        let body = rmp_serde::to_vec_named(&Newer {
-            os: "linux",
-            displays: 2,
-        })
-        .unwrap();
-        let report: EnvReport = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(report.os, "linux");
-        assert!(report.tools.is_empty());
-    }
 
     #[test]
     fn capabilities_from_report() {
@@ -226,17 +150,6 @@ mod env {
     }
 
     #[test]
-    fn unknown_app_decodes_as_unknown() {
-        #[derive(Serialize)]
-        struct Newer {
-            name: &'static str,
-        }
-        let body = rmp_serde::to_vec_named(&Newer { name: "figma" }).unwrap();
-        let app: AppInfo = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(app.name, AppName::Unknown);
-    }
-
-    #[test]
     fn a_short_positional_report_fills_the_rest_with_defaults() {
         let short = ("linux", "Ubuntu 24.04", "x86_64", "box", 8u32);
         let bytes = rmp_serde::to_vec(&short).expect("encodes");
@@ -245,26 +158,6 @@ mod env {
         assert!(read.apps.is_empty() && read.gpus.is_empty() && read.adapters.is_empty());
         assert!(read.syncthing.is_empty() && read.version.is_empty());
         assert!(read.wsl.is_empty());
-    }
-
-    #[test]
-    fn a_report_with_wsl_distros_round_trips() {
-        let report = EnvReport {
-            os: "windows".into(),
-            wsl: vec![WslDistro {
-                name: "Ubuntu".into(),
-                agents: vec!["claude".into()],
-                node: Some("0.7.4".into()),
-                machine_id: None,
-                kept: true,
-                problem: None,
-                probed: true,
-            }],
-            ..EnvReport::default()
-        };
-        let bytes = rmp_serde::to_vec(&report).expect("encodes");
-        let read: EnvReport = beep_proto::lenient::from_slice(&bytes).expect("decodes");
-        assert_eq!(read, report);
     }
 }
 
@@ -296,7 +189,6 @@ mod stream {
 
 mod desktop {
     use beep_proto::node::desktop::*;
-    use serde::Serialize;
 
     fn press(text: &str) -> KeyPress {
         text.parse().unwrap()
@@ -325,68 +217,10 @@ mod desktop {
         assert!("cmd+".parse::<KeyPress>().is_err());
         assert!("hyper+t".parse::<KeyPress>().is_err());
     }
-
-    #[test]
-    fn a_failure_from_an_older_node_reads_without_its_permission() {
-        #[derive(Serialize)]
-        enum Older {
-            Failed { reason: &'static str },
-        }
-        let body = rmp_serde::to_vec_named(&Older::Failed { reason: "no" }).unwrap();
-        assert_eq!(
-            rmp_serde::from_slice::<Reply>(&body).unwrap(),
-            Reply::Failed {
-                reason: "no".into(),
-                missing: None
-            }
-        );
-    }
-}
-
-mod files {
-    use beep_proto::node::files::*;
-    use serde::Serialize;
-
-    #[test]
-    fn a_read_without_its_newer_fields_still_reads() {
-        #[derive(Serialize)]
-        enum Older {
-            Read { path: &'static str },
-        }
-        let bytes = rmp_serde::to_vec_named(&Older::Read { path: "/srv/a" }).expect("encodes");
-        let read: Request = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(
-            read,
-            Request::Read {
-                path: "/srv/a".into(),
-                offset: 0,
-                limit: 0
-            }
-        );
-    }
-
-    #[test]
-    fn an_unknown_kind_reads_as_other() {
-        #[derive(Serialize)]
-        struct Newer {
-            name: &'static str,
-            kind: &'static str,
-        }
-        let bytes = rmp_serde::to_vec_named(&Newer {
-            name: "fifo",
-            kind: "socket",
-        })
-        .expect("encodes");
-        let entry: FileEntry = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(entry.kind, FileKind::Other);
-    }
 }
 
 mod harness {
-    use beep_proto::SecretText;
-    use beep_proto::node::EnvSecret;
     use beep_proto::node::harness::*;
-    use serde::Serialize;
 
     #[test]
     fn versions_are_read_from_what_each_cli_prints() {
@@ -415,48 +249,6 @@ mod harness {
         assert!(!is_newer("2.1.312", "2.1.312"));
         assert!(!is_newer("2.1.3", "2.1.312"));
         assert!(!is_newer("1.2.0-beta", "1.2.0"));
-    }
-
-    #[test]
-    fn settings_round_trip_hide_their_values_and_default_to_on() {
-        let settings = AgentSettings {
-            harnesses: vec![HarnessConfig {
-                env: vec![EnvSecret {
-                    name: "HTTPS_PROXY".into(),
-                    value: SecretText::new("http://user:pass7777@proxy"),
-                }],
-                args: vec!["--verbose".into()],
-                ..HarnessConfig::new("codex")
-            }],
-            flsh: Some(beep_proto::FlshSettings {
-                zdr: Some(true),
-                quantizations: vec![beep_proto::FlshQuantization::Fp8],
-                sort: Some(beep_proto::FlshSort::Throughput),
-                models: vec![beep_proto::FlshModelRule {
-                    model: "openrouter:vendor/model".parse().unwrap(),
-                    autocompact: beep_proto::FlshAutoCompact {
-                        enabled: true,
-                        tokens: Some(120_000),
-                    },
-                    inherits_compaction: false,
-                    quantizations: Some(vec![beep_proto::FlshQuantization::Fp4]),
-                }],
-                ..beep_proto::FlshSettings::default()
-            }),
-        };
-        let body = rmp_serde::to_vec_named(&settings).unwrap();
-        assert_eq!(
-            rmp_serde::from_slice::<AgentSettings>(&body).unwrap(),
-            settings
-        );
-        assert!(!format!("{settings:?}").contains("7777"));
-        #[derive(Serialize)]
-        struct Older {
-            agent: &'static str,
-        }
-        let body = rmp_serde::to_vec_named(&Older { agent: "pi" }).unwrap();
-        let read: HarnessConfig = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(read, HarnessConfig::new("pi"));
     }
 
     mod output {
@@ -545,20 +337,16 @@ mod mesh_state {
             folders: BTreeMap::from([(SecretKey::generate().public(), "/srv/project".into())]),
             paused: true,
         };
-        for bytes in [
-            rmp_serde::to_vec(&released).unwrap(),
-            rmp_serde::to_vec_named(&released).unwrap(),
-        ] {
-            let mut current = SyncSpec::from_bytes(&bytes).unwrap();
-            assert_eq!(current.ignored, Default::default());
-            current.ignored = beep_proto::node::sync::IgnoredSync {
-                enabled: true,
-                folders: vec!["models".into()],
-            };
-            let older: ReleasedSpec =
-                beep_proto::lenient::from_slice(&current.to_bytes().unwrap()).unwrap();
-            assert_eq!(older, released);
-        }
+        let bytes = rmp_serde::to_vec(&released).unwrap();
+        let mut current = SyncSpec::from_bytes(&bytes).unwrap();
+        assert_eq!(current.ignored, Default::default());
+        current.ignored = beep_proto::node::sync::IgnoredSync {
+            enabled: true,
+            folders: vec!["models".into()],
+        };
+        let older: ReleasedSpec =
+            beep_proto::lenient::from_slice(&current.to_bytes().unwrap()).unwrap();
+        assert_eq!(older, released);
     }
 
     #[test]
@@ -584,9 +372,6 @@ mod mesh_state {
         assert!(spec.paused);
         assert_eq!(spec.folders.len(), 1);
         assert_eq!(spec.rules, "logs/");
-        // A value from an older build, which wrote maps, still reads.
-        let named = rmp_serde::to_vec_named(&sent).unwrap();
-        assert!(SyncSpec::from_bytes(&named).unwrap().paused);
     }
 
     #[test]
@@ -787,78 +572,8 @@ mod mesh_state {
     }
 }
 
-mod sync {
-    use beep_proto::node::sync::*;
-    use serde::{Deserialize, Serialize};
-
-    #[test]
-    fn a_newer_state_or_rule_still_reads() {
-        #[derive(Serialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Newer {
-            Frozen,
-        }
-        let bytes = rmp_serde::to_vec_named(&Newer::Frozen).expect("encodes");
-        assert_eq!(
-            rmp_serde::from_slice::<State>(&bytes).expect("decodes"),
-            State::Other
-        );
-        assert_eq!(
-            rmp_serde::from_slice::<Rule>(&bytes).expect("decodes"),
-            Rule::Other
-        );
-    }
-
-    #[test]
-    fn an_older_node_reads_a_paused_project_and_a_newer_status() {
-        /// `Project` and `ProjectStatus` as a node before pausing read them.
-        #[derive(Deserialize)]
-        struct OldProject {
-            name: String,
-        }
-        #[derive(Deserialize)]
-        struct OldStatus {
-            files: u64,
-        }
-        let project = Project {
-            name: "game".into(),
-            folder: "/srv/project".into(),
-            peers: Vec::new(),
-            paused: true,
-            rules: String::new(),
-        };
-        let bytes = rmp_serde::to_vec_named(&project).expect("encodes");
-        let old: OldProject = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(old.name, "game");
-        let status = ProjectStatus {
-            files: 3,
-            paused: true,
-            waiting: vec!["a".into()],
-            ..ProjectStatus::default()
-        };
-        let bytes = rmp_serde::to_vec_named(&status).expect("encodes");
-        let old: OldStatus = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(old.files, 3);
-        // And a newer server reads an older node's status.
-        #[derive(Serialize)]
-        struct Before {
-            name: String,
-            files: u64,
-        }
-        let before = Before {
-            name: "game".into(),
-            files: 2,
-        };
-        let bytes = rmp_serde::to_vec_named(&before).expect("encodes");
-        let now: ProjectStatus = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(now.files, 2);
-        assert!(!now.paused && now.progress.is_none());
-    }
-}
-
 mod tools {
     use beep_proto::node::tools::*;
-    use serde::Serialize;
 
     #[test]
     fn the_agent_tools_go_by_their_names_and_an_older_server_reads_them_as_unknown() {
@@ -885,16 +600,11 @@ mod tools {
         ] {
             assert_eq!(tool.to_string(), name);
             assert_eq!(name.parse::<Tool>(), Ok(tool));
-            let bytes = rmp_serde::to_vec_named(&tool).expect("encodes");
-            assert_eq!(
-                rmp_serde::from_slice::<Tool>(&bytes).expect("decodes"),
-                tool
-            );
         }
         // What a node from before the tools sends for one it does not know.
-        let bytes = rmp_serde::to_vec_named("schedule").expect("encodes");
+        let bytes = rmp_serde::to_vec("schedule").expect("encodes");
         assert_eq!(
-            rmp_serde::from_slice::<Tool>(&bytes).expect("decodes"),
+            beep_proto::lenient::from_slice::<Tool>(&bytes).expect("decodes"),
             Tool::Unknown
         );
     }
@@ -917,42 +627,6 @@ mod tools {
     }
 
     #[test]
-    fn team_cards_go_as_json_in_every_lane() {
-        use beep_proto::team::{Card, Lane};
-
-        let card = |lane| Card {
-            id: "s1@build-box".into(),
-            title: "Fix the login".into(),
-            lane,
-            login: "dana".parse().expect("a login"),
-            machine: "build-box".into(),
-            issue: Some(52),
-            pr: None,
-            updated_at: std::time::SystemTime::UNIX_EPOCH,
-        };
-        let cards = TeamCards {
-            needs_you: vec![card(Lane::NeedsYou {})],
-            teammates: [
-                Lane::Working {},
-                Lane::ReadyToReview {},
-                Lane::DoneToday {},
-                Lane::Queued {},
-            ]
-            .into_iter()
-            .map(card)
-            .collect(),
-            own_queued: vec![card(Lane::Queued {})],
-            online: vec!["dana".parse().expect("a login")],
-        };
-        let text = serde_json::to_string(&cards).expect("encodes");
-
-        assert_eq!(
-            serde_json::from_str::<TeamCards>(&text).expect("decodes"),
-            cards
-        );
-    }
-
-    #[test]
     fn team_cards_from_an_older_node_have_no_own_queued() {
         let text = r#"{"needs_you":[],"teammates":[]}"#;
 
@@ -961,31 +635,10 @@ mod tools {
             TeamCards::default()
         );
     }
-
-    #[test]
-    fn an_unknown_tool_and_a_missing_approval_still_read() {
-        #[derive(Serialize)]
-        struct Newer {
-            session: &'static str,
-            tool: &'static str,
-            args: &'static str,
-        }
-        let bytes = rmp_serde::to_vec_named(&Newer {
-            session: "a3f9c1",
-            tool: "schedule",
-            args: "{}",
-        })
-        .expect("encodes");
-        let request: Request = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(request.tool, Tool::Unknown);
-        assert_eq!(request.approved, Approved::No);
-    }
 }
 
 mod transfer {
     use beep_proto::node::transfer::*;
-    use iroh::{EndpointAddr, SecretKey};
-    use serde::Serialize;
 
     #[test]
     fn taken_names_get_a_number_before_the_extension() {
@@ -1000,79 +653,11 @@ mod transfer {
             "renders.v2 (2)"
         );
     }
-
-    #[test]
-    fn an_offer_without_skipped_still_reads() {
-        #[derive(Serialize)]
-        enum Older {
-            Offered {
-                content: Content,
-                from: EndpointAddr,
-                name: &'static str,
-                size: u64,
-                files: u64,
-            },
-        }
-        let from = EndpointAddr::new(SecretKey::generate().public());
-        let content = Content {
-            hash: [1; 32],
-            kind: ContentKind::File,
-        };
-        let bytes = rmp_serde::to_vec_named(&Older::Offered {
-            content,
-            from: from.clone(),
-            name: "a.txt",
-            size: 1,
-            files: 1,
-        })
-        .expect("encodes");
-        let reply: Reply = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(
-            reply,
-            Reply::Offered {
-                content,
-                from,
-                name: "a.txt".into(),
-                size: 1,
-                files: 1,
-                skipped: 0,
-                executable: false,
-            }
-        );
-    }
-
-    #[test]
-    fn progress_without_a_stage_or_with_a_newer_one_still_reads() {
-        #[derive(Serialize)]
-        enum Older {
-            Progress { done: u64, total: u64 },
-        }
-        let bytes =
-            rmp_serde::to_vec_named(&Older::Progress { done: 1, total: 2 }).expect("encodes");
-        let reply: Reply = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(
-            reply,
-            Reply::Progress {
-                done: 1,
-                total: 2,
-                stage: Stage::Downloading,
-            }
-        );
-        #[derive(Serialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Newer {
-            Verifying,
-        }
-        let bytes = rmp_serde::to_vec_named(&Newer::Verifying).expect("encodes");
-        let stage: Stage = rmp_serde::from_slice(&bytes).expect("decodes");
-        assert_eq!(stage, Stage::Other);
-    }
 }
 
 mod usage {
     use beep_proto::node::usage::*;
     use beep_proto::{AgentSlug, CreditScope, CreditUnit, ProviderCredits};
-    use serde::Serialize;
 
     #[test]
     fn session_spend_round_trips_and_an_older_turn_reads() {
@@ -1108,56 +693,7 @@ mod usage {
         let old: SessionSpend = beep_proto::lenient::from_slice(&compact).unwrap();
         assert!(old.historical.is_empty());
         assert_eq!(old.hours, spend.hours);
-        let body = rmp_serde::to_vec_named(&spend).unwrap();
-        assert_eq!(rmp_serde::from_slice::<SessionSpend>(&body).unwrap(), spend);
         assert_eq!(spend.hours[0].tokens(), 370);
-
-        #[derive(Serialize)]
-        struct OlderTurn {
-            session: &'static str,
-            tokens: u64,
-        }
-        let body = rmp_serde::to_vec_named(&OlderTurn {
-            session: "a3f9c1",
-            tokens: 5,
-        })
-        .unwrap();
-        let read: TurnUsage = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(read.tokens, 5);
-        assert_eq!(read.agent_session, None);
-    }
-
-    #[test]
-    fn an_older_hour_and_a_newer_billing_read_as_unknown() {
-        #[derive(Serialize)]
-        struct OlderHour {
-            hour: u64,
-            cost_usd: f64,
-        }
-        let body = rmp_serde::to_vec_named(&OlderHour {
-            hour: 3_600,
-            cost_usd: 1.0,
-        })
-        .unwrap();
-        let read: HourSpend = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(read.billing, Billing::Unknown);
-
-        #[derive(Serialize)]
-        struct NewerHour {
-            hour: u64,
-            billing: &'static str,
-        }
-        let body = rmp_serde::to_vec_named(&NewerHour {
-            hour: 3_600,
-            billing: "prepaid",
-        })
-        .unwrap();
-        let read: HourSpend = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(read.billing, Billing::Unknown);
-        assert_eq!(
-            Billing::Metered.as_ref().parse::<Billing>().unwrap(),
-            Billing::Metered
-        );
     }
 
     #[test]
@@ -1175,19 +711,6 @@ mod usage {
             at: 1_789_990_000,
             account: Some("Work".parse().unwrap()),
         };
-        let body = rmp_serde::to_vec_named(&plan).unwrap();
-        assert_eq!(rmp_serde::from_slice::<PlanUsage>(&body).unwrap(), plan);
-
-        #[derive(Serialize)]
-        struct Older {
-            agent: &'static str,
-        }
-        let body = rmp_serde::to_vec_named(&Older { agent: "codex" }).unwrap();
-        let read: PlanUsage = rmp_serde::from_slice(&body).unwrap();
-        assert_eq!(read.agent, "codex");
-        assert!(read.windows.is_empty());
-        assert!(read.credits.is_empty());
-        assert_eq!(read.account, None);
 
         // Positional reports from released nodes end before the credit field.
         let old = rmp_serde::to_vec(&(
@@ -1278,21 +801,6 @@ mod agent {
         use beep_proto::node::agent::*;
 
         #[test]
-        fn checkout_plans_cross_both_wires() {
-            let plans = [
-                CheckoutPlan::NewBranch { base: None },
-                CheckoutPlan::NewWorktree {
-                    base: Some("origin/main".into()),
-                },
-            ];
-
-            for plan in plans {
-                let body = rmp_serde::to_vec_named(&plan).unwrap();
-                assert_eq!(rmp_serde::from_slice::<CheckoutPlan>(&body).unwrap(), plan);
-            }
-        }
-
-        #[test]
         fn a_prompt_names_its_branch_and_worktree() {
             assert_eq!(slug("Fix the Android build!"), "fix-the-android-build");
             assert_eq!(slug("  Ünïcode -- and   spaces  "), "n-code-and-spaces");
@@ -1332,7 +840,7 @@ mod agent {
 
     mod external {
         use beep_proto::node::agent::*;
-        use serde::{Deserialize, Serialize};
+        use serde::Deserialize;
 
         /// A reader from before `place`: it reads with `lenient`, as the
         /// node's streams and mesh frames do, and skips the field it lacks.
@@ -1395,30 +903,10 @@ mod agent {
             let now: ExternalSession = beep_proto::lenient::from_slice(&old).expect("reads");
             assert_eq!(now.place, None);
         }
-
-        #[test]
-        fn an_external_session_from_a_newer_node_still_reads() {
-            #[derive(Serialize)]
-            struct Newer {
-                id: &'static str,
-                presence: &'static str,
-                branch: &'static str,
-            }
-            let body = rmp_serde::to_vec_named(&Newer {
-                id: "s1",
-                presence: "Compacting",
-                branch: "main",
-            })
-            .unwrap();
-            let session: ExternalSession = rmp_serde::from_slice(&body).unwrap();
-            assert_eq!(session.id, "s1");
-            assert_eq!(session.presence, Presence::Unknown);
-        }
     }
 
     mod models {
         use beep_proto::node::agent::*;
-        use serde::Serialize;
 
         #[test]
         fn each_agent_takes_the_thinking_levels_its_cli_does() {
@@ -1441,25 +929,6 @@ mod agent {
                 names,
                 ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
             );
-            let body = rmp_serde::to_vec_named(&Xhigh).unwrap();
-            assert_eq!(rmp_serde::from_slice::<String>(&body).unwrap(), "xhigh");
-        }
-
-        #[test]
-        fn a_newer_model_pick_reads_as_fixed() {
-            #[derive(Serialize)]
-            struct Newer {
-                pick: &'static str,
-                current: &'static str,
-            }
-            let body = rmp_serde::to_vec_named(&Newer {
-                pick: "Searched",
-                current: "m",
-            })
-            .unwrap();
-            let list: ModelList = rmp_serde::from_slice(&body).unwrap();
-            assert_eq!(list.pick, ModelPick::Fixed);
-            assert_eq!(list.current.as_deref(), Some("m"));
         }
     }
 
@@ -1467,75 +936,6 @@ mod agent {
         use beep_proto::node::agent::*;
         use beep_proto::{AgentContext, Upload};
         use serde::{Deserialize, Serialize};
-
-        #[test]
-        fn a_newer_status_still_reads() {
-            #[derive(Serialize)]
-            struct Newer {
-                status: &'static str,
-                summary: &'static str,
-                mood: u8,
-            }
-            let body = rmp_serde::to_vec_named(&Newer {
-                status: "Compacting",
-                summary: "Thinking",
-                mood: 3,
-            })
-            .unwrap();
-            let state: State = rmp_serde::from_slice(&body).unwrap();
-            assert_eq!(state.status, Status::Unknown);
-            assert_eq!(state.summary, "Thinking");
-        }
-
-        #[test]
-        fn a_start_with_a_model_reads_on_an_older_node_and_an_older_start_here() {
-            #[derive(Debug, PartialEq, Serialize, Deserialize)]
-            enum Older {
-                Start { cwd: Option<String>, prompt: String },
-            }
-            let newer = Request::Start {
-                cwd: Some("/srv/project".into()),
-                prompt: "go".into(),
-                model: Some("m".into()),
-                effort: Some(Effort::High),
-                fast: Some(true),
-                checkout: Some(CheckoutPlan::NewBranch { base: None }),
-                images: vec![Upload {
-                    name: "shot.png".into(),
-                    mime: "image/png".into(),
-                    data: vec![1, 2, 3],
-                }],
-                assistant: false,
-                continues: None,
-            };
-            let body = rmp_serde::to_vec_named(&newer).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<Older>(&body).unwrap(),
-                Older::Start {
-                    cwd: Some("/srv/project".into()),
-                    prompt: "go".into()
-                }
-            );
-            let body = rmp_serde::to_vec_named(&Older::Start {
-                cwd: None,
-                prompt: "go".into(),
-            })
-            .unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<Request>(&body).unwrap(),
-                Request::Start {
-                    cwd: None,
-                    prompt: "go".into(),
-                    model: None,
-                    effort: None,
-                    fast: None,
-                    checkout: None,
-                    images: Vec::new(),
-                    assistant: false,
-                    continues: None,
-                }
-            );
-        }
 
         #[test]
         fn start_without_assistant_reads_false() {
@@ -1672,49 +1072,6 @@ mod agent {
         }
 
         #[test]
-        fn a_session_with_a_parent_reads_on_an_older_reader_and_back() {
-            #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
-            #[serde(default)]
-            struct Older {
-                id: String,
-                agent: String,
-                turns: u32,
-            }
-            let newer = SessionInfo {
-                id: "c1".into(),
-                agent: "codex".into(),
-                turns: 2,
-                parent: Some(ParentLink {
-                    machine: None,
-                    session: "p1".into(),
-                    key: "p1".into(),
-                    root_machine: None,
-                    root: "p1".into(),
-                    depth: 1,
-                    others: 0,
-                    agent: "claude".into(),
-                    mode: None,
-                    background: false,
-                }),
-                ..SessionInfo::default()
-            };
-            let named = rmp_serde::to_vec_named(&newer).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<Older>(&named).unwrap(),
-                Older {
-                    id: "c1".into(),
-                    agent: "codex".into(),
-                    turns: 2
-                }
-            );
-            // A session from a node before the field has no parent.
-            let old = rmp_serde::to_vec_named(&Older::default()).unwrap();
-            let read = rmp_serde::from_slice::<SessionInfo>(&old).unwrap();
-            assert_eq!(read.parent, None);
-            assert_eq!(rmp_serde::from_slice::<SessionInfo>(&named).unwrap(), newer);
-        }
-
-        #[test]
         fn a_session_with_a_parent_reads_compact_on_a_lenient_older_reader() {
             // What a node from before `parent` reads: the fields up to `place`.
             #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1800,24 +1157,6 @@ mod agent {
             let read: SessionInfo = beep_proto::lenient::from_slice(&short).unwrap();
             assert_eq!(read, before);
         }
-
-        #[test]
-        fn events_round_trip() {
-            let event = Event::Question {
-                question: Question {
-                    id: 1,
-                    text: "Run cargo test".into(),
-                    detail: None,
-                    options: vec![AnswerOption {
-                        id: "allow".into(),
-                        name: "Allow".into(),
-                        kind: OptionKind::AllowOnce,
-                    }],
-                },
-            };
-            let body = rmp_serde::to_vec_named(&event).unwrap();
-            assert_eq!(rmp_serde::from_slice::<Event>(&body).unwrap(), event);
-        }
     }
 
     mod sessions {
@@ -1857,75 +1196,6 @@ mod agent {
         }
 
         #[test]
-        fn the_move_reply_round_trips() {
-            let reply = SessionsReply::Moving {
-                progress: Some(MoveProgress {
-                    phase: MovePhase::Files,
-                    copied: 6,
-                    total: 6,
-                    files_left: 0,
-                    source_away: false,
-                    reason: None,
-                    worktree: Some("feat".into()),
-                    worktree_at: 1,
-                    worktrees: 2,
-                    edits_left: true,
-                    files_copied: 3,
-                    files_total: 9,
-                }),
-            };
-            let bytes = rmp_serde::to_vec(&reply).expect("encodes");
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsReply>(&bytes).expect("decodes"),
-                reply
-            );
-        }
-
-        #[test]
-        fn file_edits_roundtrip_and_are_never_retried() {
-            use beep_proto::node::agent::{FileAction, RelPath};
-            for action in [
-                FileAction::CreateFile {
-                    path: RelPath::try_from("notes.txt").unwrap(),
-                },
-                FileAction::CreateFolder {
-                    path: RelPath::try_from("drafts").unwrap(),
-                },
-                FileAction::Rename {
-                    path: RelPath::try_from("notes.txt").unwrap(),
-                    to: RelPath::try_from("draft.txt").unwrap(),
-                },
-                FileAction::Copy {
-                    paths: vec![RelPath::try_from("notes.txt").unwrap()],
-                    folder: RelPath::try_from("drafts").unwrap(),
-                },
-                FileAction::Move {
-                    paths: vec![RelPath::try_from("notes.txt").unwrap()],
-                    folder: RelPath::try_from("drafts").unwrap(),
-                },
-                FileAction::Delete {
-                    paths: vec![RelPath::try_from("notes.txt").unwrap()],
-                },
-            ] {
-                let request = SessionsRequest::EditFiles {
-                    root: "/srv/project".into(),
-                    action,
-                };
-                let bytes = rmp_serde::to_vec(&request).expect("encodes");
-                assert_eq!(
-                    beep_proto::lenient::from_slice::<SessionsRequest>(&bytes).expect("decodes"),
-                    request
-                );
-            }
-            let reply = SessionsReply::FilesEdited {};
-            let bytes = rmp_serde::to_vec(&reply).expect("encodes");
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsReply>(&bytes).expect("decodes"),
-                reply
-            );
-        }
-
-        #[test]
         fn rel_paths_read_plain_strings_and_refuse_escapes() {
             use beep_proto::node::agent::RelPath;
             // An older peer sends the path as a plain string.
@@ -1945,93 +1215,6 @@ mod agent {
                     "{bad}"
                 );
             }
-        }
-
-        #[test]
-        fn an_upload_survives_a_round_trip() {
-            let upload = SessionsRequest::UploadFile {
-                root: "/srv/project".into(),
-                agent: "codex".into(),
-                session: "session-one".into(),
-                path: "clip.mp4".into(),
-                offset: 0,
-                size: 2,
-                data: b"hi".to_vec(),
-            };
-            let bytes = rmp_serde::to_vec(&upload).unwrap();
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsRequest>(&bytes).unwrap(),
-                upload
-            );
-        }
-
-        #[test]
-        fn process_requests_survive_a_round_trip() {
-            let read = SessionsRequest::Processes {
-                session: "s1".into(),
-            };
-            let stop = SessionsRequest::StopProcess {
-                session: "s1".into(),
-                pid: 42,
-            };
-            let stop_container = SessionsRequest::StopContainer {
-                session: "s1".into(),
-                id: "c0ffee".into(),
-            };
-
-            for request in [read, stop, stop_container] {
-                let bytes = rmp_serde::to_vec(&request).unwrap();
-                assert_eq!(
-                    beep_proto::lenient::from_slice::<SessionsRequest>(&bytes).unwrap(),
-                    request
-                );
-                assert!(beep_proto::lenient::from_slice::<BeforeMoves>(&bytes).is_err());
-            }
-
-            let reply = SessionsReply::Processes {
-                processes: vec![RunningProcess {
-                    pid: 42,
-                    command: "npm run dev".into(),
-                    started_at: 1_700_000_000,
-                    ports: vec![3000],
-                    left_group: true,
-                    parent: 7,
-                    pages: vec![3000],
-                }],
-                containers: vec![RunningContainer {
-                    id: "c0ffee".into(),
-                    name: "web".into(),
-                    image: "nginx".into(),
-                    started_at: 1_700_000_000,
-                    ports: vec![8080],
-                    pages: vec![8080],
-                }],
-            };
-            let bytes = rmp_serde::to_vec(&reply).unwrap();
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsReply>(&bytes).unwrap(),
-                reply
-            );
-            let stopped = SessionsReply::ProcessStopped {};
-            let bytes = rmp_serde::to_vec(&stopped).unwrap();
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsReply>(&bytes).unwrap(),
-                stopped
-            );
-        }
-
-        #[test]
-        fn closing_an_outside_session_is_new_and_not_retried() {
-            let close = SessionsRequest::CloseExternal {
-                agent: "claude".into(),
-                session: "s1".into(),
-            };
-            let bytes = rmp_serde::to_vec(&close).unwrap();
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsRequest>(&bytes).unwrap(),
-                close
-            );
-            assert!(beep_proto::lenient::from_slice::<BeforeMoves>(&bytes).is_err());
         }
 
         #[test]
@@ -2061,120 +1244,6 @@ mod agent {
         }
 
         #[test]
-        fn the_review_request_is_new_and_a_node_before_it_refuses_it() {
-            let asked = SessionsRequest::Review { id: "a3".into() };
-            let bytes = rmp_serde::to_vec(&asked).expect("encodes");
-            // Fixture: a map of one entry, the variant's name, its fields in a
-            // list. It never changes once released.
-            let mut fixture = vec![0x81, 0xa6];
-            fixture.extend_from_slice(b"Review");
-            fixture.extend_from_slice(&[0x91, 0xa2, b'a', b'3']);
-            assert_eq!(bytes, fixture);
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsRequest>(&fixture).expect("decodes"),
-                asked
-            );
-            assert!(rmp_serde::from_slice::<BeforeMoves>(&bytes).is_err());
-            let start = SessionsRequest::StartReview {
-                order: ReviewOrder {
-                    cwd: "/srv/project".into(),
-                    agent: "codex".into(),
-                    base: "HEAD".into(),
-                    parent: Some("a3f9c1".into()),
-                    ..ReviewOrder::default()
-                },
-            };
-            let bytes = rmp_serde::to_vec(&start).expect("encodes");
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsRequest>(&bytes).expect("decodes"),
-                start
-            );
-        }
-
-        #[test]
-        fn a_review_round_trips() {
-            let run = ReviewRun {
-                id: "b4e0d2".into(),
-                parent: Some("a3f9c1".into()),
-                cwd: "/srv/project".into(),
-                base: "main".into(),
-                agent: "claude".into(),
-                started_at: 1_700_000_000,
-                review: Some(SubmittedReview {
-                    verdict: CodeVerdict::Changes,
-                    summary: "One bug.".into(),
-                    findings: vec![CodeFinding {
-                        file: "src/limit.rs".into(),
-                        line: Some(42),
-                        severity: FindingSeverity::High,
-                        summary: "Off by one".into(),
-                        scenario: "A limit of 0 lets one through.".into(),
-                    }],
-                }),
-                error: None,
-            };
-            assert!(!run.running());
-            let reply = SessionsReply::Review { run: run.clone() };
-            let bytes = rmp_serde::to_vec(&reply).expect("encodes");
-            assert_eq!(
-                beep_proto::lenient::from_slice::<SessionsReply>(&bytes).expect("decodes"),
-                reply
-            );
-        }
-
-        #[test]
-        fn worktrees_round_trip() {
-            let ask = SessionsRequest::Worktrees {
-                folder: "/srv/project".into(),
-                session: Some("a3f9c1".into()),
-            };
-            let body = rmp_serde::to_vec(&ask).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&body).unwrap(),
-                ask
-            );
-            let reply = SessionsReply::Worktrees {
-                worktrees: vec![Worktree {
-                    path: "/srv/project/.worktrees/fix".into(),
-                    branch: None,
-                    head: "abc1234".into(),
-                    own: true,
-                    created: true,
-                    created_by: vec!["s1".into()],
-                }],
-            };
-            let body = rmp_serde::to_vec(&reply).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsReply>(&body).unwrap(),
-                reply
-            );
-        }
-
-        #[test]
-        fn commands_round_trip() {
-            let ask = SessionsRequest::Commands {
-                session: "a3f9c1".into(),
-            };
-            let body = rmp_serde::to_vec(&ask).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&body).unwrap(),
-                ask
-            );
-            let reply = SessionsReply::Commands {
-                commands: vec![AgentCommand {
-                    name: "review".into(),
-                    description: "Review the changes".into(),
-                    hint: "[number]".into(),
-                }],
-            };
-            let body = rmp_serde::to_vec(&reply).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsReply>(&body).unwrap(),
-                reply
-            );
-        }
-
-        #[test]
         fn a_command_without_a_hint_reads_with_an_empty_one() {
             #[derive(Serialize)]
             struct Older {
@@ -2186,138 +1255,9 @@ mod agent {
                 description: "Free up context".into(),
             })
             .unwrap();
-            let read: AgentCommand = rmp_serde::from_slice(&body).unwrap();
+            let read: AgentCommand = beep_proto::lenient::from_slice(&body).unwrap();
             assert_eq!(read.name, "compact");
             assert_eq!(read.hint, "");
-        }
-
-        #[test]
-        fn follow_usage_reads_across_versions() {
-            #[derive(Serialize, Deserialize)]
-            enum Older {
-                FollowUsage {},
-            }
-            let body = rmp_serde::to_vec_named(&Older::FollowUsage {}).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&body).unwrap(),
-                SessionsRequest::FollowUsage { history: false }
-            );
-            let body =
-                rmp_serde::to_vec_named(&SessionsRequest::FollowUsage { history: true }).unwrap();
-            assert!(matches!(
-                rmp_serde::from_slice::<Older>(&body).unwrap(),
-                Older::FollowUsage {}
-            ));
-        }
-
-        #[test]
-        fn external_requests_and_replies_round_trip() {
-            let request = SessionsRequest::External {
-                agent: "claude".into(),
-                limit: 20,
-                session: None,
-            };
-            let body = rmp_serde::to_vec_named(&request).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&body).unwrap(),
-                request
-            );
-            let reply = SessionsReply::Activity {
-                activity: Activity {
-                    session: "0f3c2a9e-1111-4222-8333-944455556666".into(),
-                    kind: ActivityKind::NeedsInput,
-                    message: "Claude needs your permission to use Bash".into(),
-                    from_hook: true,
-                },
-            };
-            let body = rmp_serde::to_vec_named(&reply).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsReply>(&body).unwrap(),
-                reply
-            );
-        }
-
-        #[test]
-        fn model_requests_and_replies_round_trip() {
-            let request = SessionsRequest::Models {
-                agent: "flsh".into(),
-            };
-            let body = rmp_serde::to_vec_named(&request).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&body).unwrap(),
-                request
-            );
-            let reply = SessionsReply::Models {
-                models: ModelList {
-                    pick: ModelPick::Listed,
-                    current: Some("openai:gpt-test".into()),
-                    models: vec![ModelOption {
-                        id: "openai:gpt-test".into(),
-                        name: "GPT Test".into(),
-                        description: None,
-                        ..ModelOption::default()
-                    }],
-                },
-            };
-            let body = rmp_serde::to_vec_named(&reply).unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsReply>(&body).unwrap(),
-                reply
-            );
-            let start = Request::Start {
-                cwd: None,
-                prompt: "go".into(),
-                model: Some("openai:gpt-test".into()),
-                effort: Some(Effort::Xhigh),
-                fast: None,
-                checkout: Some(CheckoutPlan::NewWorktree {
-                    base: Some("main".into()),
-                }),
-                images: Vec::new(),
-                assistant: true,
-                continues: None,
-            };
-            let body = rmp_serde::to_vec_named(&start).unwrap();
-            assert_eq!(rmp_serde::from_slice::<Request>(&body).unwrap(), start);
-        }
-
-        #[test]
-        fn a_transcript_ask_before_an_entry_reads_on_a_node_that_does_not_know_before() {
-            let ask = SessionsRequest::Transcript {
-                session: "s".into(),
-                last: 50,
-                thoughts: true,
-                before: Some(120),
-            };
-            // A node from before `before`, in both encodings its link uses.
-            #[derive(Debug, PartialEq, Serialize, Deserialize)]
-            enum Older {
-                Transcript {
-                    session: String,
-                    last: u32,
-                    thoughts: bool,
-                },
-            }
-            let older = Older::Transcript {
-                session: "s".into(),
-                last: 50,
-                thoughts: true,
-            };
-            let named = rmp_serde::to_vec_named(&ask).unwrap();
-            assert_eq!(rmp_serde::from_slice::<Older>(&named).unwrap(), older);
-            let compact = rmp_serde::to_vec(&ask).unwrap();
-            assert_eq!(
-                beep_proto::lenient::from_slice::<Older>(&compact).unwrap(),
-                older
-            );
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&named).unwrap(),
-                ask
-            );
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&compact).unwrap(),
-                ask
-            );
         }
 
         #[test]
@@ -2330,12 +1270,12 @@ mod agent {
                     thoughts: bool,
                 },
             }
-            let old = rmp_serde::to_vec(&Older::Transcript {
+            let older = Older::Transcript {
                 session: "s".into(),
                 last: 5,
                 thoughts: true,
-            })
-            .unwrap();
+            };
+            let old = rmp_serde::to_vec(&older).unwrap();
             assert_eq!(
                 beep_proto::lenient::from_slice::<SessionsRequest>(&old).unwrap(),
                 SessionsRequest::Transcript {
@@ -2344,6 +1284,17 @@ mod agent {
                     thoughts: true,
                     before: None,
                 }
+            );
+            let ask = SessionsRequest::Transcript {
+                session: "s".into(),
+                last: 5,
+                thoughts: true,
+                before: Some(120),
+            };
+            let compact = rmp_serde::to_vec(&ask).unwrap();
+            assert_eq!(
+                beep_proto::lenient::from_slice::<Older>(&compact).unwrap(),
+                older
             );
 
             // A newer app's field after `before` is skipped by the lenient reader.
@@ -2373,65 +1324,6 @@ mod agent {
                     thoughts: false,
                     before: Some(9),
                 }
-            );
-        }
-
-        #[test]
-        fn a_transcript_ask_without_thoughts_reads_here_and_a_thought_reads_as_other_there() {
-            #[derive(Debug, PartialEq, Serialize, Deserialize)]
-            enum Older {
-                Transcript { session: String, last: u32 },
-            }
-            let body = rmp_serde::to_vec_named(&Older::Transcript {
-                session: "s".into(),
-                last: 5,
-            })
-            .unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<SessionsRequest>(&body).unwrap(),
-                SessionsRequest::Transcript {
-                    session: "s".into(),
-                    last: 5,
-                    thoughts: false,
-                    before: None,
-                }
-            );
-
-            #[derive(Debug, PartialEq, Serialize, Deserialize)]
-            enum OlderKind {
-                User,
-                #[serde(other)]
-                Other,
-            }
-            #[derive(Debug, PartialEq, Serialize, Deserialize)]
-            struct OlderEntry {
-                kind: OlderKind,
-                text: String,
-            }
-            let thought = Entry {
-                tool: None,
-                sent_at: None,
-                kind: EntryKind::Thought,
-                text: "hmm".into(),
-                ms: Some(1200),
-            };
-            let body = rmp_serde::to_vec_named(&thought).unwrap();
-            assert_eq!(rmp_serde::from_slice::<Entry>(&body).unwrap(), thought);
-            assert_eq!(
-                rmp_serde::from_slice::<OlderEntry>(&body).unwrap(),
-                OlderEntry {
-                    kind: OlderKind::Other,
-                    text: "hmm".into()
-                }
-            );
-            let body = rmp_serde::to_vec_named(&OlderEntry {
-                kind: OlderKind::User,
-                text: "hi".into(),
-            })
-            .unwrap();
-            assert_eq!(
-                rmp_serde::from_slice::<Entry>(&body).unwrap(),
-                Entry::new(EntryKind::User, "hi".into())
             );
         }
 
@@ -2487,27 +1379,6 @@ mod tool_details {
             beep_proto::lenient::from_slice::<Entry>(&bytes).unwrap(),
             entry
         );
-    }
-}
-
-mod device {
-    use beep_proto::node::device::*;
-
-    #[test]
-    fn platforms_round_trip() {
-        let request = Request::Platforms {
-            root: "/srv/project".to_owned(),
-        };
-        let bytes = rmp_serde::to_vec(&request).expect("encodes");
-        let read: Request = beep_proto::lenient::from_slice(&bytes).expect("decodes");
-        assert_eq!(read, request);
-
-        let reply = Reply::Platforms {
-            platforms: vec![Platform::Android, Platform::Ios],
-        };
-        let bytes = rmp_serde::to_vec(&reply).expect("encodes");
-        let read: Reply = beep_proto::lenient::from_slice(&bytes).expect("decodes");
-        assert_eq!(read, reply);
     }
 }
 

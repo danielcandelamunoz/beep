@@ -8,6 +8,7 @@ use super::{
     orders::{choose, queue_room},
 };
 use crate::agents::compaction::{COMPACT_PROMPT, COMPACTED_ENTRY};
+use crate::agents::tests::{REPLY, script};
 use beep_proto::ModelId;
 use beep_proto::node::agent::{AnswerOption, Effort};
 use beep_proto::node::{
@@ -32,26 +33,6 @@ fn options() -> Vec<AnswerOption> {
         option("reject", "Reject", OptionKind::RejectOnce),
     ]
 }
-
-/// The shell helpers fake adapters share: `reply` answers the request
-/// last read into `$line` with the id it carried.
-const REPLY: &str = r#"
-log() { printf '%s\n' "$line" >> "$1"; }
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
-handshake() {
-    read -r line; log "$1"
-    reply '{"protocolVersion":1,"agentCapabilities":{}}'
-    read -r line; log "$1"
-    reply '{"sessionId":"s"}'
-}
-system_handshake() {
-    read -r line; log "$1"
-    reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"systemPrompt":{}}}}'
-    read -r line; log "$1"
-    reply '{"sessionId":"s"}'
-}
-"#;
 
 /// An ACP adapter in a few lines of shell: it can resume sessions and
 /// appends each line it reads to the file in `$1`. On the prompt it asks
@@ -83,24 +64,6 @@ cat > /dev/null
 
 fn fake(name: &str, log: &Path) -> AgentKind {
     script(name, FAKE_ADAPTER, log)
-}
-
-fn script(name: &str, script: &str, log: &Path) -> AgentKind {
-    AgentKind {
-        name: name.into(),
-        program: "sh".into(),
-        args: vec![
-            "-c".into(),
-            format!("{REPLY}{script}"),
-            "fake-adapter".into(),
-            log.display().to_string(),
-        ],
-        env: Default::default(),
-        compact: None,
-        compact_models: Vec::new(),
-        default_model: None,
-        bridge: None,
-    }
 }
 
 async fn settle(session: &Session) {
@@ -3231,69 +3194,6 @@ async fn stop_all_without_subagents_stops_the_turn_and_background_commands() {
     session.close().await;
 }
 
-/// A steer sent while Claude Code works on a turn it started on its own goes
-/// out as `session/prompt` instead of sitting stuck in `queued_messages` (#1272).
-#[cfg(unix)]
-#[tokio::test]
-async fn a_steer_during_an_autonomous_turn_runs_instead_of_staying_queued() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
-    let log = dir.join("sent.jsonl");
-    let adapter = r#"
-read -r line; log "$1"
-reply '{"protocolVersion":1,"agentInfo":{"name":"@agentclientprotocol/claude-agent-acp","version":"0.101.0"},"agentCapabilities":{},"_meta":{"steering":{"supported":true}}}'
-update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":%s}}\n' "$1"; }
-turns=0
-while read -r line; do
-    log "$1"
-    case "$line" in
-    *'"session/new"'*) reply '{"sessionId":"s"}' ;;
-    *'"session/prompt"'*)
-        prompt=$(id)
-        turns=$((turns + 1))
-        if [ "$turns" -eq 1 ]; then
-            update '{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Run upload","kind":"execute","status":"in_progress"}'
-            update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"bg1","name":"upload","taskType":"local_bash","description":"Run upload","showInTranscript":true,"canStop":true,"toolCallId":"t1"}'
-            update '{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","_meta":{"jetbrains":{"air":{"version":1,"asyncTasks":{"backgrounded":true}}}}}'
-            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$prompt"
-            update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"turn1","name":"Claude is working","taskType":"turn","description":"","showInTranscript":false,"canStop":true}'
-        else
-            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"In .env"}}'
-            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$prompt"
-            update '{"sessionUpdate":"async_task_state_update","asyncTaskId":"turn1","state":"completed"}'
-        fi
-        ;;
-    *) reply '{}' ;;
-    esac
-done
-"#;
-    let kind = script("claude", adapter, &log);
-    let session = Session::start(start_on(&kind, dir, None)).unwrap();
-    until(&session, |live| {
-        live.info.turns == 1 && live.info.state.summary == "Working on its own"
-    })
-    .await;
-    assert_eq!(session.info().state.status, Status::Working);
-
-    session
-        .order(Command::Steer("where are the keys?".to_owned().into()))
-        .await
-        .unwrap();
-    until(&session, |live| {
-        live.info.turns == 2 && live.status() == Status::Idle
-    })
-    .await;
-
-    let state = session.info().state;
-    assert_eq!(state.queued, 0);
-    assert!(state.queued_messages.is_empty());
-    assert_eq!(state.tasks.len(), 1, "background command still tracked");
-    let methods = methods(&log);
-    assert_eq!(methods.iter().filter(|m| *m == "session/prompt").count(), 2);
-    assert!(!methods.contains(&"_session/steering".to_owned()));
-    session.close().await;
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn an_image_sent_during_resume_waits_for_image_capabilities() {
@@ -3796,9 +3696,10 @@ fn changed_repo(dir: &Path) -> PathBuf {
     repo
 }
 
+/// A session counts its checkout when it starts and after a finished turn.
 #[cfg(unix)]
 #[tokio::test]
-async fn a_finished_turn_counts_the_lines_its_checkout_changed() {
+async fn a_session_counts_its_checkout_at_start_and_after_a_turn() {
     let temp = tempfile::tempdir().unwrap();
     let log = temp.path().join("requests.jsonl");
     let repo = changed_repo(temp.path());
@@ -3814,28 +3715,6 @@ cat > /dev/null
     );
     let session = Session::start(Start {
         begin: Begin {
-            prompt: Some(String::from("late")),
-            ..begun(None)
-        },
-        ..start_on(&kind, &repo, None)
-    })
-    .unwrap();
-    settle(&session).await;
-    until(&session, |live| live.info.changes.is_some()).await;
-
-    assert_eq!(session.info().changes, Some(THREE_TWO));
-}
-
-/// A session resumed after the node restarts counts before its next turn.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_session_counts_its_checkout_when_it_starts() {
-    let temp = tempfile::tempdir().unwrap();
-    let log = temp.path().join("requests.jsonl");
-    let repo = changed_repo(temp.path());
-    let kind = script("test-agent", "handshake \"$1\"\ncat > /dev/null\n", &log);
-    let session = Session::start(Start {
-        begin: Begin {
             prompt: None,
             ..begun(None)
         },
@@ -3843,107 +3722,19 @@ async fn a_session_counts_its_checkout_when_it_starts() {
     })
     .unwrap();
     until(&session, |live| live.info.changes.is_some()).await;
-
     assert_eq!(session.info().changes, Some(THREE_TWO));
-}
 
-/// Antigravity 1.5+ holds `session/prompt` open while background commands or
-/// subagents run, and steers by taking another `session/prompt` without
-/// `session/cancel` (#1319).
-#[cfg(unix)]
-#[tokio::test]
-async fn antigravity_steers_running_turn_with_prompt_without_cancel() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
-    let log = dir.join("sent.jsonl");
-    let fifo = dir.join("finish");
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let adapter = r#"
-read -r line; log "$1"
-reply '{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.20"},"agentCapabilities":{"loadSession":true}}'
-update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":%s}}\n' "$1"; }
-active=""
-turns=0
-while read -r line; do
-    log "$1"
-    case "$line" in
-    *'"session/new"'*) reply '{"sessionId":"s"}' ;;
-    *'"session/prompt"'*)
-        next=$(id)
-        turns=$((turns + 1))
-        if [ -n "$active" ]; then
-            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn","usage":{"inputTokens":40,"outputTokens":10,"totalTokens":50}}}\n' "$active"
-        fi
-        active="$next"
-        if [ "$turns" -eq 1 ]; then
-            update '{"sessionUpdate":"tool_call","toolCallId":"bg1","name":"run_command","title":"Run sync","kind":"execute","status":"in_progress"}'
-            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Waiting on background work."}}'
-        elif [ "$turns" -eq 3 ]; then
-            read -r _ < "$2"
-            update '{"sessionUpdate":"tool_call_update","toolCallId":"bg1","status":"completed"}'
-            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"All child runs processed."}}'
-            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn","usage":{"inputTokens":30,"outputTokens":5,"totalTokens":35}}}\n' "$active"
-            active=""
-        fi
-        ;;
-    *'"session/cancel"'*)
-        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$active"
-        active=""
-        ;;
-    *) reply '{}' ;;
-    esac
-done
-"#;
-    let mut kind = script("agy", adapter, &log);
-    kind.args.push(fifo.display().to_string());
-    let session = Session::start(start_on(&kind, dir, None)).unwrap();
-    until(&session, |live| {
-        live.info.last_message == "Waiting on background work."
-    })
-    .await;
-
-    let first_child =
-        crate::tags::from_child("c1@build-box", "Worker one", "finished", "Done one.");
-    let second_child =
-        crate::tags::from_child("c2@build-box", "Worker two", "finished", "Done two.");
+    std::fs::write(repo.join("new.txt"), "x\ny\nz\n").unwrap();
     session
-        .order(Command::Steer(first_child.into()))
+        .order(Command::Prompt("late".to_owned().into()))
         .await
         .unwrap();
     until(&session, |live| {
-        live.info.state.queued == 0 && sent(&log).len() >= 4
+        live.info.changes
+            == Some(beep_proto::node::agent::LineChanges {
+                additions: 4,
+                deletions: 2,
+            })
     })
     .await;
-    session
-        .order(Command::Steer(second_child.into()))
-        .await
-        .unwrap();
-    until(&session, |live| {
-        live.info.state.queued == 0 && sent(&log).len() >= 5
-    })
-    .await;
-
-    assert_eq!(session.info().state.status, Status::Working);
-    assert_eq!(session.info().turns, 0);
-    assert!(!methods(&log).contains(&"session/cancel".to_owned()));
-
-    release(&fifo).await;
-    until(&session, |live| {
-        live.info.turns == 1 && live.status() == Status::Idle
-    })
-    .await;
-
-    let info = session.info();
-    assert_eq!(info.tokens, 135);
-    assert_eq!(info.last_message, "All child runs processed.");
-    let methods = methods(&log);
-    assert_eq!(methods.iter().filter(|m| *m == "session/prompt").count(), 3);
-    assert!(!methods.contains(&"session/cancel".to_owned()));
-    session.close().await;
 }

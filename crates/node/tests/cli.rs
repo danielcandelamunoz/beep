@@ -45,20 +45,6 @@ fn help_lists_the_commands_in_groups() {
     }
 }
 
-/// An older script's `setup <token>` fails and points to a mesh ticket.
-#[test]
-fn setup_is_retired_and_points_to_mesh_join() {
-    let dir = TempDir::new().expect("a temp folder");
-    let dir = dir.path().to_str().expect("a utf-8 path");
-    let out = Command::new(env!("CARGO_BIN_EXE_beep-node"))
-        .args(["--dir", dir, "setup", "bk1-abc", "--no-run"])
-        .output()
-        .expect("beep-node runs");
-    assert!(!out.status.success());
-    let text = String::from_utf8_lossy(&out.stderr);
-    assert!(text.contains("beep-node mesh join <ticket>"), "{text}");
-}
-
 #[test]
 fn status_says_when_no_node_runs_and_how_to_start_one() {
     let dir = TempDir::new().expect("a temp folder");

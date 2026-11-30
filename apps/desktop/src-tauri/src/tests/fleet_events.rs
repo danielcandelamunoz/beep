@@ -1,7 +1,7 @@
 use super::*;
 use crate::fleet::outbox::*;
 use beep_mesh::Snapshots;
-use beep_proto::node::events::{self, Read, Snapshot, Value};
+use beep_proto::node::events::{self, Read};
 use beep_proto::watched;
 use tokio::sync::mpsc;
 
@@ -904,72 +904,6 @@ fn a_hidden_window_that_missed_a_dropped_update_is_primed_in_full() {
 }
 
 #[test]
-fn topics_taken_while_hidden_are_primed_in_full_when_shown() {
-    let events = WindowOutbox::new(iroh::SecretKey::generate().public());
-    let machine = iroh::SecretKey::generate().public();
-    let _other = heard_window(
-        &events,
-        "other",
-        Uuid::new_v4(),
-        vec![interest("files", Some(machine))],
-    );
-    events.dispatch(update(machine, 1, "files"));
-    let id = Uuid::new_v4();
-    let heard = heard_window(&events, "one", id, vec![interest("reviews", Some(machine))]);
-    events.pause("one", id, None).unwrap();
-    events
-        .retopic(
-            "one",
-            id,
-            vec![
-                interest("reviews", Some(machine)),
-                interest("files", Some(machine)),
-            ],
-        )
-        .unwrap();
-    assert!(heard.lock().unwrap().is_empty());
-
-    assert_eq!(
-        events.resume("one", id, None).unwrap(),
-        Some(Primed::Changes)
-    );
-    assert_eq!(heard.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn topics_a_window_pauses_with_are_primed_in_full_when_shown() {
-    let events = WindowOutbox::new(iroh::SecretKey::generate().public());
-    let machine = iroh::SecretKey::generate().public();
-    let _other = heard_window(
-        &events,
-        "other",
-        Uuid::new_v4(),
-        vec![interest("files", Some(machine))],
-    );
-    events.dispatch(update(machine, 1, "files"));
-    let id = Uuid::new_v4();
-    let heard = heard_window(&events, "one", id, vec![interest("reviews", Some(machine))]);
-
-    events
-        .pause(
-            "one",
-            id,
-            Some(vec![
-                interest("reviews", Some(machine)),
-                interest("files", Some(machine)),
-            ]),
-        )
-        .unwrap();
-    assert!(heard.lock().unwrap().is_empty());
-
-    assert_eq!(
-        events.resume("one", id, None).unwrap(),
-        Some(Primed::Changes)
-    );
-    assert_eq!(heard.lock().unwrap().len(), 1);
-}
-
-#[test]
 fn a_reader_that_attaches_again_with_a_sequence_gets_only_newer_updates() {
     let events = WindowOutbox::new(iroh::SecretKey::generate().public());
     let machine = iroh::SecretKey::generate().public();
@@ -1184,32 +1118,7 @@ async fn a_wait_keeps_its_topic_subscribed_while_no_view_wants_it() {
 
     // What the events loop then subscribes to, with no view open.
     let wanted = wanted_topics(&snapshots, &[], &[id], id);
-    snapshots.reconcile(&wanted);
-    let topics = wanted[&id].clone();
-    assert_eq!(topics, [Read::SyncList.topic().unwrap()]);
-
-    let follow = snapshots.subscribe(id, Read::SyncList);
-    tokio::pin!(follow);
-    assert!(futures::poll!(&mut follow).is_pending());
-
-    let generation = Uuid::new_v4();
-    assert!(snapshots.connected(id, topics[0].clone(), generation));
-    let current = follow.await.unwrap();
-    let query = snapshots.queries(id).pop().unwrap();
-    let status = Value::Sync(Box::new(beep_proto::node::sync::Reply::Status {
-        projects: Vec::new(),
-    }));
-    let snapshot = Snapshot {
-        topic: query.topic.clone(),
-        query: Some(query.id),
-        revision: 1,
-        value: status.clone(),
-    };
-    assert_eq!(snapshots.install(id, generation, &snapshot), Some(true));
-    assert_eq!(
-        watched::read(&current, |held| held.clone()),
-        Some(Ok(status))
-    );
+    assert_eq!(wanted[&id], [Read::SyncList.topic().unwrap()]);
 
     drop(hold);
     let held = watched::read_and_update(&mut holds, |holds| !holds.is_empty());

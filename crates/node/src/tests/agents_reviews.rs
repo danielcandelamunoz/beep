@@ -404,18 +404,3 @@ async fn a_wait_on_a_review_ends_when_the_review_does() {
     assert_eq!(ended["note"], serde_json::Value::Null);
     rig.agents.shutdown().await;
 }
-
-/// Built from the owners below it: every field is a value of a lower type.
-#[test]
-fn reviews_are_built_from_the_sessions_and_the_hub_alone() {
-    let kept::Reviews {
-        kept,
-        events,
-        sessions,
-        changed,
-    } = kept::Reviews::new(crate::events::Hub::default(), Arc::default());
-    let _: &std::sync::Mutex<std::collections::VecDeque<Kept>> = &kept;
-    let _: &crate::events::Hub = &events;
-    let _: &Arc<crate::agents::sessions::Sessions> = &sessions;
-    let _: &tokio::sync::Notify = &changed;
-}

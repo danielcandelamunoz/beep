@@ -1,11 +1,8 @@
 use super::*;
+use crate::repo_watch::test_host::{Reply, TestHost};
 use secrecy::SecretString;
 use std::{collections::HashMap, sync::Arc};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    sync::Semaphore,
-};
+use tokio::sync::Semaphore;
 
 /// A host that answers `routes`, 404s otherwise, and checks the token.
 async fn host(routes: HashMap<&'static str, &'static str>) -> String {
@@ -17,49 +14,21 @@ async fn paged_host(
     routes: HashMap<&'static str, &'static str>,
     next: HashMap<&'static str, &'static str>,
 ) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
-    let base = format!("http://{}", listener.local_addr().expect("an address"));
-    let here = base.clone();
-    tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let mut data = Vec::new();
-            let mut buf = [0u8; 4096];
-
-            while !data.windows(4).any(|w| w == b"\r\n\r\n") {
-                let n = stream.read(&mut buf).await.expect("the request reads");
-
-                if n == 0 {
-                    break;
-                }
-
-                data.extend_from_slice(&buf[..n]);
-            }
-
-            let request = String::from_utf8_lossy(&data).into_owned();
-            let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-            let authorized = request
-                .to_ascii_lowercase()
-                .contains("authorization: token tok");
-            let (status, body) = match routes.get(path.as_str()) {
-                Some(body) if authorized => ("200 OK", *body),
-                Some(_) => ("401 Unauthorized", "{}"),
-                None => ("404 Not Found", r#"{"message":"Not Found"}"#),
-            };
-            let link = next
-                .get(path.as_str())
-                .map(|next| format!("Link: <{here}{next}>; rel=\"next\"\r\n"))
-                .unwrap_or_default();
-            let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{link}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream
-                .write_all(reply.as_bytes())
-                .await
-                .expect("the reply writes");
-        }
-    });
-    base
+    TestHost::start(move |seen| {
+        let authorized = seen.header("authorization").as_deref() == Some("token tok");
+        let reply = match routes.get(seen.path.as_str()) {
+            Some(body) if authorized => Reply::ok(body),
+            Some(_) => Reply::status("401 Unauthorized"),
+            None => Reply::status("404 Not Found"),
+        };
+        let Some(next) = next.get(seen.path.as_str()) else {
+            return reply;
+        };
+        let host = seen.header("host").expect("host header");
+        reply.with("Link", &format!("<http://{host}{next}>; rel=\"next\""))
+    })
+    .await
+    .base
 }
 
 async fn look(

@@ -63,15 +63,25 @@ impl Shell for Forge {
     }
 }
 
-struct Gated {
-    shell: Arc<Forge>,
+/// Machines by id, each with its own CLI, sharing one set of gates.
+struct Fleet {
+    shells: Vec<(EndpointId, Arc<Forge>)>,
     gates: HostGates,
 }
 
+impl Fleet {
+    fn shell_of(&self) -> &Arc<Forge> {
+        &self.shells[0].1
+    }
+}
+
 #[async_trait]
-impl Machines for Gated {
-    fn shell(&self, _: &EndpointId) -> Option<Arc<dyn Shell>> {
-        Some(self.shell.clone())
+impl Machines for Fleet {
+    fn shell(&self, machine: &EndpointId) -> Option<Arc<dyn Shell>> {
+        self.shells
+            .iter()
+            .find(|(id, _)| id == machine)
+            .map(|(_, shell)| -> Arc<dyn Shell> { shell.clone() })
     }
 
     async fn names(&self) -> Vec<MachineName> {
@@ -83,21 +93,22 @@ impl Machines for Gated {
     }
 }
 
-fn gated(code: i32, out: &str) -> (Gated, IssueSource) {
+fn gated(code: i32, out: &str) -> (Fleet, IssueSource) {
     let shell = Forge::new(code, out);
+    let machine = SecretKey::from_bytes(&[7; 32]).public();
     let source = IssueSource {
         host: IssueHost::of_hostname("forge.example").expect("a Forgejo host"),
-        machine: SecretKey::from_bytes(&[7; 32]).public(),
+        machine,
         shell: shell.clone(),
     };
-    let machines = Gated {
-        shell,
+    let machines = Fleet {
+        shells: vec![(machine, shell)],
         gates: HostGates::default(),
     };
     (machines, source)
 }
 
-async fn list(machines: &Gated, source: &IssueSource) -> Result<String> {
+async fn list(machines: &Fleet, source: &IssueSource) -> Result<String> {
     let repo = RepoName::from_str("acme/widget").expect("a repo");
     run_source(machines, source, &repo, HostCommand::ListOpenIssues).await
 }
@@ -109,23 +120,23 @@ async fn an_unreachable_host_is_left_alone_for_a_doubling_pause() {
     let first = list(&machines, &source).await.unwrap_err();
     assert!(is_unreachable(&first), "{first:#}");
     assert!(format!("{first:#}").contains("no such host"));
-    assert_eq!(machines.shell.reads(), 1);
+    assert_eq!(machines.shell_of().reads(), 1);
 
     let remembered = list(&machines, &source).await.unwrap_err();
     assert_eq!(format!("{remembered:#}"), format!("{first:#}"));
-    assert_eq!(machines.shell.reads(), 1);
+    assert_eq!(machines.shell_of().reads(), 1);
 
     advance(FIRST_PAUSE).await;
     list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell.reads(), 2);
+    assert_eq!(machines.shell_of().reads(), 2);
 
     // The second failure in a row pauses for twice as long.
     advance(FIRST_PAUSE).await;
     list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell.reads(), 2);
+    assert_eq!(machines.shell_of().reads(), 2);
     advance(FIRST_PAUSE).await;
     list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell.reads(), 3);
+    assert_eq!(machines.shell_of().reads(), 3);
 }
 
 #[tokio::test(start_paused = true)]
@@ -136,14 +147,14 @@ async fn an_answer_resets_the_pause() {
     list(&machines, &source).await.unwrap_err();
 
     advance(FIRST_PAUSE * 2).await;
-    machines.shell.answers(0, "[]");
+    machines.shell_of().answers(0, "[]");
     assert_eq!(list(&machines, &source).await.expect("it answers"), "[]");
 
-    machines.shell.answers(1, NO_HOST);
+    machines.shell_of().answers(1, NO_HOST);
     list(&machines, &source).await.unwrap_err();
     advance(FIRST_PAUSE).await;
     list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell.reads(), 5, "back to the first pause");
+    assert_eq!(machines.shell_of().reads(), 5, "back to the first pause");
 }
 
 #[tokio::test(start_paused = true)]
@@ -155,7 +166,7 @@ async fn the_pause_stops_growing_at_fifteen_minutes() {
         advance(LONGEST_PAUSE).await;
     }
 
-    assert_eq!(machines.shell.reads(), 8);
+    assert_eq!(machines.shell_of().reads(), 8);
 }
 
 #[tokio::test(start_paused = true)]
@@ -167,7 +178,7 @@ async fn a_host_that_answers_with_an_error_is_not_paused() {
         assert!(!is_unreachable(&error), "{error:#}");
     }
 
-    assert_eq!(machines.shell.reads(), 3);
+    assert_eq!(machines.shell_of().reads(), 3);
 }
 
 #[tokio::test(start_paused = true)]
@@ -177,7 +188,7 @@ async fn reads_at_once_share_one_attempt() {
     let reads = join_all((0..20).map(|_| list(&machines, &source))).await;
 
     assert!(reads.iter().all(|read| read.is_err()));
-    assert_eq!(machines.shell.reads(), 1);
+    assert_eq!(machines.shell_of().reads(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -187,10 +198,10 @@ async fn identical_reads_at_once_run_the_cli_once() {
     let reads = join_all((0..5).map(|_| list(&machines, &source))).await;
 
     assert!(reads.iter().all(|read| read.as_deref().ok() == Some("[]")));
-    assert_eq!(machines.shell.reads(), 1);
+    assert_eq!(machines.shell_of().reads(), 1);
 
     list(&machines, &source).await.expect("it answers");
-    assert_eq!(machines.shell.reads(), 2, "a later read runs again");
+    assert_eq!(machines.shell_of().reads(), 2, "a later read runs again");
 }
 
 #[tokio::test(start_paused = true)]
@@ -204,7 +215,7 @@ async fn different_reads_at_once_each_run() {
     );
 
     assert!(issues.is_ok() && prs.is_ok());
-    assert_eq!(machines.shell.reads(), 2);
+    assert_eq!(machines.shell_of().reads(), 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -229,7 +240,7 @@ async fn a_dropped_attempt_gives_its_turn_to_the_next_read() {
     drop(first);
 
     list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell.reads(), 2);
+    assert_eq!(machines.shell_of().reads(), 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -250,32 +261,8 @@ async fn an_unreachable_host_skips_the_who_am_i_check() {
         assert!(matches!(read, Err(SourceError::Refused(_))));
     }
 
-    assert_eq!(machines.shell.reads(), 1);
-    assert_eq!(machines.shell.whoamis.load(Ordering::SeqCst), 0);
-}
-
-/// Machines by id, each with its own CLI, sharing one set of gates.
-struct Fleet {
-    shells: Vec<(EndpointId, Arc<Forge>)>,
-    gates: HostGates,
-}
-
-#[async_trait]
-impl Machines for Fleet {
-    fn shell(&self, machine: &EndpointId) -> Option<Arc<dyn Shell>> {
-        self.shells
-            .iter()
-            .find(|(id, _)| id == machine)
-            .map(|(_, shell)| -> Arc<dyn Shell> { shell.clone() })
-    }
-
-    async fn names(&self) -> Vec<MachineName> {
-        Vec::new()
-    }
-
-    fn gates(&self) -> Option<&HostGates> {
-        Some(&self.gates)
-    }
+    assert_eq!(machines.shell_of().reads(), 1);
+    assert_eq!(machines.shell_of().whoamis.load(Ordering::SeqCst), 0);
 }
 
 /// A project on the Forgejo host, checked out on `machines` in that order.
@@ -424,7 +411,7 @@ async fn a_paused_host_is_logged_when_it_pauses_and_answers_again_only() {
     assert!(again[0].contains("still cannot reach"), "{again:?}");
 
     advance(FIRST_PAUSE * 2).await;
-    machines.shell.answers(0, "[]");
+    machines.shell_of().answers(0, "[]");
     assert!(read().await.is_ok(), "it answers");
     let back = logged();
     assert_eq!(back.len(), 1, "{back:?}");

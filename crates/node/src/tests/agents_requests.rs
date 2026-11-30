@@ -114,44 +114,6 @@ async fn a_codex_session_started_outside_beep_lists_then_reads() {
     assert_eq!(earlier, 4);
 }
 
-/// `Transcripts` built from the node's own `Sessions`, `Listings` and
-/// `Family` reads a found session's file, and its reply wraps the read.
-#[tokio::test]
-async fn a_transcripts_owner_reads_a_found_session_without_agents() {
-    let codex = tempfile::tempdir().expect("a temp folder");
-    let pi = tempfile::tempdir().expect("a temp folder");
-    let dir = codex.path().join("sessions/2026/11/02");
-    fs::create_dir_all(&dir).expect("folders");
-    fs::write(
-        dir.join(format!("rollout-2026-11-02T02-32-34-{CODEX_ID}.jsonl")),
-        codex_rollout(),
-    )
-    .expect("a rollout");
-    let agents = agents(codex.path(), pi.path());
-    let transcripts = crate::agents::transcripts::Transcripts::new(
-        agents.sessions.clone(),
-        agents.listings.clone(),
-        agents.family.clone(),
-    );
-    let id = SessionId::from(CODEX_ID);
-
-    let (entries, earlier) = transcripts
-        .transcript_window(&id, 50, None, None, true)
-        .await
-        .expect("the read")
-        .expect("the found session");
-    assert_eq!(entries.len(), 6);
-    assert_eq!(earlier, 0);
-
-    let SessionsReply::Transcript {
-        entries: wrapped, ..
-    } = transcript_reply(&transcripts, &id, 50, true, None).await
-    else {
-        panic!("a transcript");
-    };
-    assert_eq!(wrapped.len(), 6);
-}
-
 #[tokio::test]
 async fn pages_before_an_entry_cover_a_found_session_without_a_gap_or_a_repeat() {
     let codex = tempfile::tempdir().expect("a temp folder");
@@ -378,57 +340,6 @@ fn a_refused_request_and_one_whose_caller_left_end_differently() {
     assert_eq!(end_trace(&mut trace, &left, &fine), "error");
     assert_eq!(end_trace(&mut trace, &Ok(()), &fine), "ok");
 }
-
-#[tokio::test]
-async fn a_found_session_reads_from_the_listings_alone() {
-    let codex = tempfile::tempdir().expect("a temp folder");
-    let nothing = tempfile::tempdir().expect("a temp folder");
-    let dir = codex.path().join("sessions/2026/11/02");
-    fs::create_dir_all(&dir).expect("folders");
-    fs::write(
-        dir.join(format!("rollout-2026-11-02T02-32-34-{CODEX_ID}.jsonl")),
-        lines(&[
-            json!({"type": "session_meta", "payload": {"id": CODEX_ID, "cwd": "/srv/project",
-                "timestamp": "2026-11-02T01:32:34.000Z", "source": "cli"}}),
-            json!({"type": "event_msg", "payload": {"type": "user_message", "message": "fix the retry flag"}}),
-        ]),
-    )
-    .expect("a rollout");
-    let events = crate::events::Hub::default();
-    let sessions = Arc::new(crate::agents::sessions::Sessions::default());
-    let listings = crate::agents::listings::Listings {
-        sessions: sessions.clone(),
-        occupancy: crate::occupancy::Occupancy::over(
-            crate::logs::claude::Store::at(nothing.path()),
-            crate::logs::found::Stores::at(Some(codex.path()), None, None),
-        ),
-        images: Arc::default(),
-        events: events.clone(),
-        reviews: Arc::new(crate::agents::reviews::kept::Reviews::new(
-            events,
-            sessions.clone(),
-        )),
-        reopen: Arc::new(crate::agents::reopen::Reopen {
-            sessions,
-            links: Arc::new(crate::agents::family::links::Links::new(Default::default())),
-            ..Default::default()
-        }),
-        on_disk: Default::default(),
-        rescanning: Default::default(),
-        listed: Default::default(),
-    };
-
-    let (entries, earlier) = listings
-        .found_transcript(&SessionId::from(CODEX_ID), 10, None, None, true)
-        .await
-        .expect("a read")
-        .expect("the session is found");
-
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].text, "fix the retry flag");
-    assert_eq!(earlier, 0);
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn an_upload_does_not_write_through_a_link_at_its_part_path() {

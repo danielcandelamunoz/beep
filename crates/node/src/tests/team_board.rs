@@ -13,7 +13,7 @@ use iroh::{
     protocol::Router,
 };
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 use tokio::sync::mpsc;
@@ -21,6 +21,7 @@ use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 
 pub(crate) const URL: &str = "https://git.example.com:3000/org/repo";
+pub(crate) const LOCAL_DETAIL: &str = "gh: token for /home/someone expired";
 
 pub(crate) fn repo() -> TeamRepo {
     URL.parse().unwrap()
@@ -30,20 +31,76 @@ pub(crate) fn login(name: &str) -> ForgeLogin {
     name.parse().unwrap()
 }
 
-/// A forge that says carol may not push, anyone else may, and lists no issues.
-pub(crate) struct Forge;
+/// What the fake forge says of a collaborator.
+#[derive(Clone, Copy)]
+pub(crate) enum Answer {
+    Yes,
+    No,
+    NotCarol,
+    /// Fails with local detail that must not reach the joiner.
+    Fails,
+    /// Cannot tell, as Forgejo for one who is not the repository's admin,
+    /// but shows commit statuses.
+    Hidden,
+    /// Never answers.
+    Hangs,
+}
+
+/// The statuses the fake forges put on commits: commit, context and login.
+pub(crate) static STAMPS: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
+
+/// A forge that answers without a network.
+pub(crate) struct Forge {
+    pub(crate) login: &'static str,
+    pub(crate) collaborator: Mutex<Answer>,
+    /// Whom its statuses on commits name; `None` when it refuses them, as
+    /// the forge does for one who may not push.
+    pub(crate) marks_as: Option<&'static str>,
+}
+
+impl Default for Forge {
+    fn default() -> Self {
+        Self::signed_in("alice", Answer::NotCarol)
+    }
+}
+
+impl Forge {
+    pub(crate) fn signed_in(login: &'static str, collaborator: Answer) -> Self {
+        Self {
+            login,
+            collaborator: Mutex::new(collaborator),
+            marks_as: Some(login),
+        }
+    }
+
+    pub(crate) fn answer(&self) -> Answer {
+        *self.collaborator.lock().unwrap()
+    }
+
+    pub(crate) fn say(&self, answer: Answer) {
+        *self.collaborator.lock().unwrap() = answer;
+    }
+}
 
 impl TeamForge for Forge {
     fn collaborator<'a>(
         &'a self,
         _repo: &'a TeamRepo,
-        login: &'a ForgeLogin,
+        who: &'a ForgeLogin,
     ) -> BoxFuture<'a, Result<bool, String>> {
-        Box::pin(async move { Ok(login.to_string() != "carol") })
+        Box::pin(async move {
+            match self.answer() {
+                Answer::Yes => Ok(true),
+                Answer::No => Ok(false),
+                Answer::NotCarol => Ok(who.to_string() != "carol"),
+                Answer::Fails | Answer::Hidden => Err(LOCAL_DETAIL.to_owned()),
+                Answer::Hangs => std::future::pending().await,
+            }
+        })
     }
 
     fn login<'a>(&'a self, _repo: &'a TeamRepo) -> BoxFuture<'a, Result<ForgeLogin, String>> {
-        Box::pin(async { Ok(login("alice")) })
+        Box::pin(async move { Ok(login(self.login)) })
     }
 
     fn open_issues<'a>(
@@ -81,19 +138,36 @@ impl TeamForge for Forge {
     fn stamp<'a>(
         &'a self,
         _repo: &'a TeamRepo,
-        _sha: &'a str,
-        _context: &'a str,
+        sha: &'a str,
+        context: &'a str,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            let by = self.marks_as.ok_or("Forbidden (HTTP 403)")?;
+            let stamp = (sha.to_owned(), context.to_owned(), by.to_owned());
+            STAMPS.lock().unwrap().push(stamp);
+            Ok(())
+        })
     }
 
     fn stampers<'a>(
         &'a self,
         _repo: &'a TeamRepo,
-        _sha: &'a str,
-        _context: &'a str,
+        sha: &'a str,
+        context: &'a str,
     ) -> BoxFuture<'a, Result<Vec<String>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async move {
+            match self.answer() {
+                Answer::Fails => Err(LOCAL_DETAIL.to_owned()),
+                Answer::Hangs => std::future::pending().await,
+                Answer::Yes | Answer::No | Answer::NotCarol | Answer::Hidden => Ok(STAMPS
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(on, of, _)| on == sha && of.starts_with(context))
+                    .map(|(_, _, by)| by.clone())
+                    .collect()),
+            }
+        })
     }
 }
 
@@ -139,8 +213,16 @@ pub(crate) async fn device() -> (TeamLink, Router) {
 
 /// A device of the team served as the node `of` makes from a bare one.
 pub(crate) async fn device_of(of: impl FnOnce(Node) -> Node) -> (TeamLink, Router) {
+    device_on(Arc::new(Forge::default()), of).await
+}
+
+/// A device of the team on `forge` served as the node `of` makes.
+pub(crate) async fn device_on(
+    forge: Arc<Forge>,
+    of: impl FnOnce(Node) -> Node,
+) -> (TeamLink, Router) {
     let endpoint = Endpoint::builder(presets::Minimal).bind().await.unwrap();
-    let link = TeamLink::new(endpoint.clone(), Arc::new(Forge));
+    let link = TeamLink::new(endpoint.clone(), forge);
     let router = Router::builder(endpoint)
         .accept(
             beep_proto::team::ALPN,
@@ -184,7 +266,7 @@ impl Pair {
             gateway,
             alice,
             bob,
-            bob_link: TeamLink::new(bob_endpoint, Arc::new(Forge)),
+            bob_link: TeamLink::new(bob_endpoint, Arc::new(Forge::default())),
             _routers: [gateway_router, laptop_router],
         }
     }

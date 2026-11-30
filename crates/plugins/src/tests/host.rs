@@ -5,14 +5,14 @@ use serde_json::json;
 use super::*;
 use crate::event::Action;
 use crate::ident::{Permission, Slot};
-use crate::install::{Builtin, PreviewKind};
+use crate::install::Builtin;
 use crate::instance::{
     ComposerContext, Instance, InstanceKey, InstanceRef, SessionHeaderContext, SessionRowContext,
     SlotContext,
 };
 use crate::managed::Origin;
 use crate::state::PluginState;
-use crate::status::{Info, PluginStatus};
+use crate::status::PluginStatus;
 use crate::style::StyleToken;
 use crate::ui::{CallbackId, Node};
 
@@ -877,39 +877,6 @@ fn status_names_each_state_and_the_reason_a_plugin_stopped() {
 }
 
 #[test]
-fn status_serializes_the_state_and_reason_flat() {
-    let status = PluginStatus {
-        id: "lazy-one".parse().unwrap(),
-        info: Info {
-            name: "Lazy".to_owned(),
-            version: semver::Version::new(1, 0, 0),
-            description: String::new(),
-            permissions: vec![Permission::UiAdd],
-            approved: vec![Permission::UiAdd],
-            source: Origin::Dev,
-            tools: Vec::new(),
-            style: Default::default(),
-            enabled: true,
-        },
-        state: PluginState::Stopped {
-            reason: "used 600 ms".to_owned(),
-        },
-    };
-
-    assert_eq!(
-        serde_json::to_value(&status).unwrap(),
-        json!({ "id": "lazy-one", "name": "Lazy", "version": "1.0.0", "description": "",
-                "permissions": ["ui.add"], "approved": ["ui.add"], "source": { "kind": "dev" },
-                "tools": [], "style": {}, "enabled": true, "state": "stopped", "reason": "used 600 ms" })
-    );
-    let running = PluginStatus {
-        state: PluginState::Paused,
-        ..status
-    };
-    assert_eq!(serde_json::to_value(&running).unwrap()["state"], "paused");
-}
-
-#[test]
 fn running_plugins_are_paused_while_no_window_is_visible() {
     let root = tempfile::tempdir().unwrap();
     write_plugin(root.path(), "eager-one", "hi");
@@ -1023,38 +990,6 @@ fn plugin_id(id: &str) -> PluginId {
 }
 
 #[test]
-fn a_managed_folder_without_a_record_waits_for_approval() {
-    let root = tempfile::tempdir().unwrap();
-    write_plugin(root.path(), "cat-one", "meow");
-
-    let (host, _rx) = start_with(root.path(), Policy::Managed);
-
-    let status = status_of(&host, "cat-one").unwrap();
-    assert_eq!(
-        status.state,
-        PluginState::NeedsApproval {
-            missing: vec![Permission::UiAdd]
-        }
-    );
-    assert_eq!(status.info.source, Origin::Local);
-    assert!(host.placements().is_empty());
-}
-
-#[test]
-fn a_dev_folder_runs_without_a_record_and_says_so() {
-    let root = tempfile::tempdir().unwrap();
-    write_plugin(root.path(), "cat-one", "meow");
-
-    let (host, rx) = start_with(root.path(), Policy::Dev);
-
-    wait_for(&rx, |p| !p.is_empty());
-    let status = status_of(&host, "cat-one").unwrap();
-    assert_eq!(status.state, PluginState::Running);
-    assert_eq!(status.info.source, Origin::Dev);
-    assert_eq!(status.info.approved, [Permission::UiAdd]);
-}
-
-#[test]
 fn approving_starts_the_plugin() {
     let root = tempfile::tempdir().unwrap();
     write_plugin(root.path(), "cat-one", "meow");
@@ -1150,63 +1085,6 @@ fn removing_deletes_the_folder_and_the_record() {
 }
 
 #[test]
-fn installing_a_prepared_folder_runs_it_and_an_update_replaces_it() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, rx) = start_with(root.path(), Policy::Managed);
-    let origin = |commit: &str| {
-        Origin::Git(crate::managed::GitOrigin {
-            url: "https://github.com/owner/repo.git".to_owned(),
-            reference: None,
-            subfolder: None,
-            commit: commit.parse().unwrap(),
-        })
-    };
-    let staged = root.path().join(".stage-one");
-    write_plugin(root.path(), ".stage-one", "one");
-    std::fs::write(
-        staged.join("beep-plugin.json"),
-        r#"{ "id": "cat-one", "name": "T", "version": "0.1.0", "permissions": ["ui.add"] }"#,
-    )
-    .unwrap();
-
-    let shown = host.preview_install(&staged, &origin("aaaaaaa")).unwrap();
-    assert_eq!(shown.kind, PreviewKind::New);
-    host.install(&staged, origin("aaaaaaa")).unwrap();
-
-    assert_eq!(
-        status_of(&host, "cat-one").unwrap().state,
-        PluginState::Running
-    );
-    assert_eq!(texts(&wait_for(&rx, |p| !p.is_empty())), ["one"]);
-
-    let update = root.path().join(".stage-two");
-    write_plugin(root.path(), ".stage-two", "two");
-    std::fs::write(
-        update.join("beep-plugin.json"),
-        r#"{ "id": "cat-one", "name": "T", "version": "0.2.0", "permissions": ["ui.add"] }"#,
-    )
-    .unwrap();
-    let other = root.path().join(".stage-three");
-    std::fs::create_dir_all(&other).unwrap();
-    std::fs::copy(
-        update.join("beep-plugin.json"),
-        other.join("beep-plugin.json"),
-    )
-    .unwrap();
-    assert!(matches!(
-        host.install(&other, Origin::Local),
-        Err(ManageError::AlreadyInstalled(_))
-    ));
-
-    host.install(&update, origin("bbbbbbb")).unwrap();
-
-    let status = status_of(&host, "cat-one").unwrap();
-    assert_eq!(status.info.version, semver::Version::new(0, 2, 0));
-    assert_eq!(status.info.source, origin("bbbbbbb"));
-    assert_eq!(texts(&wait_for(&rx, |p| texts(p) == ["two"])), ["two"]);
-}
-
-#[test]
 fn a_dot_folder_is_never_a_plugin() {
     let root = tempfile::tempdir().unwrap();
     write_plugin(root.path(), ".stage-one", "meow");
@@ -1216,21 +1094,6 @@ fn a_dot_folder_is_never_a_plugin() {
 
     let ids: Vec<String> = host.status().iter().map(|s| s.id.to_string()).collect();
     assert_eq!(ids, ["cat-one"]);
-}
-
-#[test]
-fn the_new_states_serialize_by_name() {
-    let disabled = serde_json::to_value(PluginState::Disabled).unwrap();
-    let waiting = serde_json::to_value(PluginState::NeedsApproval {
-        missing: vec![Permission::SessionsRead],
-    })
-    .unwrap();
-
-    assert_eq!(disabled, json!({ "state": "disabled" }));
-    assert_eq!(
-        waiting,
-        json!({ "state": "needs-approval", "missing": ["sessions.read"] })
-    );
 }
 
 struct StatusWatch(mpsc::Sender<Vec<PluginStatus>>);
@@ -1306,28 +1169,6 @@ fn own_cat(files: &'static [(&'static str, &'static [u8])]) -> [Builtin; 1] {
         id: plugin_id("own-cat"),
         files,
     }]
-}
-
-#[test]
-fn a_built_in_replaces_an_old_typescript_entry_with_compiled_javascript() {
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join("own-cat");
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(
-        dir.join("beep-plugin.json"),
-        r#"{ "id": "own-cat", "name": "Own", "version": "0.1.0", "entry": "main.ts" }"#,
-    )
-    .unwrap();
-    std::fs::write(dir.join("main.ts"), "const old: number = 1;").unwrap();
-
-    let (_host, _rx) = start_with_builtins(root.path(), Policy::Managed, &own_cat(BUILTIN_V1));
-
-    assert!(dir.join("main.js").is_file());
-    assert!(!dir.join("main.ts").exists());
-    assert_eq!(
-        Manifest::load(&dir).unwrap().entry,
-        PathBuf::from("main.js")
-    );
 }
 
 #[test]

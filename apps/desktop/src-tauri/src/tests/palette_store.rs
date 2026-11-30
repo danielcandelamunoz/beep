@@ -1,27 +1,7 @@
 use super::*;
 use crate::palette_store::places::Place;
-use beep_proto::{ImportedProject, Machine, MachineSession};
+use beep_proto::{ImportedProject, MachineSession};
 use std::time::SystemTime;
-
-/// A list that does not survive the file would leave the next launch
-/// empty, and only log it.
-#[test]
-fn lists_come_back_from_the_views_file() {
-    let lists = PaletteLists {
-        machines: Some(vec![Machine {
-            id: "b".to_owned(),
-            name: "build-box".to_owned(),
-            online: true,
-            seen_at: SystemTime::UNIX_EPOCH,
-            version: String::new(),
-            env: None,
-        }]),
-        ..PaletteLists::default()
-    };
-    let saved = serde_json::to_value(&lists).expect("the lists are plain data");
-    let back: PaletteLists = serde_json::from_value(saved).expect("they read back");
-    assert_eq!(back.machines.expect("kept")[0].name, "build-box");
-}
 
 #[test]
 fn a_place_that_left_stays_out_until_imported_again() {

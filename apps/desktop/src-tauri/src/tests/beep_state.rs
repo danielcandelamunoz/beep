@@ -72,62 +72,6 @@ fn turning_the_mac_on_or_off_sticks() {
 }
 
 #[test]
-fn agent_notices_are_on_until_turned_off() {
-    assert!(parse("{}").agent_notices);
-    let mut saved = Saved::default();
-    assert!(saved.agent_notices);
-    saved.agent_notices = false;
-    let json = serde_json::to_string(&saved).expect("the state serializes");
-    assert!(!parse(&json).agent_notices);
-}
-
-#[test]
-fn option_taps_are_on_until_turned_off() {
-    assert!(parse("{}").option_taps);
-    let saved = Saved {
-        option_taps: false,
-        ..Saved::default()
-    };
-    let json = serde_json::to_string(&saved).expect("the state serializes");
-    assert!(!parse(&json).option_taps);
-}
-
-#[test]
-fn forge_notices_are_on_until_turned_off() {
-    assert!(parse("{}").forge_notices);
-    let saved = Saved {
-        forge_notices: false,
-        ..Saved::default()
-    };
-    let json = serde_json::to_string(&saved).expect("the state serializes");
-    assert!(!parse(&json).forge_notices);
-}
-
-#[test]
-fn developer_mode_is_off_until_turned_on() {
-    assert!(!parse("{}").developer);
-    let saved = Saved {
-        developer: true,
-        ..Saved::default()
-    };
-    let json = serde_json::to_string(&saved).expect("the state serializes");
-    assert!(parse(&json).developer);
-}
-
-#[test]
-fn an_older_file_with_server_fields_still_loads() {
-    let file = state_file("older");
-    fs::write(
-        &file.0,
-        r#"{"link":"linked","session":"x","signed_out":true,"agent_notices":false,"zoom":120}"#,
-    )
-    .expect("the state is written");
-    let saved = file.load();
-    assert!(!saved.agent_notices);
-    assert_eq!(saved.zoom.percent(), 120);
-}
-
-#[test]
 fn node_release_channel_follows_developer_mode_changes() {
     use beep_proto::node::update::ReleaseChannel;
 

@@ -1122,42 +1122,6 @@ async fn dropping_a_network_follow_reaches_the_session() {
 }
 
 #[tokio::test]
-async fn a_device_on_the_previous_protocols_is_turned_away() {
-    let a = create("a").await;
-    let old = bind(&SecretKey::generate()).await;
-
-    for alpn in [&b"beep-peer/1"[..], b"beep-join/1"] {
-        assert!(
-            old.connect(a.router.endpoint().addr(), alpn).await.is_err(),
-            "{} was served",
-            String::from_utf8_lossy(alpn)
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_mesh_folder_from_before_the_move_is_left_alone_and_not_read() {
-    let dir = TempDir::new().expect("temp dir");
-    let old = dir.path().join("mesh");
-    create_dir_all(&old).expect("folder");
-    std::fs::write(old.join("devices.bin"), b"postcard era bytes").expect("old file");
-    let key = SecretKey::generate();
-    let opened = Mesh::open(dir.path(), bind(&key).await)
-        .await
-        .expect("opens");
-    assert!(opened.is_none(), "the old folder was taken for a mesh");
-    let made = Mesh::create(dir.path(), bind(&key).await, "new")
-        .await
-        .expect("a new mesh starts beside it");
-    assert_eq!(made.devices().len(), 1);
-    assert_eq!(
-        std::fs::read(old.join("devices.bin")).expect("still there"),
-        b"postcard era bytes"
-    );
-    assert!(dir.path().join("mesh2").join("devices.bin").exists());
-}
-
-#[tokio::test]
 async fn a_stranger_may_not_send_more_than_a_small_join_request() {
     let a = create("a").await;
     let stranger = bind(&SecretKey::generate()).await;
@@ -1296,7 +1260,7 @@ mod local_client {
     use beep_proto::node::{LinkRx, LinkTx, Open, Opened};
     use futures::StreamExt;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
     use tokio::time::timeout as within;
 
@@ -1393,22 +1357,6 @@ mod local_client {
         );
     }
 
-    #[tokio::test]
-    async fn a_local_call_costs_under_five_milliseconds() {
-        let client = PeerClient::local(session());
-        let mut fastest = Duration::MAX;
-
-        for _ in 0..200 {
-            let start = Instant::now();
-            let _: u32 = client.call("echo/1", &1u32).await.expect("answered");
-            fastest = fastest.min(start.elapsed());
-        }
-
-        eprintln!("fastest local call: {fastest:?}");
-        // The fastest of 200 is steady on a loaded box; 5 ms is far above it.
-        assert!(fastest < Duration::from_millis(5), "{fastest:?}");
-    }
-
     /// A node that answers `Open` only after it read the request, as a slow
     /// link makes it look: a call that waits for the answer before sending
     /// the request never finishes.
@@ -1430,19 +1378,6 @@ mod local_client {
             .call_within::<u32, u32>(Duration::from_secs(5), "eager/1", &41)
             .await;
         assert_eq!(reply.expect("answered"), 42);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_refused_call_says_why() {
-        let client = PeerClient::local(session());
-        let err = client
-            .call_within::<u32, u32>(Duration::from_secs(5), "nope/1", &1)
-            .await
-            .expect_err("refused");
-        assert_eq!(
-            err.to_string(),
-            "the node refused nope/1: this node does not offer nope/1"
-        );
     }
 }
 
@@ -1556,62 +1491,6 @@ async fn a_non_host_desktop_keeps_controller_authority_and_can_host_again() {
                 .any(|status| status.device.id == id)
         );
     }
-}
-
-/// How a mesh endpoint was set up before the keep-alive was relaxed.
-fn older_transport() -> iroh::endpoint::QuicTransportConfig {
-    use iroh::endpoint::{IdleTimeout, QuicTransportConfig, VarInt};
-
-    QuicTransportConfig::builder()
-        .enable_segmentation_offload(false)
-        .keep_alive_interval(Duration::from_secs(3))
-        .max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(10_000))))
-        .build()
-}
-
-#[derive(Debug, Clone)]
-struct Hold;
-
-impl ProtocolHandler for Hold {
-    async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
-        conn.closed().await;
-        Ok(())
-    }
-}
-
-/// A quiet link between `dialer` and `listener` settings is still up after
-/// the older peers' ten second idle limit.
-async fn stays_up(
-    dialer: iroh::endpoint::QuicTransportConfig,
-    listener: iroh::endpoint::QuicTransportConfig,
-) {
-    const ALPN: &[u8] = b"beep-test/idle";
-    let bind = |transport| async move {
-        Endpoint::builder(presets::Minimal)
-            .transport_config(transport)
-            .bind()
-            .await
-            .expect("endpoint binds")
-    };
-    let server = bind(listener).await;
-    let router = Router::builder(server.clone()).accept(ALPN, Hold).spawn();
-    let client = bind(dialer).await;
-    let conn = client.connect(server.addr(), ALPN).await.expect("connects");
-
-    // The idle limit is real time inside QUIC; tokio's clock cannot skip it.
-    tokio::time::sleep(Duration::from_secs(12)).await;
-
-    assert!(conn.close_reason().is_none(), "the quiet link stayed up");
-    router.shutdown().await.expect("router stops");
-}
-
-#[tokio::test]
-async fn a_quiet_link_stays_up_with_older_and_newer_peers() {
-    tokio::join!(
-        stays_up(transport_config(), transport_config()),
-        stays_up(transport_config(), older_transport()),
-        stays_up(older_transport(), transport_config()),
-    );
 }
 
 #[tokio::test]

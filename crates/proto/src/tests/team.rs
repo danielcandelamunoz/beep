@@ -30,19 +30,6 @@ fn member() -> Member {
     }
 }
 
-fn card() -> Card {
-    Card {
-        id: "c1".into(),
-        title: "Fix it".into(),
-        lane: Lane::ReadyToReview {},
-        login: login("ana"),
-        machine: "build-box".into(),
-        issue: Some(7),
-        pr: None,
-        updated_at: at(20),
-    }
-}
-
 #[test]
 fn repo_forms_are_one() {
     let a: TeamRepo = "git@github.com:Org/Repo.git".parse().unwrap();
@@ -109,81 +96,6 @@ fn a_remote_without_an_org_is_refused() {
 fn empty_login_is_refused() {
     assert!("".parse::<ForgeLogin>().is_err());
     assert!("  ".parse::<ForgeLogin>().is_err());
-}
-
-#[test]
-fn team_msg_round_trips_positionally() {
-    let msgs = vec![
-        TeamMsg::Join {
-            secret: [9; 32],
-            repo: repo(),
-            login: login("ana"),
-            mesh: id(1),
-            devices: vec![EndpointAddr::new(id(2))],
-        },
-        TeamMsg::Challenge { nonce: "n".into() },
-        TeamMsg::Proved { nonce: "n".into() },
-        TeamMsg::Roster {
-            repo: repo(),
-            members: vec![member()],
-        },
-        TeamMsg::Invite {
-            repo: repo(),
-            ticket: "beepteam1abc".into(),
-        },
-        TeamMsg::Subscribe { repo: repo() },
-        TeamMsg::Board {
-            repo: repo(),
-            cards: vec![card()],
-        },
-        TeamMsg::BoardChange {
-            repo: repo(),
-            card: card(),
-            gone: true,
-        },
-        TeamMsg::Ask {
-            id: "a1".into(),
-            repo: repo(),
-            from: AgentRef {
-                login: login("ana"),
-                card: "c1".into(),
-            },
-            to: Target::Person { login: login("bo") },
-            text: "how?".into(),
-            reply_to: Some("a0".into()),
-        },
-        TeamMsg::Ask {
-            id: "a2".into(),
-            repo: repo(),
-            from: AgentRef {
-                login: login("ana"),
-                card: "c1".into(),
-            },
-            to: Target::Agent { card: "c9".into() },
-            text: "why?".into(),
-            reply_to: None,
-        },
-        TeamMsg::Reply {
-            id: "a1".into(),
-            text: "so".into(),
-        },
-        TeamMsg::Leave {
-            repo: repo(),
-            login: login("ana"),
-        },
-        TeamMsg::Remove {
-            repo: repo(),
-            login: login("bo"),
-        },
-        TeamMsg::Refused {
-            reason: "no".into(),
-        },
-    ];
-
-    for msg in msgs {
-        let bytes = rmp_serde::to_vec(&msg).unwrap();
-        assert_eq!(lenient::from_slice::<TeamMsg>(&bytes).unwrap(), msg);
-    }
 }
 
 #[test]

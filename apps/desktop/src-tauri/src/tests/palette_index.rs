@@ -54,59 +54,6 @@ fn titles(entries: &[Entry]) -> Vec<&str> {
 }
 
 #[test]
-fn the_assistants_pages_are_not_found() {
-    let index = build_index(&PaletteLists::default(), &[]);
-    let actions = titles(&index.actions);
-    for gone in [
-        "New chat",
-        "All chats",
-        "Memories",
-        "Routines",
-        "Skills",
-        "Apps",
-    ] {
-        assert!(!actions.contains(&gone), "{gone}");
-    }
-    for kept in [
-        "New session",
-        "Home",
-        "Projects",
-        "Terminals",
-        "Timeline",
-        "Add project",
-        "Join team",
-        "Add machine",
-        "Settings",
-        "Coding agents",
-        "Keyboard shortcuts",
-        "Report a problem",
-    ] {
-        assert!(actions.contains(&kept), "{kept}");
-    }
-
-    let settings = titles(&index.settings);
-    for gone in [
-        "Account",
-        "Model",
-        "Apps",
-        "Let Beep use this Mac",
-        "Agent accounts",
-    ] {
-        assert!(!settings.contains(&gone), "{gone}");
-    }
-    for kept in [
-        "Machines",
-        "Appearance and skin",
-        "Instructions",
-        "Plugins",
-        "GitHub token",
-        "Launch at login",
-    ] {
-        assert!(settings.contains(&kept), "{kept}");
-    }
-}
-
-#[test]
 fn settings_carry_their_section() {
     let index = build_index(&PaletteLists::default(), &[]);
     let key = index

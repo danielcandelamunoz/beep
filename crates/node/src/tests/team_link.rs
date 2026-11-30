@@ -1,14 +1,14 @@
 use super::*;
 use crate::team::{
+    board::tests::{Answer, Forge, STAMPS, device_on, login},
     home::{Checkout, Invites, Project},
     roster::{Applied, Refusal, Rosters, vet_roster},
 };
 use beep_mesh::{JoinSecret, TeamTicket, secret_hash};
 use beep_proto::{
     node::tools::{TeamInviteArgs, TeamRosterArgs},
-    team::{ForgeLogin, Member, OpenInvite, TeamMsg, TeamRecord, TeamRepo},
+    team::{Member, OpenInvite, TeamMsg, TeamRecord, TeamRepo},
 };
-use futures::future::BoxFuture;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey, address_lookup::memory::MemoryLookup,
     endpoint::presets, protocol::Router,
@@ -17,153 +17,14 @@ use iroh_tickets::Ticket;
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, SystemTime},
 };
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// What the fake forge says of a collaborator.
-#[derive(Clone, Copy)]
-enum Answer {
-    Yes,
-    No,
-    /// Fails with local detail that must not reach the joiner.
-    Fails,
-    /// Cannot tell, as Forgejo for one who is not the repository's admin,
-    /// but shows commit statuses.
-    Hidden,
-    /// Never answers.
-    Hangs,
-}
-
-/// The statuses the fake forges put on commits: commit, context and login.
-static STAMPS: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
-
-/// A forge that answers without a network.
-struct Forge {
-    login: &'static str,
-    collaborator: Mutex<Answer>,
-    /// Whom its statuses on commits name; `None` when it refuses them, as
-    /// the forge does for one who may not push.
-    marks_as: Option<&'static str>,
-}
-
-impl Forge {
-    fn signed_in(login: &'static str, collaborator: Answer) -> Self {
-        Self {
-            login,
-            collaborator: Mutex::new(collaborator),
-            marks_as: Some(login),
-        }
-    }
-
-    fn answer(&self) -> Answer {
-        *self.collaborator.lock().unwrap()
-    }
-
-    /// Says `answer` from now on.
-    fn say(&self, answer: Answer) {
-        *self.collaborator.lock().unwrap() = answer;
-    }
-}
-
-const LOCAL_DETAIL: &str = "gh: token for /home/someone expired";
-
-impl TeamForge for Forge {
-    fn collaborator<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-        _login: &'a ForgeLogin,
-    ) -> BoxFuture<'a, Result<bool, String>> {
-        Box::pin(async move {
-            match self.answer() {
-                Answer::Yes => Ok(true),
-                Answer::No => Ok(false),
-                Answer::Fails | Answer::Hidden => Err(LOCAL_DETAIL.to_owned()),
-                Answer::Hangs => std::future::pending().await,
-            }
-        })
-    }
-
-    fn login<'a>(&'a self, _repo: &'a TeamRepo) -> BoxFuture<'a, Result<ForgeLogin, String>> {
-        Box::pin(async move { Ok(self.login.parse().unwrap()) })
-    }
-
-    fn open_issues<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-    ) -> BoxFuture<'a, Result<Vec<beep_projects::commands::OpenIssue>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    fn assigned_issues<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-        _login: &'a ForgeLogin,
-    ) -> BoxFuture<'a, Result<Vec<beep_projects::commands::OpenIssue>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    fn self_assigned<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-        _number: u64,
-        _login: &'a ForgeLogin,
-    ) -> BoxFuture<'a, Result<bool, String>> {
-        Box::pin(async { Ok(false) })
-    }
-
-    fn pull_heads<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-        _branch: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<String>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    fn stamp<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-        sha: &'a str,
-        context: &'a str,
-    ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let by = self.marks_as.ok_or("Forbidden (HTTP 403)")?;
-            let stamp = (sha.to_owned(), context.to_owned(), by.to_owned());
-            STAMPS.lock().unwrap().push(stamp);
-            Ok(())
-        })
-    }
-
-    fn stampers<'a>(
-        &'a self,
-        _repo: &'a TeamRepo,
-        sha: &'a str,
-        context: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<String>, String>> {
-        Box::pin(async move {
-            match self.answer() {
-                Answer::Fails => Err(LOCAL_DETAIL.to_owned()),
-                Answer::Hangs => std::future::pending().await,
-                Answer::Yes | Answer::No | Answer::Hidden => Ok(STAMPS
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|(on, of, _)| on == sha && of.starts_with(context))
-                    .map(|(_, _, by)| by.clone())
-                    .collect()),
-            }
-        })
-    }
-}
-
 fn repo() -> TeamRepo {
     "github.com/org/repo".parse().unwrap()
-}
-
-fn login(name: &str) -> ForgeLogin {
-    name.parse().unwrap()
 }
 
 fn mesh_id() -> EndpointId {
@@ -229,17 +90,10 @@ impl Pair {
         };
         let (inviter_checkout, joiner_checkout) = (checkout("alice"), checkout("bob"));
 
-        let endpoint = Endpoint::builder(presets::Minimal).bind().await.unwrap();
-        let inviter_id = endpoint.id();
-        let inviter_addr = endpoint.addr();
         let inviter_forge = Arc::new(Forge::signed_in("alice", collaborator));
-        let inviter = TeamLink::new(endpoint.clone(), inviter_forge.clone());
-        let router = Router::builder(endpoint)
-            .accept(
-                beep_proto::team::ALPN,
-                crate::tools::team_link::TeamAlpn::new(crate::tools::Node::of_link(&inviter)),
-            )
-            .spawn();
+        let (inviter, router) = device_on(inviter_forge.clone(), |node| node).await;
+        let inviter_id = inviter.endpoint().id();
+        let inviter_addr = inviter.endpoint().addr();
         let secret = JoinSecret::generate();
         let alice_mesh = mesh_id();
         let mut team = TeamRecord::new(repo(), vec![member("alice", alice_mesh, inviter_id)]);

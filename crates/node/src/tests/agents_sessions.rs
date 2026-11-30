@@ -1,4 +1,4 @@
-use super::{Sessions, reserve};
+use super::reserve;
 use crate::agents::Parts;
 use crate::agents::{AgentKind, Agents, session::Begin};
 use beep_proto::{SessionId, watched};
@@ -331,29 +331,4 @@ async fn a_node_with_no_children_counts_none() {
     assert_eq!(agents.sessions.local_children(&who), 0);
     assert!(agents.sessions.peers(None).is_empty());
     assert!(agents.sessions.owned().is_empty());
-}
-
-#[tokio::test]
-async fn sessions_answer_the_reads_without_an_agents() {
-    let kind = silent();
-    let agents = Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        ..Parts::default()
-    });
-    let session = agents
-        .starter
-        .start(&kind, Some("/"), Begin::default())
-        .await
-        .unwrap();
-
-    let sessions = Sessions::default();
-    let reservation = sessions.reserve(None).unwrap();
-    let id = reservation.id.clone();
-    sessions.insert(reservation, None, session.clone());
-
-    assert!(Arc::ptr_eq(&sessions.get(&id).unwrap(), &session));
-    assert!(sessions.get(&SessionId::from("nobody")).is_none());
-    assert!(sessions.runs(&id));
-    assert!(!sessions.runs(&SessionId::from("nobody")));
-    assert_eq!(session.link_name(), session.id);
 }

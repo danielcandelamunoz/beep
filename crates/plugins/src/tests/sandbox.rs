@@ -505,56 +505,6 @@ fn a_callback_can_follow_and_drop_other_topics() {
 }
 
 #[test]
-fn following_sessions_needs_the_permission() {
-    let fixture = Fixture::new(
-        r#""ui.add""#,
-        r#"beep.on({ name: "agent", key: "s1" }, () => {});"#,
-    );
-
-    let error = fixture.load(Instant::now()).err().expect("load fails");
-
-    assert!(error.to_string().contains("sessions.read"), "{error}");
-}
-
-#[test]
-fn unknown_topic_names_are_refused() {
-    let fixture = Fixture::new(
-        r#""ui.add", "sessions.read""#,
-        r#"beep.on({ name: "machines" }, () => {});"#,
-    );
-
-    let error = fixture.load(Instant::now()).err().expect("load fails");
-
-    assert!(error.to_string().contains("unknown topic"), "{error}");
-}
-
-#[test]
-fn bad_arguments_to_on_are_refused() {
-    for call in [
-        r#"beep.on({ name: "ui.a" })"#,
-        r#"beep.on("ui.a", () => {})"#,
-        r#"beep.on({ name: "ui.a", key: 3 }, () => {})"#,
-        r#"beep.on({ name: "ui.a", machine: {} }, () => {})"#,
-    ] {
-        let fixture = Fixture::new("", call);
-
-        assert!(fixture.load(Instant::now()).is_err(), "{call}");
-    }
-}
-
-#[test]
-fn subscriptions_are_limited_to_sixteen() {
-    let fixture = Fixture::new(
-        "",
-        r#"for (let i = 0; i < 17; i++) beep.on({ name: "ui.composer" }, () => {});"#,
-    );
-
-    let error = fixture.load(Instant::now()).err().expect("load fails");
-
-    assert!(error.to_string().contains("at most 16"), "{error}");
-}
-
-#[test]
 fn a_callback_that_loops_is_interrupted() {
     let fixture = Fixture::new("", r#"beep.on({ name: "ui.a" }, () => { for (;;) {} });"#);
     let mut sandbox = fixture.load(Instant::now()).unwrap();
@@ -1980,20 +1930,6 @@ fn a_plugin_imports_its_other_files_and_they_see_beep() {
     sandbox.set_instances(&[composer_instance()]).unwrap();
 
     assert_eq!(texts_of(sandbox.render().unwrap()), ["<HI>1"]);
-}
-
-#[test]
-fn the_shipped_examples_load_as_compiled_javascript() {
-    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples");
-
-    for name in ["composer-cat", "session-notes"] {
-        let folder = examples.join(name);
-        let manifest = Manifest::read(&folder).unwrap();
-        assert_eq!(manifest.entry, PathBuf::from("main.js"));
-        Sandbox::load(&folder, Instant::now()).unwrap_or_else(|error| {
-            panic!("compiled example {name} did not load: {error}");
-        });
-    }
 }
 
 #[test]

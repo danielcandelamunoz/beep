@@ -60,9 +60,19 @@ struct Client {
 }
 
 impl Client {
+    fn new(stdin: AgentIn, stdout: AgentOut) -> Self {
+        Self {
+            stdin,
+            stdout: BufReader::new(stdout).lines(),
+            next_id: 0,
+        }
+    }
+
     async fn send(&mut self, message: Value) {
-        let line = format!("{message}\n");
-        self.stdin.write_all(line.as_bytes()).await.unwrap();
+        self.stdin
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
     }
 
     async fn read(&mut self) -> Value {
@@ -74,20 +84,16 @@ impl Client {
         serde_json::from_str(&line).unwrap()
     }
 
-    /// Sends `method`; gives every message before its answer, then the answer.
-    async fn call(&mut self, method: &str, params: Value) -> (Vec<Value>, Value) {
+    async fn call(&mut self, method: &str, params: Value) -> Value {
         self.next_id += 1;
         let id = self.next_id;
         self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
             .await;
-        let mut before = Vec::new();
-
         loop {
             let message = self.read().await;
             if message["id"] == id && message.get("method").is_none() {
-                return (before, message);
+                return message;
             }
-            before.push(message);
         }
     }
 }
@@ -131,13 +137,9 @@ async fn a_turn_with_an_approval_reaches_codex() {
         .current_dir(dir.path());
     let agent = start(cli, Some(&Bridge::Codex { wsl: None })).expect("the bridge starts");
     let mut running = agent.running;
-    let mut client = Client {
-        stdin: agent.stdin,
-        stdout: BufReader::new(agent.stdout).lines(),
-        next_id: 0,
-    };
+    let mut client = Client::new(agent.stdin, agent.stdout);
 
-    let (_, initialized) = client
+    let initialized = client
         .call(
             "initialize",
             json!({"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}),
@@ -149,7 +151,7 @@ async fn a_turn_with_an_approval_reaches_codex() {
     assert_eq!(initialized["_meta"]["steering"]["supported"], true);
 
     let beep = json!({"name": "beep", "command": "/srv/bin/beep-node", "args": ["mcp"], "env": []});
-    let (_, created) = client
+    let created = client
         .call(
             "session/new",
             json!({
@@ -189,7 +191,7 @@ async fn a_turn_with_an_approval_reaches_codex() {
     );
 
     let switch = json!({"sessionId": "thread-1", "configId": "model", "value": "model-b"});
-    let (_, switched) = client.call("session/set_config_option", switch).await;
+    let switched = client.call("session/set_config_option", switch).await;
     let options = &switched["result"]["configOptions"];
     assert_eq!(option(options, "model")["currentValue"], "model-b");
     assert_eq!(

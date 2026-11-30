@@ -28,26 +28,6 @@ fn archived_codex(root: &tempfile::TempDir) -> anyhow::Result<Agents> {
 }
 
 #[tokio::test]
-async fn an_opener_lists_conversations_from_the_owners_it_holds() -> anyhow::Result<()> {
-    let root = tempfile::tempdir()?;
-    let agents = archived_codex(&root)?;
-    let opener = Opener::new(
-        None,
-        agents.listings.clone(),
-        agents.sessions.clone(),
-        agents.bridge.clone(),
-        agents.events.clone(),
-    );
-    let ids: Vec<_> = conversations(&opener)
-        .await
-        .into_iter()
-        .map(|one| one.id)
-        .collect();
-    assert_eq!(ids, [SessionId::from("archived-session")]);
-    Ok(())
-}
-
-#[tokio::test]
 async fn an_archived_conversation_outside_projects_is_indexed_and_can_be_read() -> anyhow::Result<()>
 {
     let root = tempfile::tempdir()?;

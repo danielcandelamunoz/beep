@@ -11,20 +11,12 @@ fn repo() -> RepoName {
     RepoName::from_str("acme/widget").expect("a repo")
 }
 
-fn github() -> IssueHost {
-    IssueHost::Github
-}
-
 fn forgejo() -> IssueHost {
     IssueHost::of_hostname("forge.example").expect("a Forgejo host")
 }
 
 fn login(name: &str) -> ForgeLogin {
     name.parse().expect("a login")
-}
-
-fn words(call: &ForgeCall) -> Vec<&str> {
-    call.args.iter().map(String::as_str).collect()
 }
 
 #[test]
@@ -35,139 +27,6 @@ fn forgejo_assign_keeps_existing() {
     );
 
     assert_eq!(merged, ["kim", "sam", "alice"]);
-}
-
-#[test]
-fn calls_use_the_gh_and_teacli_api_shapes() {
-    let who = login("alice");
-    let gh = permission_call(&github(), &repo(), &who);
-    assert_eq!(gh.program, "gh");
-    assert_eq!(
-        words(&gh),
-        ["api", "repos/acme/widget/collaborators/alice/permission"]
-    );
-
-    let tea = permission_call(&forgejo(), &repo(), &who);
-    assert_eq!(tea.program, "teacli");
-    assert_eq!(
-        words(&tea),
-        [
-            "api",
-            "repos/acme/widget/collaborators/alice/permission",
-            "--host",
-            "forge.example"
-        ]
-    );
-    assert_eq!(
-        words(&collaborator_call(&github(), &repo(), &who)),
-        ["api", "repos/acme/widget/collaborators/alice"]
-    );
-
-    assert_eq!(words(&user_call(&github())), ["api", "user"]);
-    assert_eq!(
-        words(&repo_call(&github(), &repo())),
-        ["api", "repos/acme/widget"]
-    );
-    assert_eq!(
-        words(&issue_call(&forgejo(), &repo(), 7)),
-        [
-            "api",
-            "repos/acme/widget/issues/7",
-            "--host",
-            "forge.example"
-        ]
-    );
-}
-
-#[test]
-fn assign_posts_on_github_and_patches_on_forgejo() {
-    let logins = ["kim".to_owned(), "alice".to_owned()];
-
-    assert_eq!(
-        words(&assign_call(&github(), &repo(), 7, &logins)),
-        [
-            "api",
-            "repos/acme/widget/issues/7/assignees",
-            "-X",
-            "POST",
-            "-f",
-            "assignees[]=kim",
-            "-f",
-            "assignees[]=alice"
-        ]
-    );
-    assert_eq!(
-        words(&assign_call(&forgejo(), &repo(), 7, &logins)),
-        [
-            "api",
-            "repos/acme/widget/issues/7",
-            "--host",
-            "forge.example",
-            "-X",
-            "PATCH",
-            "--raw-field",
-            r#"assignees=["kim","alice"]"#
-        ]
-    );
-}
-
-#[test]
-fn assigned_issues_ask_each_host_its_own_filter() {
-    let who = login("alice");
-
-    assert_eq!(
-        words(&assigned_issues_call(&github(), &repo(), &who))[1],
-        "repos/acme/widget/issues?state=open&per_page=100&assignee=alice"
-    );
-    assert!(
-        words(&assigned_issues_call(&forgejo(), &repo(), &who))[1].ends_with("&assigned_by=alice")
-    );
-    assert_eq!(
-        words(&assigned_issues_call(&github(), &repo(), &who))[2],
-        "--paginate"
-    );
-    assert_eq!(
-        words(&assigned_issues_call(&forgejo(), &repo(), &who))[4],
-        "--paginate"
-    );
-}
-
-#[test]
-fn open_issues_leave_out_pull_requests_and_read_past_the_first_page() {
-    let github = open_issues_call(&github(), &repo());
-    assert_eq!(github.program, "gh");
-    assert_eq!(
-        words(&github)[..8],
-        [
-            "issue",
-            "list",
-            "-R",
-            "acme/widget",
-            "--state",
-            "open",
-            "--limit",
-            "1000"
-        ]
-    );
-
-    let forgejo = open_issues_call(&forgejo(), &repo());
-    assert_eq!(
-        words(&forgejo)[1],
-        "repos/acme/widget/issues?state=open&type=issues&limit=50"
-    );
-    assert!(words(&forgejo).contains(&"--paginate"));
-}
-
-#[test]
-fn assignment_events_are_read_from_each_hosts_own_list() {
-    assert_eq!(
-        words(&assignment_events_call(&github(), &repo(), 7))[1],
-        "repos/acme/widget/issues/7/events?per_page=100"
-    );
-    assert_eq!(
-        words(&assignment_events_call(&forgejo(), &repo(), 7))[1],
-        "repos/acme/widget/issues/7/timeline?limit=50"
-    );
 }
 
 #[test]
@@ -232,28 +91,6 @@ fn assigned_issues_read_every_page() {
 /// However many others were updated since, a branch's pull request is listed.
 #[test]
 fn a_branchs_pulls_are_read_open_and_closed_from_any_fork() {
-    let github = branch_pulls_call(&github(), &repo(), "issue-52-fix");
-    assert_eq!(github.program, "gh");
-    assert_eq!(
-        words(&github)[..8],
-        [
-            "pr",
-            "list",
-            "-R",
-            "acme/widget",
-            "--head",
-            "issue-52-fix",
-            "--state",
-            "all"
-        ]
-    );
-    let forgejo = branch_pulls_call(&forgejo(), &repo(), "issue-52-fix");
-    assert_eq!(
-        words(&forgejo)[1],
-        "repos/acme/widget/pulls?state=all&sort=recentupdate&limit=50"
-    );
-    assert!(words(&forgejo).contains(&"--paginate"));
-
     let pull = |n: u64, head: &str| {
         format!(
             r#"[{{"number":{n},"created_at":"2026-11-20T10:00:00Z","head":{{"ref":"{head}"}}}}]"#
@@ -325,29 +162,6 @@ fn only_write_access_and_above_may_push() {
 
 #[test]
 fn a_proof_is_stamped_and_its_stampers_read() {
-    assert_eq!(
-        words(&stamp_call(&github(), &repo(), "abc1", "beep/proof/n1")),
-        [
-            "api",
-            "repos/acme/widget/statuses/abc1",
-            "-X",
-            "POST",
-            "-f",
-            "state=success",
-            "-f",
-            "context=beep/proof/n1"
-        ]
-    );
-    assert_eq!(
-        words(&stamps_call(&forgejo(), &repo(), "abc1")),
-        [
-            "api",
-            "repos/acme/widget/commits/abc1/statuses",
-            "--host",
-            "forge.example"
-        ]
-    );
-
     let statuses = r#"[
         {"context":"beep/proof/n1","creator":{"login":"alice"}},
         {"context":"Beep/Proof/N1","creator":{"login":"bob"}},

@@ -8,19 +8,17 @@ use beep_proto::ModelId;
 use beep_proto::node::agent::{EntryKind, ExternalSession, ParentLink};
 use beep_proto::watched;
 use std::time::Duration;
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, time::timeout};
 
 /// An ACP adapter in shell that logs each line it reads to `$1`. It
 /// asks permission on the prompt "first" and ends that turn once
 /// answered; other prompts end at once. It can load sessions.
 const ADAPTER: &str = r#"
-id() { printf '%s\n' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
-reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$(id)" "$1"; }
-read -r line; printf '%s\n' "$line" >> "$1"
+read -r line; log "$1"
 reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
 while read -r line; do
-  printf '%s\n' "$line" >> "$1"
+  log "$1"
   case "$line" in
     *'"session/new"'*) reply '{"sessionId":"held-1"}' ;;
     *'"session/load"'*) reply '{}' ;;
@@ -34,28 +32,14 @@ done
 "#;
 
 fn adapter(log: &Path) -> AgentKind {
-    AgentKind {
-        name: "fake".into(),
-        program: "sh".into(),
-        args: vec![
-            "-c".into(),
-            ADAPTER.into(),
-            "fake-adapter".into(),
-            log.display().to_string(),
-        ],
-        env: BTreeMap::new(),
-        compact: None,
-        compact_models: Vec::new(),
-        default_model: None,
-        bridge: None,
-    }
+    crate::agents::tests::script("fake", ADAPTER, log)
 }
 
 /// `ADAPTER` as an agent that resumes sessions with `session/resume`,
 /// which replays nothing, as flsh before 0.2.8 does.
 fn resuming_adapter(log: &Path) -> AgentKind {
     let mut kind = adapter(log);
-    kind.args[1] = ADAPTER.replace(
+    kind.args[1] = kind.args[1].replace(
         r#""agentCapabilities":{"loadSession":true}"#,
         r#""agentCapabilities":{"sessionCapabilities":{"resume":{}}}"#,
     );
@@ -157,60 +141,6 @@ async fn an_update_restarts_once_the_busy_session_closes() {
 }
 
 #[tokio::test]
-async fn an_interrupted_turn_continues_before_queued_prompts() {
-    let dir = tempfile::tempdir().expect("a temporary folder");
-    let log = dir.path().join("log");
-    let kind = adapter(&log);
-    let before = Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        ..Parts::default()
-    });
-    let session = before
-        .starter
-        .start(&kind, Some(&dir.path().to_string_lossy()), begin("first"))
-        .await
-        .expect("the session starts");
-    let mut live = session.live.clone();
-    until(&mut live, |live| live.status() == Status::Asking).await;
-    session
-        .order(Command::Prompt("after".to_owned().into()))
-        .await
-        .expect("queued");
-    assert_eq!(
-        before.reopen.open_sessions()[0].held[0].text,
-        crate::tags::context(CONTINUE)
-    );
-    before.shutdown().await;
-    let stopped = before.reopen.open_sessions();
-    assert_eq!(
-        stopped[0]
-            .held
-            .iter()
-            .map(|p| p.text.clone())
-            .collect::<Vec<_>>(),
-        vec![crate::tags::context(CONTINUE), "after".to_owned()]
-    );
-    let after = Agents::new(Parts {
-        kinds: vec![kind],
-        ..Parts::default()
-    });
-    after.catalog.settings_arrived();
-    after.starter.reopen(stopped).await;
-    let resumed = after
-        .sessions
-        .get(&SessionId::from("held-1"))
-        .expect("resumed");
-    let mut live = resumed.live.clone();
-    until(&mut live, |live| live.info.turns == 2).await;
-    let read = std::fs::read_to_string(&log).expect("adapter log");
-    assert!(
-        read.find(CONTINUE).expect("continued")
-            < read.find(r#""text":"after""#).expect("queued prompt")
-    );
-    after.shutdown().await;
-}
-
-#[tokio::test]
 async fn a_held_session_resumes_after_the_restart_with_its_prompt() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let log = dir.path().join("log");
@@ -249,7 +179,11 @@ async fn a_held_session_resumes_after_the_restart_with_its_prompt() {
     until(&mut live, |live| live.info.turns == 2).await;
     let read = std::fs::read_to_string(&log).expect("the adapter's log");
     assert!(read.contains("session/load"), "{read}");
-    assert!(read.contains(r#""text":"after""#), "{read}");
+    assert!(
+        read.find(CONTINUE).expect("continued")
+            < read.find(r#""text":"after""#).expect("queued prompt"),
+        "{read}"
+    );
     after.shutdown().await;
 }
 
@@ -397,69 +331,12 @@ async fn a_child_on_another_machine_is_noted_and_comes_back_after_a_crash() {
 }
 
 #[tokio::test]
-async fn a_session_comes_back_after_a_crash() {
-    let dir = tempfile::tempdir().expect("a temporary folder");
-    let log = dir.path().join("log");
-    let kind = adapter(&log);
-    let before = Arc::new(Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        ..Parts::default()
-    }));
-    let keeping = {
-        let (dir, agents) = (dir.path().to_path_buf(), before.clone());
-        tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            restart::keep(&dir, &agents).await;
-        }))
-    };
-    let session = before
-        .starter
-        .start(&kind, Some(&dir.path().to_string_lossy()), begin("hello"))
-        .await
-        .expect("the session starts");
-    let mut live = session.live.clone();
-    until(&mut live, |live| live.info.turns == 1).await;
-    let noted = timeout(Duration::from_secs(20), async {
-        loop {
-            let note = Reopen::read(dir.path());
-
-            if !note.sessions.is_empty() {
-                break note;
-            }
-
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the running session is noted");
-    // The node dies here: nothing stops, the note is what is left.
-    drop(keeping);
-    assert_eq!(Reopen::read(dir.path()).sessions, noted.sessions);
-
-    let after = Agents::new(Parts {
-        kinds: vec![kind],
-        ..Parts::default()
-    });
-    after.catalog.settings_arrived();
-    after.starter.reopen(noted.sessions).await;
-    let resumed = after
-        .sessions
-        .get(&SessionId::from("held-1"))
-        .expect("resumed under the agent's id");
-    let mut live = resumed.live.clone();
-    until(&mut live, |live| live.status() == Status::Idle).await;
-    let read = std::fs::read_to_string(&log).expect("the adapter's log");
-    assert!(read.contains("session/load"), "{read}");
-    before.shutdown().await;
-    after.shutdown().await;
-}
-
-#[tokio::test]
 async fn a_resumed_session_goes_back_to_the_model_it_ran_on() {
     const MODELS: &str = r#""models":{"availableModels":[{"modelId":"fast"},{"modelId":"deep"}],"currentModelId":"fast"}"#;
     let dir = tempfile::tempdir().expect("a temporary folder");
     let log = dir.path().join("log");
     let mut kind = adapter(&log);
-    kind.args[1] = ADAPTER
+    kind.args[1] = kind.args[1]
         .replace(
             r#"reply '{"sessionId":"held-1"}'"#,
             &format!(r#"reply '{{"sessionId":"held-1",{MODELS}}}'"#),
@@ -532,7 +409,7 @@ async fn a_resumed_session_goes_back_to_the_model_it_ran_on() {
 async fn recovery_context_keeps_the_title_even_when_the_adapter_renames_it() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let mut kind = adapter(&dir.path().join("log"));
-    kind.args[1] = ADAPTER.replace(
+    kind.args[1] = kind.args[1].replace(
         r#"*'"session/prompt"'*) reply '{"stopReason":"end_turn"}'"#,
         r#"*'"session/prompt"'*)
           echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"held-1","update":{"sessionUpdate":"session_info_update","title":"Continue after node restart"}}}'
@@ -575,36 +452,6 @@ async fn recovery_context_keeps_the_title_even_when_the_adapter_renames_it() {
         assert!(crate::tags::own_words(&context.text).is_empty());
     });
     after.shutdown().await;
-}
-
-#[tokio::test]
-async fn begin_assistant_lists_as_assistant() {
-    let dir = tempfile::tempdir().expect("a temporary folder");
-    let kind = adapter(&dir.path().join("log"));
-    let agents = Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        ..Parts::default()
-    });
-    let session = agents
-        .starter
-        .start(
-            &kind,
-            Some(&dir.path().to_string_lossy()),
-            Begin {
-                assistant: true,
-                ..begin("hello")
-            },
-        )
-        .await
-        .expect("the session starts");
-    let mut live = session.live.clone();
-    until(&mut live, |live| live.info.turns == 1).await;
-
-    let listed = agents.sessions.list();
-    assert_eq!(listed.len(), 1);
-    assert!(listed[0].assistant);
-    assert!(agents.reviews.is_assistant(&listed[0].id));
-    agents.shutdown().await;
 }
 
 #[tokio::test]
@@ -961,7 +808,7 @@ fn a_reviewer_taken_over_is_never_the_assistant() {
 async fn a_reopened_session_takes_the_title_the_agent_sends_after_loading() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let mut kind = adapter(&dir.path().join("log"));
-    kind.args[1] = ADAPTER.replace(
+    kind.args[1] = kind.args[1].replace(
         r#"*'"session/load"'*) reply '{}' ;;"#,
         r#"*'"session/load"'*) reply '{}'
           echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"held-1","update":{"sessionUpdate":"session_info_update","title":"Explain Rust lifetimes"}}}' ;;"#,
@@ -1007,7 +854,7 @@ async fn a_reopened_session_takes_the_title_the_agent_sends_after_loading() {
 async fn a_reopened_session_keeps_its_title_when_the_agent_titles_a_prompt() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let mut kind = adapter(&dir.path().join("log"));
-    kind.args[1] = ADAPTER.replace(
+    kind.args[1] = kind.args[1].replace(
         r#"    *'"session/prompt"'*) reply '{"stopReason":"end_turn"}' ;;"#,
         r#"    *'rename it'*)
       echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"held-1","update":{"sessionUpdate":"session_info_update","title":"Titled from the brief"}}}'

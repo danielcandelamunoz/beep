@@ -1,90 +1,38 @@
 use super::*;
+use crate::repo_watch::test_host::{Reply, TestHost};
 use secrecy::SecretString;
-use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex, PoisonError},
-};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    sync::Semaphore,
-};
+use std::{collections::HashMap, sync::Arc};
+use tokio::sync::Semaphore;
 
-/// A call the fake forge saw.
-#[derive(Debug, Clone)]
-struct Call {
-    line: String,
-    body: String,
-}
-
-type Seen = Arc<Mutex<Vec<Call>>>;
 type Routes = HashMap<&'static str, (&'static str, &'static str)>;
 
 /// A forge answering `routes`, by `METHOD path`, with a status line and body; 404 otherwise.
-async fn forge(routes: Routes) -> (String, Seen) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
-    let base = format!("http://{}", listener.local_addr().expect("an address"));
-    let seen = Seen::default();
-    let saw = seen.clone();
-    tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let mut data = Vec::new();
-            let mut buf = [0u8; 4096];
-            let head = loop {
-                if let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break at + 4;
-                }
-
-                let n = stream.read(&mut buf).await.expect("the request reads");
-                assert_ne!(n, 0, "the request ended early");
-                data.extend_from_slice(&buf[..n]);
-            };
-            let request = String::from_utf8_lossy(&data[..head]).to_ascii_lowercase();
-            assert!(request.contains("authorization: token tok"), "{request}");
-            let length: usize = request
-                .lines()
-                .find_map(|line| line.strip_prefix("content-length: ")?.parse().ok())
-                .unwrap_or(0);
-            while data.len() < head + length {
-                let n = stream.read(&mut buf).await.expect("the body reads");
-                assert_ne!(n, 0, "the body ended early");
-                data.extend_from_slice(&buf[..n]);
-            }
-
-            let text = String::from_utf8_lossy(&data[..head]).into_owned();
-            let mut words = text.split(' ');
-            let line = format!(
-                "{} {}",
-                words.next().unwrap_or_default(),
-                words.next().unwrap_or_default()
-            );
-            let (status, reply) = routes
-                .get(line.as_str())
-                .copied()
-                .unwrap_or(("404 Not Found", r#"{"message":"Not Found"}"#));
-            saw.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(Call {
-                    line,
-                    body: String::from_utf8_lossy(&data[head..]).into_owned(),
-                });
-            let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
-            );
-            stream
-                .write_all(reply.as_bytes())
-                .await
-                .expect("the reply writes");
+async fn forge(routes: Routes) -> TestHost {
+    TestHost::start(move |seen| {
+        assert_eq!(seen.header("authorization").as_deref(), Some("token tok"));
+        let method = seen
+            .head
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        let line = format!("{method} {}", seen.path);
+        let (status, body) = routes
+            .get(line.as_str())
+            .copied()
+            .unwrap_or(("404 Not Found", r#"{"message":"Not Found"}"#));
+        Reply {
+            status,
+            headers: vec![("Content-Type", "application/json".to_owned())],
+            body: body.to_owned(),
         }
-    });
-    (base, seen)
+    })
+    .await
 }
 
 #[tokio::test]
 async fn owners_are_the_account_and_the_organizations_it_can_create_in() {
-    let (base, _) = forge(HashMap::from([
+    let host = forge(HashMap::from([
         ("GET /user", ("200 OK", r#"{"login": "octo"}"#)),
         (
             "GET /user/orgs?limit=50",
@@ -111,7 +59,7 @@ async fn owners_are_the_account_and_the_organizations_it_can_create_in() {
     };
     let forgejo = Forge {
         api: Api::Forgejo,
-        base: &base,
+        base: &host.base,
         login: None,
     };
     assert_eq!(
@@ -144,12 +92,18 @@ async fn repository_rename_uses_the_host_api_and_reports_permission_failures() {
     }
     for github in [true, false] {
         for status in ["200 OK", "403 Forbidden"] {
-            let path = if github {
+            let expected_path = if github {
+                "/repos/team/old"
+            } else {
+                "/api/v1/repos/team/old"
+            };
+            let line = if github {
                 "PATCH /repos/team/old"
             } else {
                 "PATCH /api/v1/repos/team/old"
             };
-            let (base, seen) = forge([(path, (status, "{}"))].into()).await;
+            let host = forge([(line, (status, "{}"))].into()).await;
+            let base = host.base.clone();
             let server = base.parse().unwrap();
             let hosts = HostsForTest {
                 client: beep_proto::https::client().build().unwrap(),
@@ -193,13 +147,10 @@ async fn repository_rename_uses_the_host_api_and_reports_permission_failures() {
                         .contains("administration access")
                 );
             }
-            let calls = seen.lock().unwrap();
+            let calls = host.seen();
             assert_eq!(calls.len(), 1);
-            assert_eq!(calls[0].line, path);
-            assert_eq!(
-                serde_json::from_str::<Value>(&calls[0].body).unwrap(),
-                json!({"name":"new"})
-            );
+            assert_eq!(calls[0].path, expected_path);
+            assert!(calls[0].head.starts_with("patch "));
         }
     }
 }

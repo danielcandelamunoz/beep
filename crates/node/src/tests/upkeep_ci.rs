@@ -264,50 +264,26 @@ impl Forge for Arc<StandIn> {
     }
 }
 
-/// A mesh of this machine alone, with the project's checkout on `Host`.
-struct Alone(EndpointId, Host);
+/// A mesh of this machine alone, with an optional project checkout on `Host`.
+struct Alone {
+    me: EndpointId,
+    host: Option<Host>,
+    looks: Arc<std::sync::atomic::AtomicUsize>,
+}
 
 impl World for Alone {
     fn me(&self) -> EndpointId {
-        self.0
+        self.me
     }
 
     fn projects(&self) -> Vec<Project> {
-        vec![project_on(&[self.0], self.1.clone())]
-    }
-
-    fn online(&self) -> BTreeSet<EndpointId> {
-        BTreeSet::new()
-    }
-
-    fn reach_now(&self) -> BTreeMap<EndpointId, ForgeReach> {
-        BTreeMap::new()
-    }
-
-    fn reach_view(&self, _: &BTreeSet<EndpointId>) -> Option<BTreeMap<EndpointId, ForgeReach>> {
-        Some(BTreeMap::new())
-    }
-
-    async fn changed(&mut self) -> bool {
-        pending().await
-    }
-
-    async fn pushed(&self, _: &Project) -> Option<SystemTime> {
-        None
-    }
-}
-
-/// A mesh with no pinned project, counting how often it is looked at.
-struct Empty(EndpointId, Arc<std::sync::atomic::AtomicUsize>);
-
-impl World for Empty {
-    fn me(&self) -> EndpointId {
-        self.0
-    }
-
-    fn projects(&self) -> Vec<Project> {
-        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Vec::new()
+        self.looks
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.host
+            .as_ref()
+            .map(|host| project_on(&[self.me], host.clone()))
+            .into_iter()
+            .collect()
     }
 
     fn online(&self) -> BTreeSet<EndpointId> {
@@ -336,7 +312,11 @@ async fn a_watcher_holding_nothing_with_no_machine_to_ask_never_wakes() {
     let dir = TempDir::new().expect("a temp dir");
     let host = Arc::new(StandIn::default());
     let looks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let world = Empty(ids(1)[0], looks.clone());
+    let world = Alone {
+        me: ids(1)[0],
+        host: None,
+        looks: looks.clone(),
+    };
     let watcher = Watcher::start(
         host.clone(),
         world,
@@ -365,7 +345,11 @@ async fn watcher(host: &Arc<StandIn>, file: &Path) -> Arc<Ci> {
 async fn watcher_on(host: &Arc<StandIn>, file: &Path, on: Host) -> Arc<Ci> {
     let ci = Arc::new(Ci::default());
     let me = ids(1)[0];
-    let world = Alone(me, on);
+    let world = Alone {
+        me,
+        host: Some(on),
+        looks: Arc::default(),
+    };
     let watcher = Watcher::start(host.clone(), world, ci.clone(), file.to_owned()).await;
     tokio::spawn(watcher.run());
     ci

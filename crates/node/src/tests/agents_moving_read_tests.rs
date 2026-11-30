@@ -4,7 +4,7 @@ use super::{
     read::{ALPN, Access, Leaving, Pulled, pull},
     worktree::MovingWorktree,
 };
-use crate::agents::{Parts, reopen::Reopen};
+use crate::agents::Parts;
 use crate::{agents::Agents, membership::Membership};
 use beep_proto::SessionId;
 use beep_proto::{AgentSlug, node::link};
@@ -14,35 +14,60 @@ use iroh::{
     protocol::{AcceptError, ProtocolHandler, Router},
 };
 use std::time::Duration;
-use std::{fs, path::Path, sync::Arc};
+use std::{fs, path::Path, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
 const ID: &str = "0b1c2d3e-0000-4000-8000-0123456789ab";
 
-/// Serves reads with no check of who asks.
 #[derive(Clone)]
-struct Open(Arc<Moves>, Option<Outgoing>);
+enum TestLeaving {
+    None,
+    Project(PathBuf, Vec<String>),
+    Chat(PathBuf),
+}
 
-impl std::fmt::Debug for Open {
+#[derive(Clone)]
+struct Server {
+    moves: Arc<Moves>,
+    allow: bool,
+    outgoing: Option<Outgoing>,
+    leaving: TestLeaving,
+}
+
+impl std::fmt::Debug for Server {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Open")
+        f.write_str("Server")
     }
 }
 
-impl ProtocolHandler for Open {
+impl ProtocolHandler for Server {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let Ok((send, recv)) = connection.accept_bi().await else {
             return Ok(());
         };
         let (tx, rx) = link(send, recv);
-        let outgoing = |_: &SessionId| self.1;
-        let access = Access {
-            check: &|_, _| true,
-            updates: None,
-            leaving: &|_| None,
-            outgoing: self.1.is_some().then_some(&outgoing),
+        let allow = self.allow;
+        let check = move |_: super::read::Asked, _: &SessionId| allow;
+        let outgoing = |_: &SessionId| self.outgoing;
+        let leaving_kind = self.leaving.clone();
+        let leaving = move |_: &SessionId| match &leaving_kind {
+            TestLeaving::None => None,
+            TestLeaving::Project(folder, worktrees) => Some(Leaving::Project {
+                folder: folder.clone(),
+                worktrees: worktrees.clone(),
+            }),
+            TestLeaving::Chat(folder) => Some(Leaving::Chat {
+                folder: folder.clone(),
+                apart: vec![folder.join("research")],
+            }),
         };
-        let _ = super::read::serve(tx, rx, &self.0, "laptop", access).await;
+        let access = Access {
+            check: &check,
+            updates: None,
+            leaving: &leaving,
+            outgoing: self.outgoing.is_some().then_some(&outgoing),
+        };
+        let _ = super::read::serve(tx, rx, &self.moves, "laptop", access).await;
         connection.closed().await;
         Ok(())
     }
@@ -122,7 +147,12 @@ fn serving_over(
     moves: Arc<Moves>,
     outgoing: Option<Outgoing>,
 ) -> impl std::future::Future<Output = Router> {
-    let handler = Open(moves, outgoing);
+    let handler = Server {
+        moves,
+        allow: true,
+        outgoing,
+        leaving: TestLeaving::None,
+    };
     async move {
         let endpoint = endpoint().await;
         Router::builder(endpoint).accept(ALPN, handler).spawn()
@@ -165,30 +195,6 @@ async fn a_replacement_target_cannot_take_a_session_the_previous_target_may_run(
         .await
         .expect("the old move was cleared");
     assert!(!pulled.live);
-    server.shutdown().await.expect("the test router shuts down");
-}
-
-#[tokio::test]
-async fn a_read_is_answered_from_the_owners_the_moves_hold() {
-    let source = source(&header(""));
-    let own = Arc::new(Reopen {
-        sessions: source.agents.sessions.clone(),
-        links: source.agents.links.clone(),
-        ..Default::default()
-    });
-    let moves = Arc::new(Moves::new(
-        source.agents.sessions.clone(),
-        own,
-        source.agents.listings.clone(),
-    ));
-    let server = serving_over(moves, None).await;
-    let mine = TempDir::new().expect("a temp folder");
-    let copy = mine.path().join("copy.jsonl");
-
-    assert!(
-        read_from(&server, &copy, ID).await.expect("a read").live,
-        "the moves' own reopen has not finished, so the source may still append"
-    );
     server.shutdown().await.expect("the test router shuts down");
 }
 
@@ -284,34 +290,6 @@ async fn a_device_outside_the_mesh_is_turned_away() {
     );
 }
 
-/// Serves reads, and says what each says: nothing a stranger can do reads.
-#[derive(Clone)]
-struct Strict(Arc<Agents>);
-
-impl std::fmt::Debug for Strict {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Strict")
-    }
-}
-
-impl ProtocolHandler for Strict {
-    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        let Ok((send, recv)) = connection.accept_bi().await else {
-            return Ok(());
-        };
-        let (tx, rx) = link(send, recv);
-        let access = Access {
-            check: &|_, _| false,
-            updates: None,
-            leaving: &|_| None,
-            outgoing: None,
-        };
-        let _ = super::read::serve(tx, rx, &self.0.moves, "laptop", access).await;
-        connection.closed().await;
-        Ok(())
-    }
-}
-
 /// A source that sends the file name it is told to.
 #[derive(Clone)]
 struct Naming(&'static str);
@@ -391,7 +369,15 @@ async fn a_source_that_names_the_transcript_outside_the_store_is_refused_and_not
 async fn a_device_no_move_names_reads_nothing() {
     let source = source(&header("{\"secret\":1}\n"));
     let server = Router::builder(endpoint().await)
-        .accept(ALPN, Strict(source.agents.clone()))
+        .accept(
+            ALPN,
+            Server {
+                moves: source.agents.moves.clone(),
+                allow: false,
+                outgoing: None,
+                leaving: TestLeaving::None,
+            },
+        )
         .spawn();
     let mine = TempDir::new().expect("a temp folder");
     let copy = mine.path().join("copy.jsonl");
@@ -493,38 +479,6 @@ async fn a_session_the_source_is_finishing_with_reads_as_running_until_it_lets_g
     assert!(read_from(&server, &copy, ID).await.expect("a read").live);
     drop(held);
     assert!(!read_from(&server, &copy, ID).await.expect("a read").live);
-}
-
-#[tokio::test]
-async fn an_older_nodes_background_list_and_copy_are_refused() {
-    let source = source(&header(""));
-    let server = serving(&source.agents).await;
-    let client = endpoint().await;
-    let asks = [
-        super::read::Request::List {},
-        super::read::Request::Copy {
-            agent: AgentSlug::CODEX,
-            id: ID.into(),
-            from: 0,
-            prefix_hash: Vec::new(),
-        },
-    ];
-
-    for ask in asks {
-        // The test server answers one stream per connection.
-        let connection = client
-            .connect(server.endpoint().addr(), ALPN)
-            .await
-            .expect("connects");
-        let (send, recv) = connection.open_bi().await.expect("a stream");
-        let (mut tx, mut rx) = link(send, recv);
-        tx.send(&ask).await.expect("sent");
-        let reply = rx.recv::<super::read::Reply>().await.expect("an answer");
-        assert!(
-            matches!(reply, Some(super::read::Reply::Refused { .. })),
-            "{reply:?}"
-        );
-    }
 }
 
 /// Takes the request and never answers, as a source whose stream stalled.
@@ -680,46 +634,6 @@ fn project() -> (TempDir, std::path::PathBuf) {
     (dir, main)
 }
 
-/// Serves a source whose session made `feat`, a worktree since removed and
-/// one outside the project.
-#[derive(Clone)]
-struct Project(Arc<Agents>, std::path::PathBuf);
-
-impl std::fmt::Debug for Project {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Project")
-    }
-}
-
-impl ProtocolHandler for Project {
-    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        let Ok((send, recv)) = connection.accept_bi().await else {
-            return Ok(());
-        };
-        let (tx, rx) = link(send, recv);
-        let main = self.1.clone();
-        let leaving = move |_: &SessionId| {
-            Some(Leaving::Project {
-                folder: main.clone(),
-                worktrees: vec![
-                    main.join(".worktrees/feat").to_string_lossy().into_owned(),
-                    main.join(".worktrees/gone").to_string_lossy().into_owned(),
-                    "/elsewhere/wt".to_owned(),
-                ],
-            })
-        };
-        let access = Access {
-            check: &|_, _| true,
-            updates: None,
-            leaving: &leaving,
-            outgoing: None,
-        };
-        let _ = super::read::serve(tx, rx, &self.0.moves, "laptop", access).await;
-        connection.closed().await;
-        Ok(())
-    }
-}
-
 async fn project_server() -> (TempDir, std::path::PathBuf, Router) {
     project_server_reopened(true).await
 }
@@ -730,8 +644,21 @@ async fn project_server_reopened(reopened: bool) -> (TempDir, std::path::PathBuf
     let agents = Agents::default();
     agents.reopen.reopened.send_replace(reopened);
     let endpoint = endpoint().await;
+    let worktrees = vec![
+        main.join(".worktrees/feat").to_string_lossy().into_owned(),
+        main.join(".worktrees/gone").to_string_lossy().into_owned(),
+        "/elsewhere/wt".to_owned(),
+    ];
     let router = Router::builder(endpoint)
-        .accept(ALPN, Project(Arc::new(agents), main.clone()))
+        .accept(
+            ALPN,
+            Server {
+                moves: agents.moves.clone(),
+                allow: true,
+                outgoing: None,
+                leaving: TestLeaving::Project(main.clone(), worktrees),
+            },
+        )
         .spawn();
     (dir, main, router)
 }
@@ -823,38 +750,21 @@ async fn a_worktree_asked_while_the_source_restarts_is_not_refused_for_good() {
     );
 }
 
-/// Serves reads to anyone, of a session leaving the folder it holds.
-#[derive(Clone)]
-struct Leaves(Arc<Agents>, std::path::PathBuf);
-
-impl std::fmt::Debug for Leaves {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Leaves")
+fn leaves_server(agents: &Arc<Agents>, folder: PathBuf) -> Server {
+    Server {
+        moves: agents.moves.clone(),
+        allow: true,
+        outgoing: None,
+        leaving: TestLeaving::Project(folder, Vec::new()),
     }
 }
 
-impl ProtocolHandler for Leaves {
-    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        let Ok((send, recv)) = connection.accept_bi().await else {
-            return Ok(());
-        };
-        let (tx, rx) = link(send, recv);
-        let folder = self.1.clone();
-        let leaving = move |_: &SessionId| {
-            Some(Leaving::Project {
-                folder: folder.clone(),
-                worktrees: Vec::new(),
-            })
-        };
-        let access = Access {
-            check: &|_, _| true,
-            updates: None,
-            leaving: &leaving,
-            outgoing: None,
-        };
-        let _ = super::read::serve(tx, rx, &self.0.moves, "laptop", access).await;
-        connection.closed().await;
-        Ok(())
+fn chat_server(agents: &Arc<Agents>, folder: PathBuf) -> Server {
+    Server {
+        moves: agents.moves.clone(),
+        allow: true,
+        outgoing: None,
+        leaving: TestLeaving::Chat(folder),
     }
 }
 
@@ -880,7 +790,7 @@ async fn the_source_sends_what_it_saved_of_the_session_with_its_checkout() {
     let server = Router::builder(endpoint().await)
         .accept(
             ALPN,
-            Leaves(source.agents.clone(), folder.path().to_owned()),
+            leaves_server(&source.agents, folder.path().to_owned()),
         )
         .spawn();
     let client = endpoint().await;
@@ -899,42 +809,6 @@ async fn the_source_sends_what_it_saved_of_the_session_with_its_checkout() {
     assert!(saved.info.assistant);
 }
 
-/// Serves reads to anyone, of a chat's session leaving the folder it holds
-/// while a thread brings its own.
-#[derive(Clone)]
-struct Chat(Arc<Agents>, std::path::PathBuf);
-
-impl std::fmt::Debug for Chat {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Chat")
-    }
-}
-
-impl ProtocolHandler for Chat {
-    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        let Ok((send, recv)) = connection.accept_bi().await else {
-            return Ok(());
-        };
-        let (tx, rx) = link(send, recv);
-        let folder = self.1.clone();
-        let leaving = move |_: &SessionId| {
-            Some(Leaving::Chat {
-                folder: folder.clone(),
-                apart: vec![folder.join("research")],
-            })
-        };
-        let access = Access {
-            check: &|_, _| true,
-            updates: None,
-            leaving: &leaving,
-            outgoing: None,
-        };
-        let _ = super::read::serve(tx, rx, &self.0.moves, "laptop", access).await;
-        connection.closed().await;
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn a_chats_files_come_without_the_folder_its_thread_brings() {
     let source = source("");
@@ -946,7 +820,7 @@ async fn a_chats_files_come_without_the_folder_its_thread_brings() {
     // More than one message carries.
     fs::write(chat.join("big.bin"), vec![7u8; 600 * 1024]).unwrap();
     let server = Router::builder(endpoint().await)
-        .accept(ALPN, Chat(source.agents.clone(), chat))
+        .accept(ALPN, chat_server(&source.agents, chat))
         .spawn();
     let client = endpoint().await;
     let connection = client
@@ -989,7 +863,7 @@ async fn a_chats_checkout_says_how_much_its_files_take() {
     fs::write(chat.join("notes.md"), "open: pricing").unwrap();
     fs::write(chat.join("research/found.md"), "the thread's").unwrap();
     let server = Router::builder(endpoint().await)
-        .accept(ALPN, Chat(source.agents.clone(), chat.clone()))
+        .accept(ALPN, chat_server(&source.agents, chat.clone()))
         .spawn();
     let client = endpoint().await;
     let connection = client
@@ -1015,7 +889,7 @@ async fn a_project_sessions_folder_is_not_sent_as_a_chats_files() {
     let server = Router::builder(endpoint().await)
         .accept(
             ALPN,
-            Leaves(source.agents.clone(), folder.path().to_owned()),
+            leaves_server(&source.agents, folder.path().to_owned()),
         )
         .spawn();
     let client = endpoint().await;

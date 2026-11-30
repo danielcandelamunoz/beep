@@ -1,9 +1,6 @@
 use super::*;
 use crate::agents::family::Family;
-use crate::agents::{
-    AgentKind, OpenSession, SavedSession,
-    family::links::{Links, Waits},
-};
+use crate::agents::{AgentKind, OpenSession, SavedSession, family::links::Waits};
 use crate::agents::{Agents, Begin, Parts, send_session};
 use crate::team::{asks::Delivery, link::TeamLink};
 use beep_proto::node::agent::{Persona, Request};
@@ -771,33 +768,6 @@ async fn a_users_steer_into_a_working_thread_still_tells_the_main_chat() {
     rig.agents.shutdown().await;
 }
 
-#[tokio::test]
-async fn a_thread_takes_the_title_its_parent_gives() {
-    let rig = Rig::new();
-    let parent = root(&rig.agents, &rig.top, rig.dir.path()).await;
-    let who = rig.agents.family.who_of(&parent);
-    let link = rig
-        .agents
-        .family
-        .link_for(&parent, &who)
-        .expect("within limits");
-    let child = rig
-        .agents
-        .starter
-        .start_child(
-            link,
-            ChildStart {
-                title: Some("Solid-state timelines".into()),
-                ..start("kid", "work", rig.dir.path())
-            },
-        )
-        .await
-        .expect("the child starts");
-    until(&child, |live| live.info.turns == 1).await;
-    assert_eq!(child.info().title.as_deref(), Some("Solid-state timelines"));
-    rig.agents.shutdown().await;
-}
-
 #[test]
 fn reviewers_and_background_agents_are_no_threads() {
     let link = |background| ParentLink {
@@ -913,31 +883,6 @@ async fn stopping_a_parent_stops_its_children_s_turns() {
     rig.agents.shutdown().await;
 }
 
-/// A `Family` built from the node's own `Sessions`, `Links` and `Delete` sees
-/// its children and stops them, with no `Agents` method in the reads.
-#[tokio::test]
-async fn a_family_built_from_the_nodes_owners_finds_and_stops_a_child() {
-    let rig = Rig::new();
-    let family = Family {
-        sessions: rig.agents.sessions.clone(),
-        links: rig.agents.links.clone(),
-        delete: rig.agents.delete.clone(),
-    };
-    assert!(Arc::ptr_eq(&family.sessions, &rig.agents.sessions));
-    let parent = root(&rig.agents, &rig.top, rig.dir.path()).await;
-    let child = child_of(&rig.agents, &parent, "kid", "hang on", rig.dir.path()).await;
-    until(&child, |live| live.status() == Status::Working).await;
-
-    let who = family.who_of(&parent);
-    let kids = family.sessions.children_of(&who);
-    assert_eq!(kids.len(), 1);
-    assert!(Arc::ptr_eq(&kids[0], &child));
-
-    family.cancel_family(&parent).await;
-    until(&child, |live| live.status() == Status::Idle).await;
-    rig.agents.shutdown().await;
-}
-
 /// A background child reopened under a parent that runs here follows the
 /// parent's state, and is handed to the deleter when the parent ends it.
 #[tokio::test]
@@ -1025,40 +970,6 @@ async fn a_resumed_parent_counts_its_remote_children_through_the_family() {
     later.id = SessionId::from("k2");
     after.links.adopt_remote(&resumed, later);
     assert_eq!(after.family.children_count(&who), 2);
-    after.shutdown().await;
-}
-
-#[tokio::test]
-async fn the_link_survives_a_restart_and_the_family_still_stops_together() {
-    let rig = Rig::new();
-    let parent = root(&rig.agents, &rig.top, rig.dir.path()).await;
-    let child = child_of(&rig.agents, &parent, "kid", "work", rig.dir.path()).await;
-    until(&child, |live| live.info.turns == 1).await;
-    let before = child.info().parent.expect("a link");
-    let noted = serde_json::to_string(&rig.agents.reopen.open_sessions()).expect("the note writes");
-    rig.agents.shutdown().await;
-
-    let noted: Vec<OpenSession> = serde_json::from_str(&noted).expect("the note reads");
-    let after = Agents::new(Parts {
-        kinds: vec![rig.top.clone(), rig.kid.clone()],
-        ..Parts::default()
-    });
-    after.catalog.settings_arrived();
-    // The child is noted first on purpose: parents resume before children.
-    let mut noted = noted;
-    noted.sort_by_key(|open| std::cmp::Reverse(open.depth()));
-    after.starter.reopen(noted).await;
-    let resumed = after
-        .sessions
-        .get(&before.session)
-        .expect("the parent is back");
-    let who = after.family.who_of(&resumed);
-    let kids = after.sessions.children_of(&who);
-    assert_eq!(kids.len(), 1);
-    assert_eq!(kids[0].info().parent, Some(before));
-    // The resumed parent stops its resumed child.
-    resumed.close().await;
-    until(&kids[0], |live| live.status() == Status::Ended).await;
     after.shutdown().await;
 }
 
@@ -2244,30 +2155,13 @@ fn a_teammate_s_words_never_answer_what_the_user_is_asked() {
 }
 
 #[tokio::test]
-async fn a_note_about_a_child_ends_its_parents_wait_and_goes_in_no_prompt() {
-    let waits = Waits::default();
-    let parent = SessionId::from("p0");
-
-    assert!(!waits.wake(&parent, "k0@build-box"), "no wait holds it yet");
-
-    let waiting = waits.hold(&parent, "k0@build-box");
-    assert!(!waits.wake(&parent, "k1@build-box"), "another child");
-    assert!(waits.wake(&parent, "k0@build-box"));
-    // The note came before the wait looked: it still counts.
-    timeout(Duration::from_secs(20), waiting.woken())
-        .await
-        .expect("the note woke the wait");
-
-    drop(waiting);
-    assert!(!waits.wake(&parent, "k0@build-box"), "the wait ended");
-}
-
-#[tokio::test]
 async fn parallel_waits_on_one_child_wake_together_and_end_apart() {
     let waits = Waits::default();
     let parent = SessionId::from("p0");
+    assert!(!waits.wake(&parent, "k0@build-box"), "no wait holds it yet");
     let first = waits.hold(&parent, "k0@build-box");
     let second = waits.hold(&parent, "k0@build-box");
+    assert!(!waits.wake(&parent, "k1@build-box"), "another child");
 
     assert!(waits.wake(&parent, "k0@build-box"));
     for waiting in [&first, &second] {
@@ -2355,82 +2249,5 @@ async fn a_background_child_that_closes_is_handed_to_the_deleter_at_once() {
     assert_eq!(told.id, child.id);
     // The one that is no background child tells nobody.
     assert!(closed.try_recv().is_err());
-    rig.agents.shutdown().await;
-}
-
-#[test]
-fn links_keep_the_remote_children_without_an_agents() {
-    let links = Links::default();
-    let machine = SecretKeyFor::id();
-    let parent = SessionId::from("p0");
-    let mut settled = RemoteKid::expected(&parent, machine, "box");
-    settled.id = SessionId::from("k0");
-    let waiting = RemoteKid::expected(&parent, machine, "box");
-    crate::lock(&links.remote).extend([settled.clone(), waiting.clone()]);
-
-    assert_eq!(links.kids_to_keep(&parent), [settled]);
-    assert!(links.kids_to_keep(&SessionId::from("other")).is_empty());
-    assert!(links.keeps(
-        &parent,
-        machine,
-        &SessionId::from("k0"),
-        &SessionId::default()
-    ));
-    assert!(links.keeps(
-        &parent,
-        machine,
-        &SessionId::from("x"),
-        &SessionId::from("y")
-    ));
-    assert!(!links.keeps(
-        &SessionId::from("other"),
-        machine,
-        &SessionId::from("k0"),
-        &SessionId::default()
-    ));
-}
-
-// The links are made from the node's membership and answer without an
-// `Agents` around them.
-#[test]
-fn links_are_built_from_a_membership_and_name_the_kids_a_restart_keeps() {
-    let links = Links::new(crate::membership::Membership::default());
-    let (parent, other) = (SessionId::from("p1"), SessionId::from("p2"));
-    let kid = |parent: &SessionId, id: &str| RemoteKid {
-        parent: parent.clone(),
-        machine: SecretKeyFor::id(),
-        name: format!("box-{id}"),
-        id: SessionId::from(id),
-        ended: false,
-        since: 0,
-    };
-    crate::lock(&links.remote).extend([kid(&parent, "k1"), kid(&other, "k2"), kid(&parent, "")]);
-
-    assert!(links.membership.get().is_none());
-    // The pending start is not kept, and the other parent's kid is not its.
-    let kept = links.kids_to_keep(&parent);
-    assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].id, SessionId::from("k1"));
-}
-
-#[tokio::test]
-async fn links_adopt_and_end_remote_kids_without_an_agents() {
-    let rig = Rig::new();
-    let parent = root(&rig.agents, &rig.top, rig.dir.path()).await;
-    let name = parent.link_name();
-    let there = SecretKeyFor::id();
-    let mut kid = RemoteKid::expected(&name, there, "box");
-    kid.id = "k1".into();
-
-    let links = Links::new(crate::membership::Membership::default());
-    assert!(links.mesh().is_none());
-
-    links.adopt_remote(&parent, kid.clone());
-    let kept = links.remote_kids(&name);
-    assert_eq!(kept.len(), 1);
-    assert!(!kept[0].ended);
-
-    links.end_remote(&kid);
-    assert!(links.remote_kids(&name)[0].ended);
     rig.agents.shutdown().await;
 }

@@ -2,42 +2,39 @@ use super::*;
 use crate::{Shell, ShellOutput};
 use iroh::SecretKey;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-/// Answers every command the same way and counts them.
-struct FixedShell {
-    answer: ShellOutput,
-    ran: Mutex<usize>,
-}
+/// Answers by the first rule whose text the command holds.
+struct ByCommand(Vec<(&'static str, ShellOutput)>);
 
-impl FixedShell {
-    fn exits(code: i32, out: &str) -> Arc<FixedShell> {
-        Arc::new(FixedShell {
-            answer: ShellOutput::exited(code, out),
-            ran: Mutex::new(0),
-        })
+impl ByCommand {
+    fn exits(code: i32, out: &str) -> Arc<Self> {
+        Arc::new(Self(vec![("", ShellOutput::exited(code, out))]))
     }
 }
 
 #[async_trait]
-impl Shell for FixedShell {
-    async fn run(&self, _: &str, _: Duration) -> Result<ShellOutput> {
-        *self.ran.lock().expect("the counter is not poisoned") += 1;
-        Ok(self.answer.clone())
+impl Shell for ByCommand {
+    async fn run(&self, script: &str, _: Duration) -> Result<ShellOutput> {
+        Ok(self
+            .0
+            .iter()
+            .find(|(holds, _)| script.contains(holds))
+            .map_or_else(|| ShellOutput::exited(1, "no rule"), |(_, out)| out.clone()))
     }
 }
 
 #[tokio::test]
 async fn host_timeout_does_not_include_partial_json() {
-    let shell = FixedShell {
-        answer: ShellOutput {
+    let shell = ByCommand(vec![(
+        "",
+        ShellOutput {
             exit_code: None,
             timed_out: true,
             output: r#"{"body":"example description","comments":1}"#.to_owned(),
         },
-        ran: Mutex::new(0),
-    };
+    )]);
     let error = run_rendered(&shell, "read-issue").await.unwrap_err();
 
     assert_eq!(
@@ -48,7 +45,7 @@ async fn host_timeout_does_not_include_partial_json() {
 
 #[tokio::test]
 async fn host_failure_preserves_diagnostic_output() {
-    let shell = FixedShell::exits(4, "permission denied");
+    let shell = ByCommand::exits(4, "permission denied");
     let error = run_rendered(shell.as_ref(), "read-issue")
         .await
         .unwrap_err();
@@ -90,7 +87,7 @@ fn repo() -> RepoName {
     RepoName::from_str("acme/widget").expect("a repo")
 }
 
-fn source(machine: EndpointId, shell: Arc<FixedShell>) -> IssueSource {
+fn source(machine: EndpointId, shell: Arc<ByCommand>) -> IssueSource {
     IssueSource {
         host: IssueHost::Github,
         machine,
@@ -100,7 +97,15 @@ fn source(machine: EndpointId, shell: Arc<FixedShell>) -> IssueSource {
 
 /// Machines by id: those in `online` have a shell.
 struct Fleet {
-    online: Vec<(EndpointId, Arc<FixedShell>)>,
+    online: Vec<(EndpointId, Arc<ByCommand>)>,
+}
+
+impl Fleet {
+    fn one(rules: Vec<(&'static str, ShellOutput)>) -> Self {
+        Self {
+            online: vec![(machine(1), Arc::new(ByCommand(rules)))],
+        }
+    }
 }
 
 #[async_trait]
@@ -236,13 +241,12 @@ async fn a_machine_without_the_host_does_not_hide_a_later_success() {
 
 #[tokio::test]
 async fn a_missing_repository_is_an_error_for_issues_but_no_pull_requests() {
-    let shell = Arc::new(ByCommand(vec![
+    let fleet = Fleet::one(vec![
         ("issue list", ShellOutput::exited(3, "not found")),
         ("pr list", ShellOutput::exited(3, "not found")),
         ("whoami", ShellOutput::exited(0, "{\"login\":\"kim\"}")),
-    ]));
+    ]);
     let store = forgejo_store();
-    let fleet = Fleet2(shell);
     let prs = list_open_prs(&store, &fleet).await.expect("none open");
     assert!(prs.is_empty());
     let issues = list_open(&store, &fleet).await;
@@ -251,25 +255,25 @@ async fn a_missing_repository_is_an_error_for_issues_but_no_pull_requests() {
 
 #[tokio::test]
 async fn pull_requests_not_found_without_the_host_is_an_error() {
-    let shell = Arc::new(ByCommand(vec![
+    let fleet = Fleet::one(vec![
         ("pr list", ShellOutput::exited(3, "not found")),
         ("whoami", ShellOutput::exited(3, "not found")),
-    ]));
-    let prs = list_open_prs(&forgejo_store(), &Fleet2(shell)).await;
+    ]);
+    let prs = list_open_prs(&forgejo_store(), &fleet).await;
     assert!(matches!(prs, Err(SourceError::Refused(_))));
 }
 
 #[tokio::test]
 async fn gh_failures_stay_errors_on_the_pull_request_list() {
-    let shell = Arc::new(ByCommand(vec![
+    let fleet = Fleet::one(vec![
         ("pr list", ShellOutput::exited(3, "not found")),
         ("api user", ShellOutput::exited(0, "kim")),
-    ]));
+    ]);
     let store = Store {
         name: repo(),
         imports: imported("https://github.com/acme/widget"),
     };
-    let prs = list_open_prs(&store, &Fleet2(shell)).await;
+    let prs = list_open_prs(&store, &fleet).await;
     assert!(matches!(prs, Err(SourceError::Refused(_))));
 }
 
@@ -319,8 +323,8 @@ fn refused(read: Result<(), SourceError>) -> String {
 
 #[tokio::test]
 async fn a_machine_that_fails_gives_way_to_the_next() {
-    let broken = FixedShell::exits(1, "not logged in");
-    let working = FixedShell::exits(0, "[]");
+    let broken = ByCommand::exits(1, "not logged in");
+    let working = ByCommand::exits(0, "[]");
     let sources = [
         source(machine(1), broken),
         source(machine(2), working.clone()),
@@ -349,7 +353,7 @@ async fn sources_skip_offline_machines_and_repeats() {
             })
             .to_vec(),
     };
-    let online = FixedShell::exits(0, "");
+    let online = ByCommand::exits(0, "");
     let fleet = Fleet {
         online: vec![(machine(2), online)],
     };
@@ -368,11 +372,10 @@ async fn sources_skip_offline_machines_and_repeats() {
 async fn open_pull_requests_are_marked_when_the_account_opened_them() {
     let prs = r#"[{"number":1,"title":"Mine","author":{"login":"Kim"},"url":"https://github.com/acme/widget/pull/1","createdAt":"2026-10-01T10:00:00Z","updatedAt":"2026-10-01T10:00:00Z","isDraft":false,"headRefName":"a","labels":[]},
             {"number":2,"title":"Theirs","author":{"login":"sam"},"url":"https://github.com/acme/widget/pull/2","createdAt":"2026-10-02T10:00:00Z","updatedAt":"2026-10-02T10:00:00Z","isDraft":false,"headRefName":"b","labels":[]}]"#;
-    let shell = Arc::new(ByCommand(vec![
+    let fleet = Fleet::one(vec![
         ("pr list", ShellOutput::exited(0, prs)),
         ("api user", ShellOutput::exited(0, "kim\n")),
-    ]));
-    let fleet = Fleet2(shell);
+    ]);
     let store = Store {
         name: repo(),
         imports: imported("https://github.com/acme/widget"),
@@ -409,10 +412,7 @@ fn github_home() -> Store {
 #[tokio::test]
 async fn a_pull_request_reads_in_full_through_a_machine() {
     let pr = r#"{"number": 41, "title": "Cut the cache", "body": "Shorter", "url": "https://github.com/acme/widget/pull/41", "author": {"login": "sam"}, "state": "OPEN", "isDraft": false, "labels": [], "createdAt": "2026-10-30T09:00:00Z", "comments": [{"author": {"login": "alice"}, "createdAt": "2026-10-30T11:00:00Z", "body": "Looks good"}], "reviews": [], "reviewDecision": "", "statusCheckRollup": [{"conclusion": "FAILURE"}]}"#;
-    let fleet = Fleet2(Arc::new(ByCommand(vec![(
-        "pr view 41",
-        ShellOutput::exited(0, pr),
-    )])));
+    let fleet = Fleet::one(vec![("pr view 41", ShellOutput::exited(0, pr))]);
     let store = github_home();
     let detail = crate::thread_detail::read(&store, &fleet, 41)
         .await
@@ -430,10 +430,10 @@ async fn an_issue_reads_with_its_linked_pull_requests() {
     let linked = r#"[{"number": 13, "title": "Fix the crash", "url": "https://github.com/acme/widget/pull/13", "state": "OPEN"},
         {"number": 4, "title": "Mention", "url": "https://github.com/acme/other/pull/4", "state": "MERGED"}]"#;
     let read = |linked: ShellOutput| async move {
-        let fleet = Fleet2(Arc::new(ByCommand(vec![
+        let fleet = Fleet::one(vec![
             ("graphql", linked),
             ("issue view 12", ShellOutput::exited(0, issue)),
-        ])));
+        ]);
         crate::thread_detail::read(&github_home(), &fleet, 12)
             .await
             .expect("the issue reads")
@@ -460,10 +460,7 @@ async fn an_issue_reads_with_its_linked_pull_requests() {
 
 #[tokio::test]
 async fn a_comment_on_a_pull_request_goes_through_gh_pr_comment() {
-    let fleet = Fleet2(Arc::new(ByCommand(vec![(
-        "pr comment 41",
-        ShellOutput::exited(0, ""),
-    )])));
+    let fleet = Fleet::one(vec![("pr comment 41", ShellOutput::exited(0, ""))]);
     let pr = beep_proto::GitItemKind::PullRequest {};
     crate::thread_detail::comment(&github_home(), &fleet, pr, 41, "Thanks")
         .await
@@ -482,10 +479,10 @@ async fn issues_a_pull_request_is_linked_to_are_marked() {
     let issues = r#"[{"number": 12, "title": "Crash", "createdAt": "2026-10-30T09:00:00Z"},
         {"number": 13, "title": "Slow", "createdAt": "2026-10-29T09:00:00Z"}]"#;
     let read = |linked: ShellOutput| async move {
-        let fleet = Fleet2(Arc::new(ByCommand(vec![
+        let fleet = Fleet::one(vec![
             ("linked:pr", linked),
             ("issue list", ShellOutput::exited(0, issues)),
-        ])));
+        ]);
         let open = list_open(&github_home(), &fleet)
             .await
             .expect("the issues list");
@@ -503,31 +500,4 @@ async fn issues_a_pull_request_is_linked_to_are_marked() {
         read(ShellOutput::exited(1, "rate limited")).await,
         [(12, false), (13, false)]
     );
-}
-
-/// Answers by the first rule whose text the command holds.
-struct ByCommand(Vec<(&'static str, ShellOutput)>);
-
-#[async_trait]
-impl Shell for ByCommand {
-    async fn run(&self, script: &str, _: Duration) -> Result<ShellOutput> {
-        Ok(self
-            .0
-            .iter()
-            .find(|(holds, _)| script.contains(holds))
-            .map_or_else(|| ShellOutput::exited(1, "no rule"), |(_, out)| out.clone()))
-    }
-}
-
-struct Fleet2(Arc<ByCommand>);
-
-#[async_trait]
-impl Machines for Fleet2 {
-    fn shell(&self, _: &EndpointId) -> Option<Arc<dyn Shell>> {
-        Some(self.0.clone())
-    }
-
-    async fn names(&self) -> Vec<MachineName> {
-        Vec::new()
-    }
 }

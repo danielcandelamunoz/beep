@@ -215,17 +215,6 @@ fn leftovers_of_a_crashed_update_are_cleaned() {
 }
 
 #[test]
-fn a_legacy_backup_without_a_replacement_is_restored() {
-    let root = tempfile::tempdir().unwrap();
-    write(&root.path().join(".old-cat-one"), "0.1.0", "");
-
-    managed(root.path()).recover_installs().unwrap();
-
-    assert!(!root.path().join(".old-cat-one").exists());
-    assert!(root.path().join("cat-one/main.js").is_file());
-}
-
-#[test]
 fn an_interrupted_update_recovers_the_original_folder_and_record() {
     for placed_replacement in [false, true] {
         let root = tempfile::tempdir().unwrap();

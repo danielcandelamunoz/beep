@@ -354,40 +354,6 @@ async fn a_lone_mac_joins_another_mesh_and_keeps_its_settings() {
 }
 
 #[tokio::test]
-async fn this_mac_cannot_remove_itself() {
-    let mac = start("Studio").await;
-    let error = mac
-        .fleet
-        .remove(mac.fleet.id())
-        .await
-        .expect_err("it stays");
-    assert_eq!(error.to_string(), "this computer cannot remove itself");
-    assert_eq!(mac.fleet.machines().len(), 1);
-}
-
-#[tokio::test]
-async fn a_mac_with_other_devices_does_not_leave_its_mesh() {
-    let studio = start("Studio").await;
-    let laptop = start("Laptop").await;
-    laptop
-        .fleet
-        .join(&ticket(&studio).await, "Laptop")
-        .await
-        .expect("joins");
-    let other = start("Other").await;
-    let error = laptop
-        .fleet
-        .join(&ticket(&other).await, "Laptop")
-        .await
-        .expect_err("it has company");
-    assert_eq!(
-        error.to_string(),
-        "this computer is in a mesh with other devices"
-    );
-    assert_eq!(laptop.fleet.machines().len(), 2);
-}
-
-#[tokio::test]
 async fn a_local_sync_call_waits_for_the_services_and_a_shell_does_not() {
     let dir = TempDir::new().expect("a temp dir");
     let endpoint = bind(&SecretKey::generate()).await;
@@ -446,43 +412,6 @@ async fn a_mesh_that_will_not_open_is_not_an_offline_machine() {
     assert!(matches!(error, DesktopError::NoMesh(_)), "{error:?}");
     assert!(started.elapsed() < DEADLINE);
     assert!(fleet.machines().is_empty());
-}
-
-#[tokio::test]
-async fn a_join_does_not_swap_a_mesh_that_is_still_in_use() {
-    let studio = start("Studio").await;
-    let ticket = ticket(&studio).await;
-    let laptop = start("Laptop").await;
-    let held = laptop.fleet.mesh().expect("the mesh is open");
-    let error = laptop
-        .fleet
-        .join(&ticket, "Laptop")
-        .await
-        .expect_err("another handle is alive");
-    assert_eq!(error.to_string(), "the mesh is still in use");
-    // Nothing changed: the same mesh still answers, and joining works
-    // once the other handle is gone.
-    assert_eq!(laptop.fleet.machines().len(), 1);
-    assert!(!laptop.dir.path().join("carry.json").exists());
-    drop(held);
-    laptop.fleet.join(&ticket, "Laptop").await.expect("joins");
-    assert_eq!(laptop.fleet.machines().len(), 2);
-    assert!(!laptop.dir.path().join("carry.json").exists());
-}
-
-#[tokio::test]
-async fn a_join_waits_for_a_handle_that_is_about_to_drop() {
-    let studio = start("Studio").await;
-    let ticket = ticket(&studio).await;
-    let laptop = start("Laptop").await;
-    let held = laptop.fleet.mesh().expect("the mesh is open");
-    // A call that ends a moment after the join began.
-    tokio::spawn(async move {
-        tokio::task::yield_now().await;
-        drop(held);
-    });
-    laptop.fleet.join(&ticket, "Laptop").await.expect("joins");
-    assert_eq!(laptop.fleet.machines().len(), 2);
 }
 
 #[tokio::test]

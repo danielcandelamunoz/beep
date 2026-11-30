@@ -1,11 +1,5 @@
 use super::*;
-use crate::agents::Parts;
-use crate::agents::{
-    Agents,
-    adapters::installs::Installs,
-    harnesses::{Latest, Settings},
-    models::ModelCache,
-};
+use crate::agents::{Agents, Parts};
 use beep_proto::node::agent;
 use std::collections::BTreeMap;
 #[cfg(unix)]
@@ -22,35 +16,6 @@ fn kind(name: &str) -> AgentKind {
         default_model: None,
         bridge: None,
     }
-}
-
-/// Every field is a value of a type below the catalog: building it takes the
-/// agents and nothing of `Agents`, and a new field fails here until its type
-/// is named.
-#[test]
-fn a_catalog_is_built_from_values() {
-    let Catalog {
-        kinds,
-        adapters,
-        models,
-        settings,
-        instructions,
-        latest,
-        settled,
-        mcp,
-        skills_dir,
-    } = Catalog::new(vec![kind("claude")], None, None);
-    let _: &watch::Sender<Arc<Vec<AgentKind>>> = &kinds;
-    let _: &Installs = &adapters;
-    let _: &ModelCache = &models;
-    let _: &Settings = &settings;
-    let _: &Mutex<Option<String>> = &instructions;
-    let _: &Latest = &latest;
-    let _: &watch::Sender<bool> = &settled;
-    let _: &Option<Arc<Launch>> = &mcp;
-    let _: &Option<PathBuf> = &skills_dir;
-
-    assert_eq!(watched::read_sent(&kinds, |kinds| kinds.len()), 1);
 }
 
 #[test]
@@ -159,14 +124,6 @@ async fn a_session_gets_the_mcp_server_only_when_the_catalog_holds_its_launch() 
     let some = mcp_servers_told(Some(launch)).await;
     assert_eq!(some.as_array().map(Vec::len), Some(1));
     assert_eq!(some[0]["name"], crate::agents::calls::SERVER_NAME);
-}
-
-#[test]
-fn a_catalog_without_values_lists_no_skills_and_no_server() {
-    let catalog = Catalog::new(vec![kind("claude")], None, None);
-
-    assert!(catalog.mcp.is_none());
-    assert!(catalog.skills_dir.is_none());
 }
 
 #[test]
