@@ -7,6 +7,18 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.49] - 2026-11-30
+
+### Added
+
+- Desktop: Split the right column into top and bottom panes, dock tabs below the chat conversation, reorder tabs by dragging, and split or move any tab from its header button or right-click menu (#1326).
+
+### Fixed
+
+- Desktop: Reopening a session evicted from memory now reloads its saved transcript and cursor so it shows current messages immediately and streams only new updates, and a failed stop no longer leaves the stop button stuck (#1320).
+- Desktop: Tapping a subagent row, the "Waiting for subagents" line, or a Subagents tab entry in narrow layouts now opens its conversation instead of doing nothing or showing a blank view.
+- Desktop: Esc in a session in a separate project window goes back to that project instead of the list of every session.
+
 ## [0.10.48] - 2026-11-29
 
 ### Added

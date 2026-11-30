@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "beep-desktop"
-version = "0.10.48"
+version = "0.10.49"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "beep-node"
-version = "0.8.35"
+version = "0.8.36"
 dependencies = [
  "agent-client-protocol",
  "anyhow",

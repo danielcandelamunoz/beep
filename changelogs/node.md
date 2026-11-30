@@ -2,6 +2,12 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.36] - 2026-11-30
+
+### Fixed
+
+- Plan usage (5-hour and weekly limits) now refreshes right after an agent turn ends instead of up to 5 minutes later.
+
 ## [0.8.35] - 2026-11-29
 
 ### Changed
