@@ -256,13 +256,10 @@ function close() {
   (to?.isConnected ? to : document.querySelector<HTMLElement>(".cc-search"))?.focus();
 }
 
-/// Most sessions a project lists.
-const SESSIONS_SHOWN = 10;
-
 /// The sessions of a project or folder hit, the one that moved last first.
 function sessionsOf(hit: Hit): Hit[] {
   if (hit.kind !== "project" && hit.kind !== "folder") return [];
-  return index.sessions.filter(session => session.project === hit.id).slice(0, SESSIONS_SHOWN);
+  return index.sessions.filter(session => session.project === hit.id);
 }
 
 /// Back to the search's hits, on the project whose sessions were listed.

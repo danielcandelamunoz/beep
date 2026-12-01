@@ -45,9 +45,6 @@ export interface PaletteIndex<S = Active> {
   machines: Entry<S>[];
 }
 
-/// Most hits of one group.
-const PER_GROUP = 8;
-
 /// How well a text matches, best first.
 const PREFIX = 0, WORD_START = 1, SUBSTRING = 2, TEXT = 3, NO_MATCH = 4;
 
@@ -121,10 +118,10 @@ function newest<S extends Active>(a: Ranked<S>, b: Ranked<S>): number {
 
 /// The hits for `query`, a group at a time; `text` holds the coding sessions
 /// whose prompts hold it, when they are known. Sessions list newest first.
-/// Nothing typed lists the most recent sessions, then every action.
+/// Nothing typed lists every session, newest first, then every action.
 export function rank<S extends Active>(rawQuery: string, index: PaletteIndex<S>, text: Entry<S>[] = []): Hit<S>[] {
   const query = rawQuery.trim().toLowerCase();
-  if (!query) return [...index.sessions.slice(0, PER_GROUP).map(entry => ({ ...entry, recent: true })), ...index.actions];
+  if (!query) return [...index.sessions.map(entry => ({ ...entry, recent: true })), ...index.actions];
   const sessions = matches(query, index.sessions);
   withText(sessions, text);
   sessions.sort(newest);
@@ -145,7 +142,7 @@ export function rank<S extends Active>(rawQuery: string, index: PaletteIndex<S>,
   const out: Hit<S>[] = top ? [{ ...top.entry, top: true }] : [];
 
   for (const group of groups) {
-    for (const hit of group.slice(0, PER_GROUP)) {
+    for (const hit of group) {
       if (hit !== top) out.push(hit.entry);
     }
   }

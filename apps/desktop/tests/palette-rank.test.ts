@@ -33,12 +33,12 @@ test("the query is trimmed and case does not matter", () => {
   assert.deepEqual(titles(rank("  BUILD ", index({ machines }))), ["Build-Box"]);
 });
 
-test("each group shows eight", () => {
+test("every match lists", () => {
   const projects = Array.from({ length: 20 }, (_, i) => entry("project", `acme/tea-${i}`));
-  assert.equal(rank("tea", index({ projects })).length, 8);
+  assert.equal(rank("tea", index({ projects })).length, 20);
 });
 
-test("repeated matches in a project title rank before siblings and survive the group limit", () => {
+test("repeated matches in a project title rank before siblings", () => {
   const siblings = Array.from({ length: 10 }, (_, i) => entry("project", `sample/tool-${i}`));
   const repeated = entry("project", "Sample/Sample");
   const hits = rank(" sample ", index({ projects: [...siblings, repeated], machines: [entry("machine", "sample")] }));
@@ -54,13 +54,13 @@ test("a stronger prefix match wins Top hit across groups, even with duplicate pr
   assert.equal(hits[0].top, true);
 });
 
-test("nothing typed lists the most recent sessions, then every action", () => {
+test("nothing typed lists every session, then every action", () => {
   const actions = [entry("action", "Home"), entry("action", "Settings")];
   const projects = [entry("project", "acme/widget")];
   const sessions = Array.from({ length: 10 }, (_, i) => entry("agent_session", `Session ${i}`));
   const hits = rank("", index({ actions, projects, sessions }));
-  assert.deepEqual(titles(hits), [...titles(sessions.slice(0, 8)), "Home", "Settings"]);
-  assert.ok(hits.slice(0, 8).every(hit => hit.recent));
+  assert.deepEqual(titles(hits), [...titles(sessions), "Home", "Settings"]);
+  assert.ok(hits.slice(0, 10).every(hit => hit.recent));
 });
 
 test("matching sessions list newest first, prompt matches included", () => {
