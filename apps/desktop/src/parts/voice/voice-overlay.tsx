@@ -1,8 +1,8 @@
 // The voice overlay: the orb, what the session is doing, the last two lines of the talk and
 // the Mute, New and End buttons. It floats at the bottom of the window while a session shows.
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { placeWindowParts } from "../center/window-root.tsx";
-import { openSettings } from "../../shell/settings/sheet.ts";
+import { openScreen } from "../center/nav.ts";
 import { Button } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
 import type { VoicePhase, VoiceProvider, VoiceView } from "../../stores/voice/voice-state.ts";
@@ -32,9 +32,9 @@ function Body({ view }: { view: VoiceView }) {
 
   if (phase.kind === "missing_key") {
     return <>
-      <p className="vo-note">{`Add an ${PROVIDER_NAMES[phase.provider]} key in Settings.`}</p>
+      <p className="vo-note" role="status">{`Add an ${PROVIDER_NAMES[phase.provider]} key in Settings.`}</p>
       <div className="vo-row">
-        <Button look="primary" onClick={() => { voice.close(); openSettings("creds"); }}>Open Keys</Button>
+        <Button look="primary" onClick={() => { voice.close(); openScreen({ screen: "settings", section: "creds" }); }}>Open Keys</Button>
         <Button onClick={voice.close}>End</Button>
       </div>
     </>;
@@ -53,7 +53,7 @@ function Body({ view }: { view: VoiceView }) {
   return <>
     <p className="vo-status" aria-live="polite">{status(phase)}</p>
     <div className="vo-lines">
-      {view.lines.map((line, i) => <p key={i} className="vo-line" data-role={line.role} data-done={line.done}>{line.text}</p>)}
+      {view.lines.map(line => <p key={line.id} className="vo-line" data-role={line.role} data-done={line.done}>{line.text}</p>)}
     </div>
     <div className="vo-row">
       <Button aria-pressed={view.muted} onClick={voice.toggleMute}><Icon name={view.muted ? "micOff" : "mic"} size={12} />Mute</Button>
@@ -65,9 +65,21 @@ function Body({ view }: { view: VoiceView }) {
 
 export function VoiceOverlay() {
   const view = useVoice();
-  if (view.phase.kind === "idle") return null;
+  const box = useRef<HTMLDivElement>(null);
+  const kind = view.phase.kind;
+  const open = kind !== "idle";
 
-  return <div className="vo" role="dialog" aria-label="Voice" data-phase={view.phase.kind}>
+  // The first button takes focus as the overlay opens or changes its buttons.
+  useEffect(() => { box.current?.querySelector("button")?.focus(); }, [kind]);
+  // Closing hands focus back to the top bar's button.
+  useEffect(() => {
+    if (!open) return;
+    return () => document.querySelector<HTMLElement>(".vo-btn")?.focus();
+  }, [open]);
+
+  if (!open) return null;
+
+  return <div className="vo" ref={box} role="dialog" aria-label="Voice" data-phase={view.phase.kind}>
     <Orb state={view.phase.kind} muted={view.muted} />
     <Body view={view} />
   </div>;

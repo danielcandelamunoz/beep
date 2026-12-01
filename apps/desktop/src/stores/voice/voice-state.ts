@@ -17,6 +17,8 @@ export type VoicePhase =
   | { kind: "error"; message: string };
 
 export interface VoiceLine {
+  /// Counts up from the first line of the session, so a line keeps its key as older ones leave.
+  id: number;
   role: "user" | "agent";
   text: string;
   /// False while the transcript still grows.
@@ -100,10 +102,10 @@ function withText(lines: readonly VoiceLine[], role: VoiceLine["role"], text: st
   // A transcript grows by deltas and ends with the whole text.
   if (last && last.role === role && !last.done) {
     const joined = done ? text : last.text + text;
-    return [...lines.slice(0, -1), { role, text: joined, done }].slice(-MAX_LINES);
+    return [...lines.slice(0, -1), { id: last.id, role, text: joined, done }].slice(-MAX_LINES);
   }
 
-  return [...lines, { role, text, done }].slice(-MAX_LINES);
+  return [...lines, { id: last ? last.id + 1 : 0, role, text, done }].slice(-MAX_LINES);
 }
 
 /// The view after `update`.

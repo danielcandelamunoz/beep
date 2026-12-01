@@ -33,7 +33,7 @@ test("lines keep the last two and join deltas into the final text", () => {
     { kind: "user_text", text: "hel", done: false },
     { kind: "user_text", text: "lo", done: false },
     { kind: "user_text", text: "hello", done: true });
-  assert.deepEqual(view.lines, [{ role: "user", text: "hello", done: true }]);
+  assert.deepEqual(view.lines, [{ id: 0, role: "user", text: "hello", done: true }]);
 
   const more = step(view,
     { kind: "agent_text", text: "hi", done: true },
