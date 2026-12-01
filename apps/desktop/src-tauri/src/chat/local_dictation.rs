@@ -19,7 +19,7 @@ use std::{
     str::FromStr,
     sync::{
         Arc, Mutex, Once,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant, SystemTime},
 };
@@ -150,17 +150,21 @@ pub(crate) enum AudioCommand {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct AudioStats {
     pub chunks: usize,
     pub bytes: usize,
     pub peak: u16,
+    /// Follows `bytes` for a reader that outlives the session, such as a guard
+    /// that bills it when the task is cancelled.
+    pub sent: Arc<AtomicUsize>,
 }
 
 impl AudioStats {
     pub(crate) fn record(&mut self, pcm: &[u8]) {
         self.chunks = self.chunks.saturating_add(1);
         self.bytes = self.bytes.saturating_add(pcm.len());
+        self.sent.store(self.bytes, Ordering::Relaxed);
         for pair in pcm.as_chunks::<2>().0 {
             let amp = i16::from_le_bytes(*pair).unsigned_abs();
             if amp > self.peak {
@@ -664,7 +668,7 @@ pub(crate) async fn run_local(
     emit: &mut (impl FnMut(DictationEvent) + Send),
 ) -> std::result::Result<bool, String> {
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
-    let mut worker_stats = *stats;
+    let mut worker_stats = stats.clone();
     let worker = tokio::task::spawn_blocking(move || {
         let outcome = stream_blocking(
             &local,

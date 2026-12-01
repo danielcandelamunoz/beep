@@ -19,7 +19,10 @@ use bytes::Bytes;
 use flashmind_llm::{ElevenLabsProvider, MistralProvider, elevenlabs, mistral};
 use futures::StreamExt as _;
 use secrecy::SecretString;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::{
     collections::HashMap,
     fmt,
@@ -27,7 +30,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{Manager as _, State, Window, ipc::Channel};
+use tauri::{AppHandle, Manager as _, State, Window, ipc::Channel};
 use tokio::{sync::mpsc, time::timeout};
 use url::Url;
 use uuid::Uuid;
@@ -186,9 +189,15 @@ pub async fn dictation_start(
     log::info!("dictation started id={id} window={label} target={target}");
 
     dictations.start(id, label, audio_tx, || {
+        let billed = matches!(target, Target::ElevenLabs { .. });
         tauri::async_runtime::spawn(async move {
-            let billed = matches!(target, Target::ElevenLabs { .. });
-            let stats = run_dictation(
+            let sent = Arc::new(AtomicUsize::new(0));
+            // Bills what was sent however the task ends, even when it is aborted.
+            let _bill = billed.then(|| Billing {
+                app: app.clone(),
+                sent: sent.clone(),
+            });
+            run_dictation(
                 id,
                 target,
                 credential,
@@ -198,17 +207,32 @@ pub async fn dictation_start(
                     let _ = on_event.send(event);
                 },
                 Urls::production(),
+                sent,
             )
             .await;
-            if billed && stats.bytes > 0 {
-                let ms = stats.bytes as u64 * 1000 / PCM_BYTES_PER_SECOND;
-                app.state::<Arc<VoiceUsage>>()
-                    .dictated(&app, Duration::from_millis(ms));
-            }
             app.state::<Dictations>().finish(id);
         })
     });
     Ok(id)
+}
+
+/// Adds the audio sent to ElevenLabs to the usage when the dictation task ends or is dropped.
+struct Billing {
+    app: AppHandle,
+    sent: Arc<AtomicUsize>,
+}
+
+impl Drop for Billing {
+    fn drop(&mut self) {
+        let bytes = u64::try_from(self.sent.load(Ordering::Relaxed)).unwrap_or(u64::MAX);
+
+        if bytes > 0 {
+            let ms = bytes.saturating_mul(1000) / PCM_BYTES_PER_SECOND;
+            self.app
+                .state::<Arc<VoiceUsage>>()
+                .dictated(&self.app, Duration::from_millis(ms));
+        }
+    }
 }
 
 #[tauri::command]
@@ -361,6 +385,7 @@ pub(crate) fn parse_target(model: &str) -> Result<Target> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_dictation(
     id: Uuid,
     target: Target,
@@ -369,10 +394,14 @@ pub(crate) async fn run_dictation(
     audio: mpsc::Receiver<AudioCommand>,
     mut emit: impl FnMut(DictationEvent) + Send,
     urls: Urls,
-) -> AudioStats {
+    sent: Arc<AtomicUsize>,
+) {
     let started = Instant::now();
     let target_label = target.to_string();
-    let mut stats = AudioStats::default();
+    let mut stats = AudioStats {
+        sent,
+        ..AudioStats::default()
+    };
     let mut notify = |event: DictationEvent| {
         if matches!(event, DictationEvent::Ready) {
             log::info!(
@@ -435,8 +464,6 @@ pub(crate) async fn run_dictation(
             notify(DictationEvent::Error { message });
         }
     }
-
-    stats
 }
 
 /// Committed words plus the current interim segment of one dictation turn.

@@ -106,14 +106,7 @@ fn stream_word_splitting_and_pcm_conversion_preserve_boundaries() {
         )
         .is_some()
     );
-    assert_eq!(
-        stats,
-        AudioStats {
-            chunks: 1,
-            bytes: 4,
-            peak: 0
-        }
-    );
+    assert_eq!((stats.chunks, stats.bytes, stats.peak), (1, 4, 0));
     assert!(
         next_audio(
             Some(AudioCommand::Append(Bytes::from_static(&[0, 0x80, 5, 0]))),
@@ -121,14 +114,7 @@ fn stream_word_splitting_and_pcm_conversion_preserve_boundaries() {
         )
         .is_some()
     );
-    assert_eq!(
-        stats,
-        AudioStats {
-            chunks: 2,
-            bytes: 8,
-            peak: 32_768
-        }
-    );
+    assert_eq!((stats.chunks, stats.bytes, stats.peak), (2, 8, 32_768));
     assert!(next_audio(Some(AudioCommand::Stop), &mut stats).is_none());
 
     assert_eq!(
@@ -240,6 +226,7 @@ async fn elevenlabs_realtime_streams_partial_and_committed_transcripts() {
         rx,
         |event| events.push(event),
         urls_for(&base),
+        Arc::default(),
     )
     .await;
 
@@ -326,6 +313,7 @@ async fn pure_zero_pcm_reports_muted_or_unavailable_microphone_instead_of_nothin
         rx,
         |event| events.push(event),
         urls_for(&base),
+        Arc::default(),
     )
     .await;
 

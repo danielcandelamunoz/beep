@@ -30,12 +30,15 @@ const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/";
 /// counters. Every change rings the `usage` topic.
 pub(crate) struct VoiceUsage {
     state: Mutex<State>,
+    #[cfg_attr(mobile, allow(dead_code))]
     file: PathBuf,
     base: Url,
 }
 
 struct State {
     balance: Balance,
+    /// The key saved now, which the next read uses.
+    wanted: Option<SecretString>,
     /// The key the balance was read with.
     key: Option<SecretString>,
     dictated: Dictated,
@@ -98,19 +101,27 @@ impl Dictated {
     fn rolled(&self, today: NaiveDate) -> Self {
         let day = today.num_days_from_ce();
         let month = (today.year(), today.month());
+        // A clock set back keeps the counts it has.
+        let (day, today_ms) = if day > self.day {
+            (day, 0)
+        } else {
+            (self.day, self.today_ms)
+        };
+        let (month, month_ms) = if month > self.month {
+            (month, 0)
+        } else {
+            (self.month, self.month_ms)
+        };
 
         Self {
             day,
-            today_ms: if self.day == day { self.today_ms } else { 0 },
+            today_ms,
             month,
-            month_ms: if self.month == month {
-                self.month_ms
-            } else {
-                0
-            },
+            month_ms,
         }
     }
 
+    #[cfg(desktop)]
     fn add(&mut self, today: NaiveDate, ms: u64) {
         let mut rolled = self.rolled(today);
         rolled.today_ms = rolled.today_ms.saturating_add(ms);
@@ -137,6 +148,7 @@ impl VoiceUsage {
         Self {
             state: Mutex::new(State {
                 balance: Balance::Unknown,
+                wanted: None,
                 key: None,
                 dictated,
             }),
@@ -146,27 +158,36 @@ impl VoiceUsage {
     }
 
     /// Adds `audio` sent to ElevenLabs, saves it and reads the balance again.
+    #[cfg(desktop)]
     pub(crate) fn dictated(self: &Arc<Self>, app: &AppHandle, audio: Duration) {
         let ms = u64::try_from(audio.as_millis()).unwrap_or(u64::MAX);
-        let (saved, key) = {
+        let key = {
             let mut state = lock(&self.state);
             state.dictated.add(Local::now().date_naive(), ms);
-            (state.dictated.clone(), state.key.clone())
+            // Saved under the lock, so two saves cannot land out of order.
+            self.save(&state.dictated);
+            state.wanted.clone()
         };
 
-        match serde_json::to_vec(&saved) {
-            Ok(bytes) => {
-                if let Err(e) = fs::write(&self.file, bytes) {
-                    log::warn!("saving dictation time: {e}");
-                }
-            }
-            Err(e) => log::warn!("saving dictation time: {e}"),
-        }
         ring(app, usage());
 
         if let Some(key) = key {
             let (this, app) = (self.clone(), app.clone());
             tauri::async_runtime::spawn(async move { this.read(&app, key).await });
+        }
+    }
+
+    /// Writes the counters to a temporary file and renames it into place.
+    #[cfg(desktop)]
+    fn save(&self, dictated: &Dictated) {
+        let temp = self.file.with_extension("json.tmp");
+        let written = serde_json::to_vec(dictated)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| fs::write(&temp, bytes))
+            .and_then(|()| fs::rename(&temp, &self.file));
+
+        if let Err(e) = written {
+            log::warn!("saving dictation time: {e}");
         }
     }
 
@@ -197,8 +218,9 @@ impl VoiceUsage {
         })
     }
 
-    /// Reads the balance with `key` and keeps it, unless the key changed
-    /// meanwhile or the read failed.
+    /// Reads the balance with `key` and keeps it with the key, unless the saved key
+    /// changed meanwhile or the read failed. A failed read leaves the key unread, so
+    /// the next sync tries again.
     async fn read(&self, app: &AppHandle, key: SecretString) {
         let Some(balance) = fetch(&self.base, &key).await else {
             return;
@@ -206,62 +228,57 @@ impl VoiceUsage {
 
         {
             let mut state = lock(&self.state);
-            let current = state
-                .key
-                .as_ref()
-                .is_some_and(|held| held.expose_secret() == key.expose_secret());
 
-            if !current || state.balance == balance {
+            if !holds(&state.wanted, &key) {
                 return;
             }
 
             state.balance = balance;
+            state.key = Some(key);
         }
 
         ring(app, usage());
     }
 
-    /// Follows the saved key: reads the balance for a new key, clears it for a
-    /// removed one.
-    async fn sync_key(&self, app: &AppHandle) {
+    /// Follows the saved key: starts a read for a new or unread key, clears the
+    /// balance of a removed one.
+    async fn sync_key(self: &Arc<Self>, app: &AppHandle) {
         let session = app.state::<Arc<beep_fleet::Session>>().inner().clone();
         let Ok(desk) = desk(&session).await else {
             return;
         };
         let saved = desk.api_key_secret(ApiKey::ElevenLabs);
 
-        let Some(key) = saved else {
-            let cleared = {
-                let mut state = lock(&self.state);
-                let held = state.key.take().is_some();
-                state.balance = Balance::Unknown;
-                held
-            };
+        let read = {
+            let mut state = lock(&self.state);
+            state.wanted = saved.clone();
 
-            if cleared {
-                ring(app, usage());
+            match saved {
+                Some(key) if holds(&state.key, &key) => None,
+                Some(key) => Some(key),
+                None => {
+                    let cleared = state.key.take().is_some();
+                    state.balance = Balance::Unknown;
+
+                    if cleared {
+                        ring(app, usage());
+                    }
+
+                    None
+                }
             }
-
-            return;
         };
 
-        {
-            let mut state = lock(&self.state);
-            let same = state
-                .key
-                .as_ref()
-                .is_some_and(|held| held.expose_secret() == key.expose_secret());
-
-            if same {
-                return;
-            }
-
-            state.key = Some(key.clone());
-            state.balance = Balance::Unknown;
+        if let Some(key) = read {
+            let (this, app) = (self.clone(), app.clone());
+            tauri::async_runtime::spawn(async move { this.read(&app, key).await });
         }
-
-        self.read(app, key).await;
     }
+}
+
+fn holds(held: &Option<SecretString>, key: &SecretString) -> bool {
+    held.as_ref()
+        .is_some_and(|held| held.expose_secret() == key.expose_secret())
 }
 
 /// Reads the balance when the app starts and whenever the saved key changes.

@@ -74,4 +74,11 @@ fn dictated_time_rolls_the_day_and_keeps_the_month() {
             .month_ms,
         0
     );
+
+    let earlier = NaiveDate::from_ymd_opt(2026, 10, 3).unwrap();
+    assert_eq!(
+        dictated.rolled(earlier),
+        dictated,
+        "a clock set back keeps the counts"
+    );
 }
