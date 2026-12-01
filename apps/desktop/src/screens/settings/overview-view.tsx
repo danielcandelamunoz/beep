@@ -1,4 +1,4 @@
-import { Children, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { HarnessIcon, Icon } from "../../ui/icons.tsx";
@@ -42,13 +42,3 @@ export function MachinesOverview({ machines, open }: { machines: Machine[] | nul
 export function InstructionsOverview({ open }: { open(): void }) { return <SettingRow title="Your rules for every agent" note="One text for Claude Code, Codex and pi, with its versions, written into each agent's file on your machines"><Button id="openInstr" onClick={open}>Open…</Button></SettingRow>; }
 export function AgentsOverview({ open }: { open(): void }) { return <SettingRow title="Coding agents on each machine" note="Versions and updates, on or off, binary paths, launch arguments and env vars for Claude Code, Codex, pi and the rest"><Button id="openProviders" onClick={open}>Open…</Button></SettingRow>; }
 export function SkillsOverview({ open }: { open(): void }) { return <SettingRow title="Skill libraries" note="Packs of skills from Git repositories, installed in projects or globally"><Button id="openSkills" onClick={open}>Open…</Button></SettingRow>; }
-
-/// A titled run of settings rows. Falsy children are dropped, and a group with no rows draws no heading.
-export function Group({ title, children }: { title: ReactNode; children: ReactNode }) {
-  const rows = Children.toArray(children);
-  if (rows.length === 0) return null;
-  return <>
-    <div className="dset-h">{title}</div>
-    {rows}
-  </>;
-}

@@ -7,11 +7,11 @@ import { Popover } from "react-aria-components/Popover";
 import { Separator } from "react-aria-components/Separator";
 import { useStore } from "zustand";
 import { openScreen } from "../../parts/center/nav.ts";
-import { Button, GitChip, Picker, Spinner, Switch } from "../../ui/kit.tsx";
+import { Button, GitChip, Group, Picker, Spinner, Switch } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
 import { bytes, spoken } from "../../ui/format.ts";
 import { useDialogRef } from "../../ui/parts.tsx";
-import { Group, SettingRow } from "./overview-view.tsx";
+import { SettingRow } from "./overview-view.tsx";
 import { dictationSettings, ensureMicWatch } from "../../parts/session/dictation.tsx";
 import {
   activeModel,

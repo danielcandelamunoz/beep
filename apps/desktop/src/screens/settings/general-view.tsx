@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { useStore } from "zustand";
 import { skillSync, projectSync, dockerContainers, type SyncSettingKind } from "../../stores/settings/skill-sync.ts";
 import type { MacSettings } from "./settings.tsx";
-import { Button, Switch } from "../../ui/kit.tsx";
-import { Group, SettingRow } from "./overview-view.tsx";
+import { Button, Group, Switch } from "../../ui/kit.tsx";
+import { SettingRow } from "./overview-view.tsx";
 import { useBuildCapabilities } from "../../ui/tauri.ts";
 
 interface Props {

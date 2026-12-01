@@ -22,13 +22,13 @@ const PAGE_ICONS: Record<SettingsPage, IconName> = {
 
 interface NavigationProps {
   pages: SettingsPage[]; path: SettingsPath; version: string;
-  subs(page: SettingsPage): SettingsSub[]; searchSubs(page: SettingsPage): SettingsSub[]; pageName(page: SettingsPage): string; subName(sub: SettingsSub): string; count(page: SettingsPage): number;
+  subs(page: SettingsPage): SettingsSub[]; searchSubs(page: SettingsPage): SettingsSub[]; pageName(page: SettingsPage): string; subName(sub: SettingsSub): string; count(page: SettingsPage): number; phone: boolean;
   openPage(page: SettingsPage): void; openSub(sub: SettingsSub): void;
 }
 export function SettingsNavigation(p: NavigationProps) {
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
-  const entries = searching ? searchEntries(p.pages, p.path, query, p.searchSubs, p.subName) : navEntries(p.pages, p.path, p.subs);
+  const entries = searching ? searchEntries(p.pages, p.path, query, p.searchSubs, p.subName, p.phone) : navEntries(p.pages, p.path, p.subs);
   const open = (entry: NavEntry) => {
     setQuery("");
     if (entry.sub) p.openSub(entry.sub);

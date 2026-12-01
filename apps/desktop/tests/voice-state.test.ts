@@ -137,6 +137,10 @@ test("agent lines drop expressive tags, user lines keep them", () => {
   assert.equal(hideStyleTags("[happy] Hey there!"), "Hey there!");
   assert.equal(hideStyleTags("Ok. [laughs] Sure [whispers] now"), "Ok. Sure now");
   assert.equal(hideStyleTags("use a[0] index and [1] item"), "use a[0] index and [1] item");
+  assert.equal(hideStyleTags("[happy][excited] hi"), "hi");
+  assert.equal(hideStyleTags("Ok.[laughs] Sure"), "Ok. Sure");
+  assert.equal(hideStyleTags("Ok.[laughs]"), "Ok.");
+  assert.equal(hideStyleTags("see [docs](http://x) and [A] or [x]"), "see [docs](http://x) and [A] or [x]");
   const agent = step(connecting, { kind: "agent_text", text: "[hap", done: false }, { kind: "agent_text", text: "py] Hey", done: false });
   assert.equal(agent.lines[0]?.text, "Hey");
   const user = step(connecting, { kind: "user_text", text: "[happy] hi", done: true });

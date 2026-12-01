@@ -62,6 +62,9 @@ export const SETTING_ROWS: readonly (readonly [SettingsPage, string])[] = [
   ["assistant", "Harness"],
 ];
 
+/// Rows a phone does not draw, so its search does not offer them.
+const PHONELESS_ROWS: ReadonlySet<string> = new Set(["Voice dictation"]);
+
 /// A subpage, by what it shows: a machine, or a coding agent's settings.
 export type SettingsSub =
   | { kind: "machine"; id: string }
@@ -179,7 +182,7 @@ function wordsMatch(text: string, query: string) {
 /// subpages such as Codex under Agent accounts, and rows such as Developer
 /// mode under General. Then the pages it finds only by their search words.
 /// Each word of `query` starts a word of what it finds.
-export function searchEntries(shown: readonly SettingsPage[], path: SettingsPath, query: string, subs: (page: SettingsPage) => readonly SettingsSub[], subName: (sub: SettingsSub) => string): NavEntry[] {
+export function searchEntries(shown: readonly SettingsPage[], path: SettingsPath, query: string, subs: (page: SettingsPage) => readonly SettingsSub[], subName: (sub: SettingsSub) => string, phone = false): NavEntry[] {
   const page = (page: SettingsPage): NavEntry => ({ page, sub: null, setting: null, current: path.page === page && !path.sub });
   const named = shown.flatMap(p => {
     const own = wordsMatch(pageLabel(p), query) ? [page(p)] : [];
@@ -187,7 +190,7 @@ export function searchEntries(shown: readonly SettingsPage[], path: SettingsPath
       .map(sub => ({ page: p, sub, setting: null, current: path.sub?.kind === sub.kind && path.sub.id === sub.id }));
     return [...own, ...kids];
   });
-  const rows = SETTING_ROWS.filter(([p, title]) => shown.includes(p) && wordsMatch(title, query))
+  const rows = SETTING_ROWS.filter(([p, title]) => shown.includes(p) && !(phone && PHONELESS_ROWS.has(title)) && wordsMatch(title, query))
     .map(([p, setting]) => ({ page: p, sub: null, setting, current: false }));
   const byWords = SETTINGS_PAGES.filter(([p, label, words]) => shown.includes(p) && !wordsMatch(label, query) && wordsMatch(`${label} ${words}`, query)).map(([p]) => page(p));
 

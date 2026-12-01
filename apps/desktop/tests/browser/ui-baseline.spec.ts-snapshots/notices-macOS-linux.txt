@@ -78,6 +78,8 @@ body.cbody
         span#scope
         small#date "Thursday, January 15"
         span#tools.tools
+        button.dbtn.quiet.vo-btn [aria-label="Voice" aria-pressed="false" title="Voice" type="button"]
+          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
         span#bell.nt
           button.nt-bell [aria-expanded="true" aria-label="Notifications, 3 unread" title="Notifications (⌘B)" type="button"] (focused)
             span style(display)

@@ -1,7 +1,7 @@
 // Shared command-center building blocks. Each one draws the exact markup the
 // views wrote by hand (`cc-sec`, `cc-panel cc-empty`, `cc-line`, `chip`,
 // `dspin`), so a view can switch to it without a visible change.
-import { cloneElement, isValidElement, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react";
+import { Children, cloneElement, isValidElement, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react";
 import parse from "html-react-parser";
 import { copy } from "./clipboard.ts";
 import { Icon, type IconName } from "./icons.tsx";
@@ -270,4 +270,14 @@ export function CopyButton({ text, label = "Copy", look = "secondary", small = f
   if (icon) return <Button look={look} small={small} id={id} className={className} aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"} onClick={onClick}><Icon name={copied ? "check" : "copy"} /></Button>;
 
   return <Button look={look} small={small} id={id} className={className} onClick={onClick}>{copied ? "Copied" : label}</Button>;
+}
+
+/// A titled run of settings rows. Falsy children are dropped, and a group with no rows draws no heading.
+export function Group({ title, children }: { title: ReactNode; children: ReactNode }) {
+  const rows = Children.toArray(children);
+  if (rows.length === 0) return null;
+  return <>
+    <div className="dset-h">{title}</div>
+    {rows}
+  </>;
 }

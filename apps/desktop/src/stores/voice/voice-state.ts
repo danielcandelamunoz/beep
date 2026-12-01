@@ -98,7 +98,7 @@ export function parseVoiceStarted(raw: unknown): VoiceStarted | null {
 
 /// An agent transcript without the expressive tags a voice model speaks in, such as "[happy]" or "[laughs]".
 export function hideStyleTags(text: string): string {
-  return text.replace(/(^|\s)\[[A-Za-z][A-Za-z ,'-]{0,30}\]\s*/g, "$1");
+  return text.replace(/(^|[\s.,;:!?])((?:\[[A-Za-z][A-Za-z ,'-]{1,30}\](?!\()\s*)+)/g, (_all, lead: string, tags: string) => (/\S/.test(lead) && /\s$/.test(tags) ? `${lead} ` : lead));
 }
 
 function withText(lines: readonly VoiceLine[], role: VoiceLine["role"], text: string, done: boolean): VoiceLine[] {

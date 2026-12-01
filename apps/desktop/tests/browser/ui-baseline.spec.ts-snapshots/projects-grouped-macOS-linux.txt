@@ -109,6 +109,8 @@ body.cbody
           button.dbtn.fab.pj-tool.small [aria-label="Add a project" type="button"] "Add a project"
             span style(display)
               svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+        button.dbtn.quiet.vo-btn [aria-label="Voice" aria-pressed="false" title="Voice" type="button"]
+          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
         span#bell.nt
           button.nt-bell [aria-expanded="false" aria-label="Notifications" title="Notifications (⌘B)" type="button"]
             span style(display)
