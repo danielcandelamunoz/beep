@@ -1,0 +1,8 @@
+- dialog "Voice":
+  - paragraph: Listening
+  - paragraph: how is beep doing
+  - button "Mute":
+    - img
+    - text: Mute
+  - button "New"
+  - button "End"

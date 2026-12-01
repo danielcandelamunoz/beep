@@ -34,10 +34,11 @@ export const SHORTCUTS: readonly ShortcutSection[] = [
     { keys: "⌘N", does: "New agent session; on the Assistant page, a new chat; beside a chat's threads, a new thread" },
     { keys: "⇧⌘N", does: "Open the chat in a window" },
     { keys: "⌘L", does: "Assistant" },
+    { keys: "⌘1 to ⌘5", does: "While Voice shows, talk to its chats" },
     { keys: "⌘[", does: "Back" },
     { keys: "⌘]", does: "Forward" },
     { keys: "⌘W", does: "Close tab, else hide" },
-    { keys: "esc", does: "Up one page; in a chat with threads, all chats first, then the sidebar" },
+    { keys: "esc", does: "End Voice while it shows, else up one page; in a chat with threads, all chats first, then the sidebar" },
   ] },
   { title: "Projects", rows: [
     { keys: "⇧⌘N", does: "Open project in a window" },

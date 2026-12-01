@@ -399,6 +399,10 @@ const ENDED = "The voice session ended.";
 
 export const voice = {
   view: () => view,
+  /// The overlay shows: a session is starting, running or has something to tell.
+  active: () => view.phase.kind !== "idle",
+  /// The live meters of the microphone and the speaker, for the orb.
+  levels: (): { mic: AnalyserNode | null; out: AnalyserNode | null } => ({ mic: run?.mic?.level ?? null, out: run?.playback?.level ?? null }),
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };

@@ -27,6 +27,8 @@ import type { UsageView } from "../../stores/center/usage-state.ts";
 import { mountNotices } from "../../screens/center/notices.tsx";
 import { pairing } from "../../screens/center/pairing.tsx";
 import { windowCommand } from "../../ui/windowkeys.ts";
+import { voice } from "../../parts/voice/voice.ts";
+import { mountVoice } from "../../parts/voice/voice-overlay.tsx";
 import { state, pagesAccount, keepPagesFile, listsChanged, sessionsChanged, sessionsDue, sessionsOf } from "../../stores/center/state.ts";
 import { draw, homeTab, jump } from "../../screens/center/home.tsx";
 import { openDetachedWindow } from "./views.tsx";
@@ -177,6 +179,12 @@ function onWindowKey(e: KeyboardEvent) {
   if (WINDOWS && e.ctrlKey && e.target instanceof Element && e.target.closest(".tm-term")) return;
   if (e.target instanceof Element && e.target.closest(".tm-term") && !isCloseKey(e) && !isNewKey(e)) return;
 
+  // Esc closes the voice overlay first.
+  if (e.key === "Escape" && voice.active() && !e.defaultPrevented) {
+    e.preventDefault();
+    return voice.close();
+  }
+
   // Esc goes up one page: a project's open tile closes, then the Projects page, then Home, then its Overview tab.
   if (e.key === "Escape" && !(currentLocation()?.view === "terminals" && isZoomKey(e)) && !e.defaultPrevented) {
     const up = escUp({ page: currentLocation()?.view ?? null, picked: state.picked, tile: !!pa.tile, alone: !!windowAlone, homeTab: homeTab !== "overview" });
@@ -193,6 +201,7 @@ function onWindowKey(e: KeyboardEvent) {
     page: currentLocation()?.view ?? null,
     project: state.picked,
     alone: windowAlone !== null,
+    voice: voice.active(),
   });
   if (!command) return;
 
@@ -206,6 +215,7 @@ function onWindowKey(e: KeyboardEvent) {
   e.preventDefault();
 
   switch (command.kind) {
+    case "voice-chat": return voice.pickChat(command.n);
     case "history": return goHistory(command.forward);
     case "close":
       if (!closeFocusedTab()) invoke("center_close_window").catch(() => window.close());
@@ -264,7 +274,7 @@ type Opening = { alone: null; pending: CenterTarget | null }
 
 async function readOpening(): Promise<Opening> {
   const alone = await invoke<Alone | null>("center_window_alone").catch(() => null);
-  if (!alone) mountNotices();
+  if (!alone) { mountNotices(); mountVoice(); }
   document.addEventListener("keydown", onWindowKey);
 
   const pending = await readPending();
