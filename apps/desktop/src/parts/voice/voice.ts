@@ -32,6 +32,8 @@ interface Run {
   turn: Turn | null;
   /// The first ask's setup (reading the chat or starting one, then sending), which later asks wait for.
   setup: Promise<Turn> | null;
+  /// Counts chat switches, so a setup that began before one can tell.
+  chats: number;
   /// A turn that ended while no call waited on it: the next ask returns it first.
   late: AssistantProgress | null;
   /// The tool calls waiting on the assistant; each ends the call with what the model hears.
@@ -89,7 +91,7 @@ function sendPcm(r: Run, pcm: Int16Array) {
 
 async function open() {
   if (run) return;
-  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, late: null, waiters: new Set(), responseDone: false };
+  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, chats: 0, late: null, waiters: new Set(), responseDone: false };
   run = r;
   show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, muted: view.muted });
 
@@ -174,10 +176,9 @@ function settleSpeaking(r: Run) {
   apply({ kind: "turn_done" });
 }
 
-function remember(key: SessionKey) {
+function listChat(key: SessionKey) {
   chats = rememberVoiceChat(chats, key);
   localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
-  show({ ...view, session: key });
 }
 
 function pickChat(n: 1 | 2 | 3 | 4 | 5) {
@@ -240,6 +241,7 @@ async function cancel(r: Run): Promise<string> {
 
 /// Ends the calls waiting on the old chat at once.
 function leaveChat(r: Run) {
+  r.chats++;
   dropTurn(r);
   for (const end of [...r.waiters]) end(SWITCHED);
 }
@@ -343,8 +345,10 @@ async function serve(r: Run, text: string, answer: boolean): Promise<AssistantPr
 
 /// Sends the first message of a turn, to the voice chat or a new one, and watches the turn.
 async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
+  const epoch = r.chats;
   const key = view.session;
   const page = key ? await readPage(key) : null;
+  if (r.chats !== epoch) throw new Error(SWITCHED);
 
   if (key && page && page.session.status !== "ended") {
     const turn = watch(r, key, page.earlier + page.entries.length, page.session.question?.id ?? null);
@@ -361,9 +365,15 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   }
 
   const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]);
+  if (r.chats !== epoch) throw new Error(SWITCHED);
+
   const started = await startAssistant(text, pick, hosts, null);
   const chat = openOf(started.session);
-  remember(chat);
+  listChat(chat);
+
+  // The user moved on: the chat stays listed but is not the current one.
+  if (r.chats !== epoch) throw new Error(SWITCHED);
+  show({ ...view, session: chat });
 
   return watch(r, chat, 0, null);
 }
