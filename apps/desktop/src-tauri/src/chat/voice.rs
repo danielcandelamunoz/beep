@@ -14,10 +14,13 @@ use beep_proto::{
     node::mesh_state::{VoiceProvider, VoiceSettings},
 };
 use flashmind_llm::{
+    elevenlabs::{create_voice_agent, elevenlabs_agent, list_voices},
+    gemini_live::{gemini_live, list_live_models},
     openai_realtime::openai_realtime,
-    voice::{VoiceEvent, VoiceSessionConfig, VoiceSink, VoiceTool},
+    voice::{VoiceEvent, VoiceSession, VoiceSessionConfig, VoiceSink, VoiceTool},
 };
 use futures::StreamExt as _;
+use secrecy::{ExposeSecret as _, SecretString};
 use serde::Serialize;
 use serde_json::json;
 use std::{collections::HashMap, sync::Mutex, time::Duration};
@@ -31,6 +34,17 @@ const VOICE_INSTRUCTIONS: &str = "You are the voice of Beep, a tool for running 
 You know nothing about the user's machines, projects, sessions or code yourself. For anything about them, call ask_assistant with the user's request in their words, and say briefly what you are doing first, like \"Let me check.\" While it works you may keep talking, but never invent results.
 When ask_assistant returns a question from the assistant, ask the user, then send their answer with answer_assistant.
 If the user says stop or cancel while the assistant works, call cancel_assistant.";
+
+/// How a session starts for one provider, from the saved settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StartPlan {
+    pub provider: VoiceProvider,
+    /// Empty lets the client pick its default.
+    pub model: String,
+    pub voice: Option<String>,
+    /// The ElevenLabs agent to join.
+    pub agent: Option<String>,
+}
 
 /// What the window hears of a voice session.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -175,6 +189,110 @@ pub async fn voice_settings_save(fleet: FleetState<'_>, settings: VoiceSettings)
     Ok(desk(&fleet).await?.save_voice(&settings).await?)
 }
 
+/// A Gemini model that speaks live.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct VoiceModel {
+    id: String,
+    name: String,
+}
+
+/// An ElevenLabs voice to pick.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceChoice {
+    id: String,
+    name: String,
+    preview_url: Option<String>,
+}
+
+fn key_or_refuse(desk: &beep_fleet::Desk, provider: VoiceProvider) -> Result<SecretString> {
+    desk.api_key_secret(api_key(provider)).ok_or_else(|| {
+        DesktopError::BadRequest(format!(
+            "Add your {} API key in Settings first.",
+            provider_label(provider)
+        ))
+    })
+}
+
+fn upstream(error: anyhow::Error, secret: &SecretString) -> DesktopError {
+    DesktopError::Other(anyhow::anyhow!(scrub(&format!("{error:#}"), secret)))
+}
+
+#[tauri::command]
+pub async fn voice_gemini_models(fleet: FleetState<'_>) -> Result<Vec<VoiceModel>> {
+    let desk = desk(&fleet).await?;
+    let secret = key_or_refuse(&desk, VoiceProvider::Gemini)?;
+    let models = list_live_models(&secret)
+        .await
+        .map_err(|e| upstream(e, &secret))?;
+
+    Ok(models
+        .into_iter()
+        .map(|model| VoiceModel {
+            id: model.id,
+            name: model.display_name,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn voice_elevenlabs_voices(fleet: FleetState<'_>) -> Result<Vec<VoiceChoice>> {
+    let desk = desk(&fleet).await?;
+    let secret = key_or_refuse(&desk, VoiceProvider::ElevenLabs)?;
+    let voices = list_voices(&secret)
+        .await
+        .map_err(|e| upstream(e, &secret))?;
+
+    Ok(voices
+        .into_iter()
+        .map(|voice| VoiceChoice {
+            id: voice.voice_id,
+            name: voice.name,
+            preview_url: voice.preview_url,
+        })
+        .collect())
+}
+
+/// Creates the "Beep voice" agent in the user's ElevenLabs account and saves its id.
+#[tauri::command]
+pub async fn voice_create_agent(fleet: FleetState<'_>) -> Result<String> {
+    let desk = desk(&fleet).await?;
+    let secret = key_or_refuse(&desk, VoiceProvider::ElevenLabs)?;
+    let settings = desk.voice();
+    let config = VoiceSessionConfig {
+        model: String::new(),
+        voice: set(&settings.elevenlabs_voice),
+        instructions: VOICE_INSTRUCTIONS.to_owned(),
+        tools: voice_tools(),
+    };
+    // The library future is not provably `Send` (it takes `AsyncFn` closures), so it runs
+    // to completion on a blocking thread instead of being spawned.
+    let handle = tokio::runtime::Handle::current();
+    let call = {
+        let secret = secret.clone();
+        tokio::task::spawn_blocking(move || {
+            handle.block_on(timeout(
+                HANDSHAKE_TIMEOUT,
+                create_voice_agent(&secret, &config),
+            ))
+        })
+    };
+    let id = call
+        .await
+        .map_err(|e| DesktopError::Other(e.into()))?
+        .map_err(|_| DesktopError::TimedOut("Timed out waiting for ElevenLabs.".into()))?
+        .map_err(|e| upstream(e, &secret))?;
+
+    // Saved over the settings read just now; a change made in between is not kept.
+    let settings = VoiceSettings {
+        elevenlabs_agent: Some(id.clone()),
+        ..desk.voice()
+    };
+    desk.save_voice(&settings).await?;
+
+    Ok(id)
+}
+
 #[tauri::command]
 pub async fn voice_start(
     window: Window,
@@ -184,37 +302,50 @@ pub async fn voice_start(
 ) -> Result<VoiceStarted> {
     let desk = desk(&fleet).await?;
     let settings = desk.voice();
-    let key_for = |provider: VoiceProvider| desk.api_key_secret(api_key(provider));
-    let provider = resolve_provider(&settings, |provider| key_for(provider).is_some())
-        .unwrap_or(VoiceProvider::OpenAi);
+    let has_key = |provider: VoiceProvider| desk.api_key_secret(api_key(provider)).is_some();
+    let provider = resolve_provider(&settings, has_key).unwrap_or(VoiceProvider::OpenAi);
+    let secret = desk.api_key_secret(api_key(provider));
 
-    let secret = key_for(provider).filter(|_| provider == VoiceProvider::OpenAi);
-    let Some(secret) = secret else {
-        let message = match provider {
-            VoiceProvider::OpenAi => "Add your OpenAI API key in Settings first.",
-            VoiceProvider::Gemini | VoiceProvider::ElevenLabs => {
-                "This voice provider is not available yet."
-            }
-        };
-        log::warn!("voice start refused window={}: {message}", window.label());
-        if key_for(provider).is_none() {
-            let _ = on_event.send(VoiceUpdate::MissingKey { provider });
+    let (plan, secret) = match (plan_start(provider, &settings), secret) {
+        (Ok(plan), Some(secret)) => (plan, secret),
+        (refusal, secret) => {
+            let message = match (secret, refusal) {
+                (None, _) => {
+                    let _ = on_event.send(VoiceUpdate::MissingKey { provider });
+                    format!(
+                        "Add your {} API key in Settings first.",
+                        provider_label(provider)
+                    )
+                }
+                (Some(_), Err(message)) => {
+                    let _ = on_event.send(VoiceUpdate::Error {
+                        message: message.to_owned(),
+                    });
+                    message.to_owned()
+                }
+                (Some(_), Ok(_)) => unreachable!("a plan with a key is started above"),
+            };
+            log::warn!("voice start refused window={}: {message}", window.label());
+            return Err(DesktopError::BadRequest(message));
         }
-        return Err(DesktopError::BadRequest(message.into()));
     };
 
     let config = VoiceSessionConfig {
-        model: String::new(),
-        voice: settings
-            .openai_voice
-            .filter(|voice| !voice.trim().is_empty()),
+        model: plan.model.clone(),
+        voice: plan.voice.clone(),
         instructions: VOICE_INSTRUCTIONS.to_owned(),
         tools: voice_tools(),
     };
-    let session = timeout(HANDSHAKE_TIMEOUT, openai_realtime(&secret, config))
+    let label_text = provider_label(provider);
+    let session = timeout(HANDSHAKE_TIMEOUT, connect(&plan, &secret, config))
         .await
-        .map_err(|_| DesktopError::TimedOut("Timed out waiting for OpenAI.".into()))?
-        .map_err(|e| DesktopError::Other(e.context("Could not start voice")))?;
+        .map_err(|_| DesktopError::TimedOut(format!("Timed out waiting for {label_text}.")))?
+        .map_err(|e| {
+            DesktopError::Other(anyhow::anyhow!(
+                "Could not start voice: {}",
+                scrub(&format!("{e:#}"), &secret)
+            ))
+        })?;
 
     let app = window.app_handle().clone();
     if app.get_webview_window(window.label()).is_none() {
@@ -250,7 +381,7 @@ pub async fn voice_start(
                     Err(e) => {
                         log::warn!("voice failed id={id}: {e:#}");
                         let _ = on_event.send(VoiceUpdate::Error {
-                            message: format!("{e:#}"),
+                            message: scrub(&format!("{e:#}"), &secret),
                         });
                         failed = true;
                         break;
@@ -313,6 +444,73 @@ pub async fn voice_stop(voices: State<'_, Voices>, id: Uuid) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn provider_label(provider: VoiceProvider) -> &'static str {
+    match provider {
+        VoiceProvider::OpenAi => "OpenAI",
+        VoiceProvider::Gemini => "Gemini",
+        VoiceProvider::ElevenLabs => "ElevenLabs",
+    }
+}
+
+fn set(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// The model, voice and agent to start `provider` with, or why it cannot start.
+pub(crate) fn plan_start(
+    provider: VoiceProvider,
+    settings: &VoiceSettings,
+) -> std::result::Result<StartPlan, &'static str> {
+    let (model, voice, agent) = match provider {
+        VoiceProvider::OpenAi => (None, set(&settings.openai_voice), None),
+        VoiceProvider::Gemini => (
+            set(&settings.gemini_model),
+            set(&settings.gemini_voice),
+            None,
+        ),
+        VoiceProvider::ElevenLabs => {
+            let agent = set(&settings.elevenlabs_agent)
+                .ok_or("Create the voice agent in Settings first.")?;
+            (None, set(&settings.elevenlabs_voice), Some(agent))
+        }
+    };
+
+    Ok(StartPlan {
+        provider,
+        model: model.unwrap_or_default(),
+        voice,
+        agent,
+    })
+}
+
+async fn connect(
+    plan: &StartPlan,
+    secret: &SecretString,
+    config: VoiceSessionConfig,
+) -> anyhow::Result<VoiceSession> {
+    match (plan.provider, &plan.agent) {
+        (VoiceProvider::OpenAi, _) => openai_realtime(secret, config).await,
+        (VoiceProvider::Gemini, _) => gemini_live(secret, config).await,
+        (VoiceProvider::ElevenLabs, Some(agent)) => elevenlabs_agent(secret, agent, config).await,
+        (VoiceProvider::ElevenLabs, None) => anyhow::bail!("No ElevenLabs agent."),
+    }
+}
+
+/// Error text without the key, which some providers carry in their URL.
+fn scrub(text: &str, secret: &SecretString) -> String {
+    let key = secret.expose_secret();
+
+    if key.is_empty() {
+        return text.to_owned();
+    }
+
+    text.replace(key, "[key]")
 }
 
 fn api_key(provider: VoiceProvider) -> ApiKey {

@@ -555,6 +555,13 @@ pub fn run() {
             #[cfg(desktop)]
             chat::voice::voice_settings_save,
             #[cfg(desktop)]
+            #[cfg(desktop)]
+            chat::voice::voice_gemini_models,
+            #[cfg(desktop)]
+            chat::voice::voice_elevenlabs_voices,
+            #[cfg(desktop)]
+            chat::voice::voice_create_agent,
+            #[cfg(desktop)]
             chat::voice::voice_start,
             #[cfg(desktop)]
             chat::voice::voice_audio,

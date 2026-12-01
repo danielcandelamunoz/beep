@@ -162,3 +162,61 @@ fn providers_use_api_key_names() {
     assert_eq!(VoiceProvider::OpenAi.to_string(), "openai");
     assert_eq!("gemini".parse(), Ok(VoiceProvider::Gemini));
 }
+
+#[test]
+fn each_provider_starts_with_its_own_settings() {
+    let settings = VoiceSettings {
+        openai_voice: Some("alloy".into()),
+        gemini_model: Some("gemini-live-x".into()),
+        gemini_voice: Some("Puck".into()),
+        elevenlabs_agent: Some("agent_1".into()),
+        elevenlabs_voice: Some("v1".into()),
+        ..VoiceSettings::default()
+    };
+
+    let openai = plan_start(VoiceProvider::OpenAi, &settings).unwrap();
+    assert_eq!(
+        (openai.model.as_str(), openai.voice.as_deref()),
+        ("", Some("alloy"))
+    );
+
+    let gemini = plan_start(VoiceProvider::Gemini, &settings).unwrap();
+    assert_eq!(gemini.model, "gemini-live-x");
+    assert_eq!(gemini.voice.as_deref(), Some("Puck"));
+    assert_eq!(gemini.agent, None);
+
+    let eleven = plan_start(VoiceProvider::ElevenLabs, &settings).unwrap();
+    assert_eq!(eleven.agent.as_deref(), Some("agent_1"));
+    assert_eq!(eleven.voice.as_deref(), Some("v1"));
+}
+
+#[test]
+fn gemini_without_a_model_lets_the_client_default() {
+    let plan = plan_start(VoiceProvider::Gemini, &VoiceSettings::default()).unwrap();
+
+    assert_eq!(plan.model, "");
+    assert_eq!(plan.voice, None);
+}
+
+#[test]
+fn elevenlabs_needs_its_agent() {
+    let blank = VoiceSettings {
+        elevenlabs_agent: Some("  ".into()),
+        ..VoiceSettings::default()
+    };
+
+    for settings in [VoiceSettings::default(), blank] {
+        assert_eq!(
+            plan_start(VoiceProvider::ElevenLabs, &settings),
+            Err("Create the voice agent in Settings first.")
+        );
+    }
+}
+
+#[test]
+fn errors_lose_the_key() {
+    let secret = SecretString::from("sk-secret-123");
+    let text = scrub("connect wss://x?key=sk-secret-123 failed", &secret);
+
+    assert_eq!(text, "connect wss://x?key=[key] failed");
+}
