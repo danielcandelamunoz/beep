@@ -1188,4 +1188,4 @@ html[data-move=next]::view-transition-new(page) { animation: var(--dur-move) var
 .bd-projects .pl-body { max-height: 196px; overflow-y: auto }
 
 /* Timeline (#781): hidden by default; shown on desktop above/beside the conversation. */
-.tline-host { display: none }
+.tline-host, .tline-div { display: none }

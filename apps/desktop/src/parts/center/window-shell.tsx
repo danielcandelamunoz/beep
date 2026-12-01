@@ -1,9 +1,11 @@
 // The command center window as one React tree: the sidebar, the header, Home,
 // the pane and the pages. Modules draw into named places of it and reach its
 // elements through `windowHost`.
-import { useEffect, useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createStore, useStore } from "zustand";
+import { dragHandle } from "../../ui/drag.ts";
 import { SIDEBAR, WidthGrip } from "../../ui/width-grip.tsx";
+import { readWindowPreference, writeWindowPreference } from "../../ui/window-layout.ts";
 import { HazeArt } from "../../ui/painted-art.tsx";
 import type { ViewName } from "../../stores/center/state.ts";
 
@@ -166,6 +168,110 @@ function HomeBox() {
   </div>;
 }
 
+const TIMELINE_SPLIT_PREF = {
+  bottom: { property: "--tline-pane-h", key: "beep.timelinePaneHeight", min: 20, max: 80, initial: 54 },
+  right: { property: "--tline-pane-w", key: "beep.timelinePaneWidth", min: 24, max: 72, initial: 44 },
+} as const;
+
+function clampSplitPct(mode: "bottom" | "right", raw: number | string | null): number {
+  const spec = TIMELINE_SPLIT_PREF[mode];
+  const n = Number(raw);
+  if (raw === null || raw === "" || !Number.isFinite(n)) return spec.initial;
+  return Math.round(Math.min(spec.max, Math.max(spec.min, n)));
+}
+
+function loadSplitPct(mode: "bottom" | "right"): number {
+  try { return clampSplitPct(mode, readWindowPreference(TIMELINE_SPLIT_PREF[mode].key)); } catch { return TIMELINE_SPLIT_PREF[mode].initial; }
+}
+
+function saveSplitPct(mode: "bottom" | "right", pct: number) {
+  try { writeWindowPreference(TIMELINE_SPLIT_PREF[mode].key, String(pct)); } catch { /* kept for this launch only */ }
+}
+
+function TimelineDivider() {
+  const on = useStore(shell, s => s.view === "timeline");
+  const split = useStore(shell, s => s.timelineSplit);
+  const divRef = useRef<HTMLDivElement>(null);
+  const [bottomPct, setBottomPct] = useState(() => loadSplitPct("bottom"));
+  const [rightPct, setRightPct] = useState(() => loadSplitPct("right"));
+  const pct = split === "bottom" ? bottomPct : rightPct;
+  const current = useRef(pct);
+  current.current = pct;
+  const splitRef = useRef(split);
+  splitRef.current = split;
+  const spec = TIMELINE_SPLIT_PREF[split];
+
+  useLayoutEffect(() => {
+    const parent = divRef.current?.parentElement;
+    if (!parent || !on) return;
+    parent.style.setProperty(TIMELINE_SPLIT_PREF.bottom.property, `${bottomPct}%`);
+    parent.style.setProperty(TIMELINE_SPLIT_PREF.right.property, `${rightPct}%`);
+  }, [on, bottomPct, rightPct]);
+
+  useEffect(() => {
+    const el = divRef.current, parent = el?.parentElement;
+    if (!on || !el || !parent) return;
+    dragHandle(el, e => {
+      const mode = splitRef.current;
+      const vertical = mode === "bottom";
+      const from = vertical ? e.clientY : e.clientX;
+      const topH = vertical ? (parent.querySelector<HTMLElement>(".cc-top")?.offsetHeight ?? 0) : 0;
+      const total = Math.max(1, (vertical ? parent.clientHeight - topH : parent.clientWidth) - (vertical ? el.offsetHeight : el.offsetWidth));
+      const startPx = (current.current / 100) * total;
+      let last = current.current;
+      el.classList.add("active");
+      parent.classList.add("resizing");
+      return {
+        move: ev => {
+          const delta = from - (vertical ? ev.clientY : ev.clientX);
+          last = clampSplitPct(mode, ((startPx + delta) / total) * 100);
+          current.current = last;
+          parent.style.setProperty(TIMELINE_SPLIT_PREF[mode].property, `${last}%`);
+          el.setAttribute("aria-valuenow", String(last));
+        },
+        end: () => {
+          el.classList.remove("active");
+          parent.classList.remove("resizing");
+          if (vertical) setBottomPct(last); else setRightPct(last);
+          saveSplitPct(mode, last);
+        },
+      };
+    });
+  }, [on]);
+
+  if (!on) return null;
+  const commit = (next: number) => {
+    const clamped = clampSplitPct(split, next);
+    if (split === "bottom") setBottomPct(clamped); else setRightPct(clamped);
+    saveSplitPct(split, clamped);
+  };
+  return (
+    <div
+      ref={divRef}
+      className="tline-div"
+      id="timeline-divider"
+      role="separator"
+      aria-orientation={split === "bottom" ? "horizontal" : "vertical"}
+      aria-label="Resize conversation panel"
+      title="Drag to resize, double-click to reset"
+      tabIndex={0}
+      aria-valuenow={pct}
+      aria-valuemin={spec.min}
+      aria-valuemax={spec.max}
+      onDoubleClick={() => commit(spec.initial)}
+      onKeyDown={e => {
+        const step = split === "bottom"
+          ? (e.key === "ArrowUp" ? 3 : e.key === "ArrowDown" ? -3 : 0)
+          : (e.key === "ArrowLeft" ? 3 : e.key === "ArrowRight" ? -3 : 0);
+        if (!step) return;
+        e.preventDefault();
+        e.stopPropagation();
+        commit(pct + step);
+      }}
+    />
+  );
+}
+
 function TimelineHost() {
   const on = useStore(shell, s => s.view === "timeline");
   const split = useStore(shell, s => s.timelineSplit);
@@ -209,6 +315,7 @@ export function CenterWindow() {
         <PartSlot name="mobile-settings" />
       </div>
       <TimelineHost />
+      <TimelineDivider />
       <HomeBox />
       {/* The Assistant page sets its chats beside the pane's bar, which `adoptBar` appends after them. */}
       <PaneBox />

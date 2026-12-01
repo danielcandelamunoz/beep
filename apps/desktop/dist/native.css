@@ -170,13 +170,24 @@ body:not(.mobile) .tl-view > .tl { gap: 6px; overflow: visible }
 body:not(.mobile) .tl-view > .tl > *, body:not(.mobile) .htl-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--ink); overflow: hidden }
 body:not(.mobile) .tl-view > .tl > .tl-list { overflow-y: auto }
 
-/* Timeline (#781): horizontal session rows with fixed left label column + split live session pane. */
-body:not(.mobile) .cc-main:has(> .tline-host) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 46%) minmax(220px, 54%); gap: 6px }
-body:not(.mobile) .cc-main:has(> .tline-host.split-right) { grid-template-columns: minmax(0, 1fr) minmax(380px, 44%); grid-template-rows: auto minmax(0, 1fr) }
-body:not(.mobile) .cc-main:has(> .tline-host) > .cc-top { grid-column: 1 / -1; grid-row: 1; margin-bottom: -6px }
+/* Timeline (#781): horizontal session rows with fixed left label column + resizable split live session pane. */
+@property --tline-pane-h { syntax: "<percentage>"; inherits: false; initial-value: 54%; }
+@property --tline-pane-w { syntax: "<percentage>"; inherits: false; initial-value: 44%; }
+body:not(.mobile) .cc-main:has(> .tline-host) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) 8px minmax(180px, var(--tline-pane-h)); gap: 0 }
+body:not(.mobile) .cc-main:has(> .tline-host.split-right) { grid-template-columns: minmax(320px, 1fr) 8px minmax(300px, var(--tline-pane-w)); grid-template-rows: auto minmax(0, 1fr) }
+body:not(.mobile) .cc-main:has(> .tline-host) > .cc-top { grid-column: 1 / -1; grid-row: 1; margin-bottom: 4px }
 body:not(.mobile) .cc-main:has(> .tline-host) > .tline-host { display: flex; min-width: 0; min-height: 0; grid-column: 1; grid-row: 2 }
-body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0 }
-body:not(.mobile) .cc-main:has(> .tline-host.split-right) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0 }
+body:not(.mobile) .cc-main:has(> .tline-host) > .tline-div { display: block; position: relative; touch-action: none; outline: none }
+body:not(.mobile) .cc-main:has(> .tline-host) > .tline-div::after { content: ""; position: absolute; border-radius: 1px; background: transparent; transition: background .12s var(--ease-out) }
+body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > .tline-div { grid-column: 1; grid-row: 3; cursor: row-resize }
+body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > .tline-div::after { inset: 3px 38% }
+body:not(.mobile) .cc-main:has(> .tline-host.split-right) > .tline-div { grid-column: 2; grid-row: 2; cursor: col-resize }
+body:not(.mobile) .cc-main:has(> .tline-host.split-right) > .tline-div::after { inset: 30% 3px }
+body:not(.mobile) .tline-div:is(:focus-visible, .active)::after { background: var(--accent) }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) .tline-div:hover::after { background: var(--accent) } }
+body:not(.mobile) .cc-main.resizing { user-select: none; -webkit-user-select: none }
+body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 1; grid-row: 4; min-width: 0; min-height: 0 }
+body:not(.mobile) .cc-main:has(> .tline-host.split-right) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0 }
 body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box > .dbar[data-view="agent"] { display: flex; flex-direction: column; flex: 1; min-height: 0 }
 body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box .dhead.ag-head { height: 38px; flex: none; padding: 0 8px }
 body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box .agshell { flex: 1; min-height: 0 }

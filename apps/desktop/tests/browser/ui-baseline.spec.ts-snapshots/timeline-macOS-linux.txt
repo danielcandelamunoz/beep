@@ -93,7 +93,7 @@ body.cbody
           button.dbtn.quiet [aria-label="Add a machine" title="Add a machine" type="button"]
             svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
     div#side-grip.cc-grip [aria-label="Resize the sidebar" aria-orientation="vertical" aria-valuemax="420" aria-valuemin="180" aria-valuenow="300" role="separator" tabindex="0"]
-    div#main.cc-main
+    div#main.cc-main style(--tline-pane-h,--tline-pane-w)
       div.cc-top
         h2#title "Timeline"
         span#scope
@@ -178,6 +178,7 @@ body.cbody
                         i.htl-tick-mark style(left)
                         span.htl-dot
                         span.htl-lbl "Stabilize the login retry test"
+      div#timeline-divider.tline-div [aria-label="Resize conversation panel" aria-orientation="horizontal" aria-valuemax="80" aria-valuemin="20" aria-valuenow="54" role="separator" tabindex="0" title="Drag to resize, double-click to reset"]
       div#pane-box.cc-box
         div#bar.dbar [aria-label="Session" data-mode="window" data-view="agent"]
           div [data-bar-page] style(display)

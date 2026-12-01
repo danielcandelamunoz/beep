@@ -175,11 +175,29 @@ test("horizontal timeline keeps left session column fixed, jumps to old turns vi
   await tl.locator(".htl-turn", { hasText: "Design the persistent turn log format" }).click();
   await expect(page.locator("#pane-box").getByText("Added TimelineLog with JSONL persistence and compaction.")).toBeVisible();
 
+  // Dragging the split divider resizes the bottom conversation panel and double-click resets it
+  const divider = page.locator("#timeline-divider");
+  await expect(divider).toBeVisible();
+  const paneBefore = await page.locator("#pane-box").boundingBox();
+  const divBox = await divider.boundingBox();
+  expect(paneBefore && divBox).toBeTruthy();
+  await page.mouse.move(divBox!.x + divBox!.width / 2, divBox!.y + divBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(divBox!.x + divBox!.width / 2, divBox!.y - 110, { steps: 4 });
+  await page.mouse.up();
+  const paneResized = await page.locator("#pane-box").boundingBox();
+  expect(paneResized!.height).toBeGreaterThan(paneBefore!.height + 50);
+  await divider.dblclick();
+  const paneReset = await page.locator("#pane-box").boundingBox();
+  expect(Math.abs(paneReset!.height - paneBefore!.height)).toBeLessThan(8);
+
   // Split toggle switches between bottom and right split
   await tl.getByRole("button", { name: "Split right" }).click();
   await expect(tl).toHaveClass(/split-right/);
+  await expect(divider).toHaveAttribute("aria-orientation", "vertical");
   await tl.getByRole("button", { name: "Split bottom" }).click();
   await expect(tl).toHaveClass(/split-bottom/);
+  await expect(divider).toHaveAttribute("aria-orientation", "horizontal");
 
   // Filter hides idle session when Active is selected
   await tl.getByRole("button", { name: /Active 1/ }).click();
