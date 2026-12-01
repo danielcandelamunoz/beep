@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantProgress, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
+import { assistantProgress, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
 import type { AgentEntry, AgentPage, AgentSession } from "../src/stores/agents/agents-state.ts";
 
 const connecting: VoiceView = { ...VOICE_IDLE, phase: { kind: "connecting" } };
@@ -121,4 +121,14 @@ test("an error from before the request does not resolve it", () => {
 test("a reply after the new user entry resolves", () => {
   const before = [say("user", "q1"), say("agent", "old")];
   assert.deepEqual(assistantProgress(page("idle", [...before, say("user", "q2"), say("agent", "new")]), 2, false), { kind: "done", reply: "new" });
+});
+
+test("a late user transcript while speaking does not start a new exchange", () => {
+  const speaking = { kind: "speaking" } as const;
+  const listening = { kind: "listening" } as const;
+  assert.equal(resetsResponse(speaking, { kind: "user_text", text: "hi", done: true }), false);
+  assert.equal(resetsResponse(listening, { kind: "user_text", text: "hi", done: true }), true);
+  assert.equal(resetsResponse(speaking, { kind: "user_speech_started" }), true);
+  assert.equal(resetsResponse(speaking, { kind: "tool_call", callId: "1", name: "x", arguments: {} }), true);
+  assert.equal(resetsResponse(speaking, { kind: "agent_audio", pcmBase64: "AA==" }), false);
 });

@@ -137,6 +137,20 @@ export function voiceReduce(view: VoiceView, update: VoiceUpdate): VoiceView {
   }
 }
 
+/// Whether `update` starts a new exchange, so the previous response no longer counts as done.
+/// A user transcript that completes while the voice is speaking belongs to the reply in progress.
+export function resetsResponse(phase: VoicePhase, update: VoiceUpdate): boolean {
+  switch (update.kind) {
+    case "user_speech_started":
+    case "tool_call":
+      return true;
+    case "user_text":
+      return phase.kind !== "speaking";
+    default:
+      return false;
+  }
+}
+
 /// The assistant's current tool shown while it works, else the phase it had.
 export function withTool(view: VoiceView, tool: string | null): VoiceView {
   return view.phase.kind === "thinking" && view.phase.tool !== tool ? { ...view, phase: { kind: "thinking", tool } } : view;

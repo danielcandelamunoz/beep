@@ -12,7 +12,7 @@ import { startAssistant } from "../session/agentnew.tsx";
 import { feed } from "../session/session-follow.ts";
 import { replyToQuestion, sendOnce } from "../session/messages.ts";
 import {
-  afterTool, assistantProgress, CANCELLED, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
+  afterTool, assistantProgress, CANCELLED, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
   type AssistantProgress, type SessionKey, type VoiceUpdate, type VoiceView,
 } from "../../stores/voice/voice-state.ts";
 
@@ -137,6 +137,8 @@ function close() {
 }
 
 function handle(r: Run, update: VoiceUpdate) {
+  if (resetsResponse(view.phase, update)) r.responseDone = false;
+
   switch (update.kind) {
     case "agent_audio":
       r.playback?.push(update.pcmBase64);
@@ -159,17 +161,11 @@ function handle(r: Run, update: VoiceUpdate) {
       apply(update);
       return;
     }
-    case "user_text":
-      // A new exchange begins.
-      r.responseDone = false;
-      apply(update);
-      return;
     case "turn_done":
       r.responseDone = true;
       settleSpeaking(r);
       return;
     case "tool_call":
-      r.responseDone = false;
       apply(update);
       void runTool(r, update.callId, update.name, update.arguments);
       return;
