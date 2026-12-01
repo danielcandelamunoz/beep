@@ -17,19 +17,27 @@ export class Playback {
   readonly level: AnalyserNode;
   private readonly context: AudioContext;
   private readonly rate: number;
+  private readonly onDrained: () => void;
   private readonly sources = new Set<AudioBufferSourceNode>();
   /// Audio clock time (seconds) where the next chunk starts.
   private nextAt = 0;
   /// Audio clock time (ms) where the current item began, or null before its first chunk.
   private itemStart: number | null = null;
 
-  constructor(rate: number) {
+  /// `onDrained` runs when the last queued chunk has played out.
+  constructor(rate: number, onDrained: () => void = () => {}) {
     this.rate = rate;
+    this.onDrained = onDrained;
     this.context = new AudioContext({ sampleRate: rate });
     this.level = this.context.createAnalyser();
     this.level.fftSize = 256;
     this.level.connect(this.context.destination);
     if (this.context.state === "suspended") void this.context.resume().catch(() => {});
+  }
+
+  /// Whether audio is queued or playing.
+  get busy(): boolean {
+    return this.sources.size > 0;
   }
 
   push(pcmBase64: string): void {
@@ -45,7 +53,10 @@ export class Playback {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.level);
-    source.onended = () => this.sources.delete(source);
+    source.onended = () => {
+      this.sources.delete(source);
+      if (this.sources.size === 0) this.onDrained();
+    };
     this.sources.add(source);
 
     const at = Math.max(this.nextAt, this.context.currentTime);
