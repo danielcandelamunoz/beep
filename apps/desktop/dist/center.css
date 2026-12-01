@@ -225,7 +225,7 @@ html:where(:has(> body.cbody)), body.cbody, .cwin .dlive { background: var(--ink
 .cc-set .dset-page > section > .dsec.flat:first-child { display: none }
 .cc-set .dset-host > .cc-view, .cc-set .dset-host > .dlist { padding: 0; overflow: visible }
 .cc-set .dset-host > .dhead { padding: 0 0 12px; border-bottom: 0 }
-.cc-set .dset-h { margin: 16px 0 6px }
+:is(.cc-set, .dformcol) .dset-h { margin: 16px 0 6px }
 #set-general > .dset-h:first-child { margin-top: 0 }
 .cc-set .dset-box { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin: 0 0 14px }
 .cc-set .dset-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: default; outline: none }
@@ -415,7 +415,7 @@ button.pv-row .m, .pl-row.repo .t { align-items: center }
 .cc-tabs.pj-tabs { position: static; flex: none; margin: -14px -18px 0; padding: 0 14px }
 .pj-split { display: grid; grid-template-columns: minmax(240px, 30%) minmax(0, 1fr); height: 100%; min-height: 0 }
 .pj-list { overflow: auto; border-right: 1px solid var(--border); padding-bottom: 10px; scrollbar-width: thin }
-.pj-list h4, .cc-sec h4, .cc-grp h3, .cc-pal h5, .cc-set .dset-h, .bd-log > h5 { font-size: var(--label-size); font-weight: 600; letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--dim) }
+.pj-list h4, .cc-sec h4, .cc-grp h3, .cc-pal h5, :is(.cc-set, .dformcol) .dset-h, .bd-log > h5 { font-size: var(--label-size); font-weight: 600; letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--dim) }
 .pj-list h4 { margin: 0; padding: 12px 14px 4px; display: flex; gap: 8px }
 .pj-list h4 .n { font-weight: 400 }
 .pj-list .note { padding: 4px 14px 6px; font-size: 12px; color: var(--muted) }
