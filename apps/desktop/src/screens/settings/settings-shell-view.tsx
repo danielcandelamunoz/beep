@@ -13,6 +13,7 @@ const PAGE_ICONS: Record<SettingsPage, IconName> = {
   machines: "tabMachines",
   agents: "user",
   assistant: "chat",
+  voice: "voice",
   creds: "key",
   instr: "book",
   skills: "skill",

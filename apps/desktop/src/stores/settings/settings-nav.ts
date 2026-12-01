@@ -10,6 +10,7 @@ const SETTINGS_PAGES = [
   ["machines", "Machines", "nodes devices"],
   ["agents", "Agents", "accounts login sign in models coding agents"],
   ["assistant", "Assistant", ""],
+  ["voice", "Voice", "voice speech realtime orb"],
   ["creds", "Credentials", "tokens keys api github forgejo gitea secrets"],
   ["instr", "Instructions", "agents.md claude.md prompt rules"],
   ["skills", "Skills", ""],
@@ -31,6 +32,7 @@ export function pageGroup(page: SettingsPage): SettingsGroup {
       return "Fleet";
     case "agents":
     case "assistant":
+    case "voice":
     case "creds":
       return "Agents";
     case "instr":

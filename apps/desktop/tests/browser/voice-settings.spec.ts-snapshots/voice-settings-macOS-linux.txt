@@ -1,0 +1,8 @@
+- text: Provider Who speaks and listens in voice mode
+- button "Provider":
+  - text: OpenAI (first with a key)
+  - img
+- text: OpenAI voice The voice that answers
+- button "OpenAI voice":
+  - text: Default
+  - img
