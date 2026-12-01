@@ -11,6 +11,7 @@ import { reason } from "../../ui/format.ts";
 import { APPLE, onPhone } from "../../ui/platform.ts";
 import { motionAllowed } from "../../ui/motion.ts";
 import { Icon } from "../../ui/icons.tsx";
+import { CELL_W, drawMound, micEnergy, MOUND_COLS_MAX, themeColors } from "../../ui/mound.ts";
 import { applyTranscript, classifyMicError, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, MIC_AVAILABLE, micButtonNote, nextTurn, parseEvent, parseMicStatus, pausePlayingMedia, reanchorDraft, resumePausedMedia, startDraft, type DictationDraft, type MicStatus, type Turn } from "../../stores/chat/dictation-state.ts";
 import { openMic, pcmChunks, type Mic } from "../../stores/chat/mic.ts";
 
@@ -453,9 +454,6 @@ function resumeWeakMedia(paused: readonly WeakRef<HTMLMediaElement>[]): void {
 
 // ----- The animation -----
 
-/// Characters from dense to light: the mound's body, its slopes and its spray.
-const DENSE = "#$%&8BMW*@", MID = "opqkhdb0XZUYcvunxrjftLCQ2469", LIGHT = "/\\|()?+~-;:,.'`";
-
 interface Particle { sx: number; sy: number; cx: number; cy: number; tx: number; ty: number; born: number; dur: number; size: number }
 interface Stipple { x: number; y: number; born: number; dur: number; size: number }
 interface Frame { phase: Turn["phase"]; mic: Mic | null }
@@ -481,7 +479,7 @@ class Glow {
     const draw = (now: number) => {
       raf = 0;
       const { phase, mic } = frame();
-      const target = phase === "listening" ? micEnergy(mic) : phase === "thinking" ? 0.16 : 0;
+      const target = phase === "listening" ? micEnergy(mic?.level ?? null) : phase === "thinking" ? 0.16 : 0;
       this.energy += (target - this.energy) * (target > this.energy ? 0.24 : phase === "settling" ? 0.2 : 0.09);
       this.tint = phase === "error" ? 1 : this.tint * 0.9;
       const rect = box.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, w = Math.round(rect.width), h = Math.round(rect.height);
@@ -493,7 +491,7 @@ class Glow {
       const rgba = (a: number) => `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
 
       const level = phase === "listening" ? Math.max(0.15, this.energy) : this.energy;
-      if (level > 0.015) this.mound(ctx, now, level, colors.mono, rgba);
+      if (level > 0.015) drawMound(ctx, now, level, this.floor, colors.mono, rgba);
       this.particles = this.particles.filter(p => this.particle(ctx, p, now, rgba));
       this.stipples = this.stipples.filter(s => this.stipple(ctx, s, now, rgba));
 
@@ -524,29 +522,6 @@ class Glow {
 
     const dots = Math.min(34, Math.max(14, word.length * 4));
     for (let i = 0; i < dots; i++) this.stipples.push({ x: target.x + Math.random() * target.w, y: target.y + (Math.random() - 0.5) * target.h * 0.85, born: now + 150 + Math.random() * 130, dur: 210 + Math.random() * 130, size: Math.random() < 0.4 ? 2.1 : 1.5 });
-  }
-
-  private mound(ctx: CanvasRenderingContext2D, now: number, level: number, mono: string, rgba: (a: number) => string) {
-    const cellW = 5.6, cellH = 8, maxRows = 8;
-    const { cols, centerX, baseY } = this.floor;
-    const startX = centerX - cols * cellW * 0.5, tick = Math.floor(now / (level > 0.35 ? 48 : 85)), half = (cols - 1) * 0.5;
-    ctx.font = `500 9.5px ${mono}`;
-    ctx.textBaseline = "alphabetic";
-
-    for (let c = 0; c < cols; c++) {
-      const nx = (c - half) / half;
-      const bell = Math.exp(-nx * nx * 2.9) * (1 - nx * nx * 0.32);
-      const wave = Math.sin(nx * 5.2 + now * 0.007) * 0.12 * level + Math.cos(nx * 9.5 - now * 0.011) * 0.08 * level;
-      const height = (1.55 + level * 6.1) * Math.max(0, bell + wave);
-
-      for (let row = 0; row < Math.min(maxRows, Math.ceil(height)); row++) {
-        const density = (1 - row / Math.max(1, height)) * bell;
-        if (density < 0.05) continue;
-        const [chars, alpha] = density > 0.52 ? [DENSE, Math.min(0.92, 0.52 + density * 0.45)] : density > 0.24 ? [MID, 0.26 + density * 0.52] : [LIGHT, 0.11 + density * 0.36];
-        ctx.fillStyle = rgba(alpha * Math.min(1, level * 3.2));
-        ctx.fillText(chars[Math.floor(hash(c, row, tick) * chars.length) % chars.length], startX + c * cellW, baseY - row * cellH);
-      }
-    }
   }
 
   /// Draws a particle's head and trail; false once it has landed.
@@ -603,7 +578,7 @@ class Glow {
 
 /// Finds the open span along the bottom controls row so the mound stays clear of pills and buttons.
 function measureFloor(box: HTMLElement, rect: DOMRect, w: number, h: number): Floor {
-  const cellW = 5.6;
+  const cellW = CELL_W;
   let left = 12, right = w - 12, controlsTop = h;
 
   for (const node of box.querySelectorAll<HTMLElement>(":scope > :is(button, #agmode, #agmodel, #agstop), :scope > .row > :not(.sp)")) {
@@ -621,42 +596,5 @@ function measureFloor(box: HTMLElement, rect: DOMRect, w: number, h: number): Fl
     return { w, h, centerX, cols: Math.max(20, Math.floor((halfW * 2) / cellW)), baseY: h - 5 };
   }
 
-  return { w, h, centerX: w * 0.5, cols: Math.min(54, Math.max(20, Math.floor((w - 32) / cellW))), baseY: Math.max(24, controlsTop - 4) };
+  return { w, h, centerX: w * 0.5, cols: Math.min(MOUND_COLS_MAX, Math.max(20, Math.floor((w - 32) / cellW))), baseY: Math.max(24, controlsTop - 4) };
 }
-
-let levels = new Uint8Array(0);
-
-/// The microphone's loudness, 0 to 1, from its low frequencies.
-function micEnergy(mic: Mic | null) {
-  if (!mic) return 0.15;
-  if (levels.length !== mic.level.frequencyBinCount) levels = new Uint8Array(mic.level.frequencyBinCount);
-  mic.level.getByteFrequencyData(levels);
-  const bins = Math.min(48, levels.length);
-  let sum = 0;
-  for (let i = 1; i < bins; i++) sum += levels[i] ?? 0;
-  return Math.min(1, Math.max(0.14, (sum / (bins * 255)) * 2.9));
-}
-
-/// A stable pseudo-random value per cell and tick, for the characters' shimmer.
-function hash(x: number, y: number, tick: number) {
-  let h = (x * 374761393 + y * 668265263 + tick * 1442695041) | 0;
-  h = (h ^ (h >>> 13)) * 1274126177;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
-
-/// The skin's text and error colors as RGB, and its mono font, read once per play.
-function themeColors(box: HTMLElement) {
-  const cs = getComputedStyle(box);
-  return { fg: rgb(cs.color, [227, 228, 230]), err: rgb(cs.getPropertyValue("--err"), [235, 87, 87]), mono: cs.getPropertyValue("--mono").trim() || "ui-monospace, monospace" };
-}
-
-function rgb(css: string, fallback: number[]) {
-  const probe = document.createElement("span");
-  probe.style.color = css.trim();
-  probe.style.display = "none";
-  document.body.append(probe);
-  const match = getComputedStyle(probe).color.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-  probe.remove();
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : fallback;
-}
-
