@@ -5,7 +5,7 @@ import { reason } from "../../ui/format.ts";
 import { openMic, pcmChunks, type Mic } from "../../stores/chat/mic.ts";
 import { Playback } from "../../stores/voice/playback.ts";
 import { loadAssistant } from "../../stores/settings/assistant.ts";
-import { AGENT_ACTIVE, ensureAgentHosts, type AgentPage, type AgentRow, type OpenAgent } from "../../stores/agents/agents-state.ts";
+import { AGENT_ACTIVE, ensureAgentHosts, type AgentPage, type OpenAgent } from "../../stores/agents/agents-state.ts";
 import { openOf, where } from "../../stores/agents/conversation-state.ts";
 import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
 import { became, isStarting, type AgentStarted } from "../../stores/agents/starting-state.ts";
@@ -13,7 +13,7 @@ import { startAssistant } from "../session/agentnew.tsx";
 import { feed } from "../session/session-follow.ts";
 import { replyToQuestion, sendOnce } from "../session/messages.ts";
 import {
-  afterTool, assistantProgress, CANCELLED, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
+  afterTool, assistantProgress, CANCELLED, namedChat, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
   type AssistantProgress, type SessionKey, type VoiceUpdate, type VoiceView,
 } from "../../stores/voice/voice-state.ts";
 
@@ -39,8 +39,6 @@ interface Run {
   late: { progress: AssistantProgress; request: string } | null;
   /// The tool calls waiting on the assistant; each ends the call with what the model hears.
   waiters: Set<(reply: string) => void>;
-  /// Ends the waits for a start to be named, so a chat switch or the end of the run frees them.
-  naming: Set<() => void>;
   /// The model's current response is complete, so queued speech ending ends "speaking".
   responseDone: boolean;
 }
@@ -79,7 +77,6 @@ function finish(r: Run) {
   if (run === r) run = null;
   dropTurn(r);
   for (const end of [...r.waiters]) end(ENDED);
-  for (const abort of [...r.naming]) abort();
   const { id, mic, playback } = r;
   playback?.close();
   void r.sending.then(() => mic?.close()).catch(() => {});
@@ -98,7 +95,7 @@ function sendPcm(r: Run, pcm: Int16Array) {
 
 async function open() {
   if (run) return;
-  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, chats: 0, late: null, waiters: new Set(), naming: new Set(), responseDone: false };
+  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, chats: 0, late: null, waiters: new Set(), responseDone: false };
   run = r;
   show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, muted: view.muted });
 
@@ -257,7 +254,6 @@ function leaveChat(r: Run) {
   r.chats++;
   dropTurn(r);
   for (const end of [...r.waiters]) end(SWITCHED);
-  for (const abort of [...r.naming]) abort();
 }
 
 /// Stops watching the run's turn and forgets a result nobody took.
@@ -269,19 +265,22 @@ function dropTurn(r: Run) {
 
 /// Watches `key` through the transcript cache for the end of the turn sent when it held
 /// `baseline` entries. The outcome is shared by every call that waits on it.
+/// A watched start moves to the session it becomes, read again from its first entry.
 function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQuestion: number | null): Turn {
-  const name = transcriptKey(key);
+  let name = transcriptKey(key);
+  let stopped = false;
+  let unlisten = () => {};
   let settle: (progress: AssistantProgress) => void = () => {};
   const outcome = new Promise<AssistantProgress>(resolve => { settle = resolve; });
   let sawActive = false;
   let off = () => {};
 
   // A follow that cannot open is read once instead.
-  const read = () => void invoke<AgentPage>("agent_view", where(key)).then(page => {
+  const read = () => void invoke<AgentPage>("agent_view", where(turn.key)).then(page => {
     if (!transcripts.peek(name)) transcripts.receive(name, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
   }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`));
-  const unhold = feed.hold(key, read);
-  const stop = () => { off(); unhold(); };
+  let unhold = feed.hold(key, read);
+  const stop = () => { stopped = true; off(); unhold(); unlisten(); };
   const turn: Turn = { key, request, outcome, stop };
 
   const look = () => {
@@ -303,6 +302,32 @@ function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQ
     if (r.waiters.size === 0) r.late = { progress, request };
     settle(progress);
   };
+
+  const follow = (named: OpenAgent) => {
+    if (stopped) return;
+    unhold();
+    turn.key = named;
+    name = transcriptKey(named);
+    baseline = 0;
+    sawActive = false;
+    unhold = feed.hold(named, read);
+    listChat(named);
+    if (view.session?.session === key.session) show({ ...view, session: named });
+    look();
+  };
+
+  if (isStarting(key.session)) {
+    void listen<AgentStarted>("agent-started", ({ payload }) => {
+      const named = namedChat(key, payload);
+      if (named) follow(named);
+    }).then(un => {
+      if (stopped) { un(); return; }
+      unlisten = un;
+      // The event may have come before the listener was in place.
+      const row = became.get(key.session);
+      if (row) follow(openOf(row));
+    }, (error: unknown) => logError(`voice start follow: ${String(error)}`));
+  }
 
   off = transcripts.subscribe(look);
   // Held before the first look, which may settle the turn at once.
@@ -384,47 +409,15 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   if (r.chats !== epoch) throw new Error(SWITCHED);
 
   const started = await startAssistant(text, pick, hosts, null);
-  // The machine names the session later; the start's id never shows in the transcript cache.
-  const row = isStarting(started.session.id) ? await namedSession(r, started.session.id) : started.session;
-  const chat = openOf(row);
-  listChat(chat);
+  // A start is watched as it is, so a failed one still ends the turn; watch follows it once named.
+  const chat = openOf(started.session);
+  if (!isStarting(chat.session)) listChat(chat);
 
   // The user moved on: the chat stays listed but is not the current one.
   if (r.chats !== epoch) throw new Error(SWITCHED);
   show({ ...view, session: chat });
 
   return watch(r, chat, text, 0, null);
-}
-
-/// The session the machine named for start `start`, once it says so. Ends with SWITCHED when the
-/// chat changes or the run ends first.
-function namedSession(r: Run, start: string): Promise<AgentRow> {
-  const known = became.get(start);
-  if (known) return Promise.resolve(known);
-
-  return new Promise<AgentRow>((resolve, reject) => {
-    let off = () => {};
-    let done = false;
-    const settle = (finish: () => void) => {
-      if (done) return;
-      done = true;
-      off();
-      r.naming.delete(abort);
-      finish();
-    };
-    const abort = () => settle(() => reject(new Error(SWITCHED)));
-    r.naming.add(abort);
-
-    void listen<AgentStarted>("agent-started", ({ payload }) => {
-      if (payload.start === start) settle(() => resolve(payload.session));
-    }).then(unlisten => {
-      off = unlisten;
-      if (done) { unlisten(); return; }
-      // The event may have come before the listener was in place.
-      const named = became.get(start);
-      if (named) settle(() => resolve(named));
-    }, (error: unknown) => settle(() => reject(error instanceof Error ? error : new Error(String(error)))));
-  });
 }
 
 const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", where(key));

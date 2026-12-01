@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantProgress, hideStyleTags, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
+import { assistantProgress, hideStyleTags, namedChat, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
 import type { AgentEntry, AgentPage, AgentSession } from "../src/stores/agents/agents-state.ts";
 
 const connecting: VoiceView = { ...VOICE_IDLE, phase: { kind: "connecting" } };
@@ -153,4 +153,11 @@ test("remembered chats never keep a start id", () => {
     { machine_id: "m", agent: "claude", session: "s1" },
   ]);
   assert.deepEqual(parseVoiceChats(raw), [{ machine_id: "m", agent: "claude", session: "s1" }]);
+});
+
+test("a start follows only the session its own start became", () => {
+  const key = { machine_id: "m", agent: "claude", session: "start:1" };
+  const started = (start: string) => ({ start, session: { machine_id: "m", agent: "claude", id: "s9" } });
+  assert.deepEqual(namedChat(key, started("start:1")), { machine_id: "m", agent: "claude", session: "s9" });
+  assert.equal(namedChat(key, started("start:2")), null);
 });

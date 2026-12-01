@@ -174,6 +174,12 @@ export function rememberVoiceChat(list: readonly SessionKey[], key: SessionKey):
   return [key, ...list.filter(other => !same(other, key))].slice(0, MAX_CHATS);
 }
 
+/// The chat a start became, when `started` (an `agent-started` payload) is for the start `key` holds.
+export function namedChat(key: SessionKey, started: { start: string; session: Pick<SessionKey, "machine_id" | "agent"> & { id: string } }): SessionKey | null {
+  if (key.session !== started.start) return null;
+  return { machine_id: started.session.machine_id, agent: started.session.agent, session: started.session.id };
+}
+
 /// The remembered chats as stored, dropping what is not one and any start the machine never named.
 export function parseVoiceChats(raw: string | null): SessionKey[] {
   if (!raw) return [];
