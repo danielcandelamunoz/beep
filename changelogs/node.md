@@ -2,6 +2,12 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.38] - 2026-12-01
+
+### Fixed
+
+- Nodes now forward live Claude Code and Codex rate-limit updates during turns and wake the plan reader after tool completions, turns and log spend changes.
+
 ## [0.8.37] - 2026-11-30
 
 ### Added

@@ -7,6 +7,25 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.51] - 2026-12-01
+
+### Added
+
+- On desktop and mobile, added the built-in Studio dark skin in Settings -> Appearance with a deep slate palette, softer rounded corners, tonal project board lanes, pill user messages, calm sans-serif chrome, and airier spacing.
+- Made the desktop Timeline split divider draggable so you can resize the bottom or right conversation panel, double-click to reset, and keep the size between launches.
+
+### Changed
+
+- Rendered subagent inline summary outputs as formatted Markdown on desktop.
+- On desktop, the project board now renders a full-bleed dark-mode pixel art horizon (Night Harbor lighthouse, Cliff Observatory, or Coastal Train per project) behind the board and floating composer, hides empty active lanes while keeping Done today pinned right, and uses softer rounded translucent cards and composer surfaces.
+- Desktop: Cmd+K opens on all your sessions, newest first, and a search lists every match instead of the first eight per group.
+- Settings > General on desktop is grouped into Startup, Notifications, Sessions, Files, Updates and Help sections.
+
+### Fixed
+
+- Desktop and phone: a Beep tool call that has not named its machine yet reads "Running" instead of a bare "Running on".
+- Usage totals and plan limits in the header pill now update automatically on desktop as tools run, turns finish and plans refresh, instead of only when clicking the pill.
+
 ## [0.10.50] - 2026-11-30
 
 ### Added
