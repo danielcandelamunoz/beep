@@ -32,9 +32,10 @@ export function Orb({ state, muted }: { state: OrbState; muted: boolean }) {
     let width = 0, height = 0;
 
     const paint = (now: number, level: number) => {
-      const rect = node.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-      width = Math.round(rect.width);
-      height = Math.round(rect.height);
+      // Layout size, so the overlay's pop-in scale does not stretch the canvas.
+      const dpr = window.devicePixelRatio || 1;
+      width = node.clientWidth;
+      height = node.clientHeight;
       if (node.width !== width * dpr || node.height !== height * dpr) { node.width = width * dpr; node.height = height * dpr; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
@@ -80,6 +81,8 @@ export function Orb({ state, muted }: { state: OrbState; muted: boolean }) {
       kept.current = energy;
     };
   }, [shown, live, state]);
+
+  if (state === "missing_key" || state === "error") return null;
 
   return <div className="vo-orb" data-state={state} aria-hidden="true"><canvas ref={canvas} className="vo-canvas" /></div>;
 }
