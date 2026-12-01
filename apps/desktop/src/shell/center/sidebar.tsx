@@ -10,7 +10,7 @@ import { openMenu, type MenuItem } from "../../ui/menu.tsx";
 import { ALL } from "../../stores/terminals/terminal-list.ts";
 import { state, stuck, type SidebarGroup, groups, listsChanged, sessionsChanged, syncChanged } from "../../stores/center/state.ts";
 import { allTerms, termsChanged } from "../../parts/center/allterms.ts";
-import { currentLocation, go, drawTop, aloneProject, windowAlone } from "../../parts/center/nav.ts";
+import { currentLocation, go, drawTop, aloneProject, windowAlone, openFromMain } from "../../parts/center/nav.ts";
 import { fsync, syncProjectFollow } from "../../parts/project/sections.ts";
 import { conflictList } from "../../parts/project/filesync.ts";
 import { projectRail } from "../../screens/project/loads.tsx";
@@ -155,7 +155,7 @@ function pinnedProjects(): Placed<Project>[] {
 function projectReact(project: Placed<Project>, label: string, pinned: boolean, indented: boolean) {
   return <SidebarProjectRow project={project} label={label} pinned={pinned} indented={indented} conflicts={conflictList(fsync.detail(project.name)).length}
     current={currentLocation()?.view === "projects" && state.picked === project.name}
-    open={() => openProjects(project.name)} pin={() => { void setProjectOnTop(project.name, !pinned); }}
+    open={() => openFromMain({ view: "projects", arg: { project: project.name } }, project.name)} pin={() => { void setProjectOnTop(project.name, !pinned); }}
     windowProps={projectWindowProps(project.name)} />;
 }
 registerSidebarGroup<Placed<Project>>("pinned", {

@@ -12,7 +12,7 @@ import { GIT_SORTS, dayLabel, inPeriod, itemTime, parseGitSort, projectsWithOpen
 import { type CenterView, OFFLINE_NOTE_MS, homeDataChanged, state, stuck, syncChanged } from "../../stores/center/state.ts";
 import { useThisMac, showMachineMenu, readSyncDetails } from "../machines/table.ts";
 import { continueButton, itemMenu, quickImport, refreshGit, reviewButton, rowImports } from "../../parts/center/openitems.ts";
-import { currentLocation, go } from "../../parts/center/nav.ts";
+import { currentLocation, go, openFromMain } from "../../parts/center/nav.ts";
 import { projectRows } from "../../stores/project/projectrows.ts";
 import { projectWindowProps } from "../../parts/project/projectops.ts";
 import { ensureHome, refresh } from "../../parts/center/refresh.ts";
@@ -75,7 +75,7 @@ function repoLines(view: Pick<GitItemsView, "items">, sort: GitSort): RepoLine[]
     const importing = rowImports.get(row.key), project = row.project;
     const start = project && { continue: (item: GitItemRow) => continueButton(item, project, machines), review: (item: GitItemRow) => reviewButton(item, project, machines), menu: (item: GitItemRow) => itemMenu(item, project, machines) };
     return { key: row.key, name: row.repo, failed: importing && importing !== "busy" ? importing.error : null, last: row.last, open: true, items: row.items, start: start || null,
-      action: project ? { label: "Open project", windowProps: projectWindowProps(project.name), run: () => go("projects", { project: project.name }) } : { label: importing === "busy" ? "Importing…" : "Import project", disabled: importing === "busy", run: () => { void quickImport(row); } } };
+      action: project ? { label: "Open project", windowProps: projectWindowProps(project.name), run: () => openFromMain({ view: "projects", arg: { project: project.name } }, project.name) } : { label: importing === "busy" ? "Importing…" : "Import project", disabled: importing === "busy", run: () => { void quickImport(row); } } };
   });
 }
 

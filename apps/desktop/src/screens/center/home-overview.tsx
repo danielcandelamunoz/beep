@@ -20,7 +20,7 @@ import { projectRows } from "../../stores/project/projectrows.ts";
 import { projectWindowProps } from "../../parts/project/projectops.ts";
 import { HomeAssistant } from "./home-assistant.tsx";
 import { state } from "../../stores/center/state.ts";
-import { go } from "../../parts/center/nav.ts";
+import { go, openFromMain } from "../../parts/center/nav.ts";
 import { formatAgo, reason } from "../../ui/format.ts";
 import { conflicted, invoke, openUrl } from "../../ui/tauri.ts";
 import { machinesReach } from "../../parts/machines/machine-state.ts";
@@ -114,7 +114,7 @@ function runningCards(home: HomeView, assistants: ReadonlySet<string>, grouped: 
     const close = () => { closeSession(row).catch(error => console.warn("close:", error)); };
     return { key: runningKey(row), lane, project, color: projectColor(project), session: true, lead: <HarnessIcon agent={row.agent} />,
       title, sub, foot: status.foot, action: lane === "review" && !grouped ? { kind: "close", run: close } as const : null, dim: status.waiting, theirs: false, hint: status.why,
-      open: () => go("pane", { agent: row }),
+      open: () => openFromMain({ view: "pane", arg: { agent: row } }, null),
       menu: event => { void sessionMenu(event, row, s => go("pane", { agent: s })); } };
   });
 }
@@ -137,7 +137,7 @@ function boardCards(home: HomeView, needs: BoardCard[], running: BoardCard[], as
     const { title, sub } = runningLine(session, projects);
     const project = sessionProject(session, home);
     cards.push({ key, lane: "done", project, color: projectColor(project), session: true, lead: <HarnessIcon agent={session.agent} />, title, sub, foot: formatAgo(session.last_activity, "since"),
-      action: null, dim: false, theirs: false, hint: null, open: () => go("pane", { agent: { kind: "agent", ...session } }), menu: null });
+      action: null, dim: false, theirs: false, hint: null, open: () => openFromMain({ view: "pane", arg: { agent: { kind: "agent", ...session } } }, null), menu: null });
   }
 
   return cards;
@@ -309,7 +309,7 @@ function ByProject({ cards }: { cards: readonly BoardCard[] }) {
   return <div className="bd-projects">{boxes.map(([project, rows]) => {
     // A listed project has its colour, and its name opens its page, where the rest of it is.
     const color = rows[0].color, listed = project !== null && color !== null;
-    const all = listed ? () => go("projects", { project }) : () => go("pane", "agents");
+    const all = listed ? () => openFromMain({ view: "projects", arg: { project } }, project) : () => go("pane", "agents");
     const title = !listed ? project ?? "Other folders"
       : <Button look="quiet" small {...projectWindowProps(project).clicks} {...projectWindowProps(project).menu} onClick={all}><span className="pj-swatch" style={{ "--c": color } as CSSProperties}/>{project}</Button>;
 

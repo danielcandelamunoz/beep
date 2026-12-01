@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { invoke } from "../../ui/tauri.ts";
 import type { CenterTarget } from "../../stores/project/projectwindow.ts";
 import { createStore } from "zustand";
-import type { Alone } from "../../stores/project/projectwindow.ts";
+import { mainTarget, type Alone } from "../../stores/project/projectwindow.ts";
 import { state, type Location, type NavigationArgs, type ViewName } from "../../stores/center/state.ts";
 import { pa } from "../../stores/project/barstate.ts";
 import { signal } from "../../ui/signal.ts";
@@ -157,6 +157,15 @@ export function go(...[name, arg]: NavigationArgs): boolean {
     case "providers": return goTo({ view: name, arg: arg ?? null });
     case "instructions": return goTo({ view: name, arg: arg ?? null });
   }
+}
+
+/// Opens `page` as a click asks. From the main window, a page of a project that has a window of
+/// its own opens there and brings that window up; `project` null finds a session's project.
+export function openFromMain(page: Location, project: string | null) {
+  if (windowAlone) return void goTo(page);
+  void invoke<boolean>("center_open_other", { project, target: mainTarget(page) })
+    .catch(() => false)
+    .then(opened => { if (!opened) goTo(page); });
 }
 
 /// Shows `target` in the main window, bringing it up.
