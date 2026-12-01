@@ -215,7 +215,7 @@ fn key_or_refuse(desk: &beep_fleet::Desk, provider: VoiceProvider) -> Result<Sec
 }
 
 fn upstream(error: anyhow::Error, secret: &SecretString) -> DesktopError {
-    DesktopError::Other(anyhow::anyhow!(scrub(&format!("{error:#}"), secret)))
+    DesktopError::Other(anyhow::anyhow!(failure_text(&error, secret)))
 }
 
 #[tauri::command]
@@ -259,6 +259,10 @@ pub async fn voice_create_agent(fleet: FleetState<'_>) -> Result<String> {
     let desk = desk(&fleet).await?;
     let secret = key_or_refuse(&desk, VoiceProvider::ElevenLabs)?;
     let settings = desk.voice();
+    if let Some(saved) = set(&settings.elevenlabs_agent) {
+        return Ok(saved);
+    }
+
     let config = VoiceSessionConfig {
         model: String::new(),
         voice: set(&settings.elevenlabs_voice),
@@ -306,29 +310,22 @@ pub async fn voice_start(
     let provider = resolve_provider(&settings, has_key).unwrap_or(VoiceProvider::OpenAi);
     let secret = desk.api_key_secret(api_key(provider));
 
-    let (plan, secret) = match (plan_start(provider, &settings), secret) {
-        (Ok(plan), Some(secret)) => (plan, secret),
-        (refusal, secret) => {
-            let message = match (secret, refusal) {
-                (None, _) => {
-                    let _ = on_event.send(VoiceUpdate::MissingKey { provider });
-                    format!(
-                        "Add your {} API key in Settings first.",
-                        provider_label(provider)
-                    )
-                }
-                (Some(_), Err(message)) => {
-                    let _ = on_event.send(VoiceUpdate::Error {
-                        message: message.to_owned(),
-                    });
-                    message.to_owned()
-                }
-                (Some(_), Ok(_)) => unreachable!("a plan with a key is started above"),
-            };
-            log::warn!("voice start refused window={}: {message}", window.label());
-            return Err(DesktopError::BadRequest(message));
-        }
+    let Some(secret) = secret else {
+        let _ = on_event.send(VoiceUpdate::MissingKey { provider });
+        let message = format!(
+            "Add your {} API key in Settings first.",
+            provider_label(provider)
+        );
+        log::warn!("voice start refused window={}: {message}", window.label());
+        return Err(DesktopError::BadRequest(message));
     };
+    let plan = plan_start(provider, &settings).map_err(|message| {
+        let _ = on_event.send(VoiceUpdate::Error {
+            message: message.to_owned(),
+        });
+        log::warn!("voice start refused window={}: {message}", window.label());
+        DesktopError::BadRequest(message.to_owned())
+    })?;
 
     let config = VoiceSessionConfig {
         model: plan.model.clone(),
@@ -343,7 +340,7 @@ pub async fn voice_start(
         .map_err(|e| {
             DesktopError::Other(anyhow::anyhow!(
                 "Could not start voice: {}",
-                scrub(&format!("{e:#}"), &secret)
+                failure_text(&e, &secret)
             ))
         })?;
 
@@ -379,10 +376,9 @@ pub async fn voice_start(
                         }
                     }
                     Err(e) => {
-                        log::warn!("voice failed id={id}: {e:#}");
-                        let _ = on_event.send(VoiceUpdate::Error {
-                            message: scrub(&format!("{e:#}"), &secret),
-                        });
+                        let message = failure_text(&e, &secret);
+                        log::warn!("voice failed id={id}: {message}");
+                        let _ = on_event.send(VoiceUpdate::Error { message });
                         failed = true;
                         break;
                     }
@@ -500,6 +496,11 @@ async fn connect(
         (VoiceProvider::ElevenLabs, Some(agent)) => elevenlabs_agent(secret, agent, config).await,
         (VoiceProvider::ElevenLabs, None) => anyhow::bail!("No ElevenLabs agent."),
     }
+}
+
+/// An error chain as one line, without the key.
+pub(crate) fn failure_text(error: &anyhow::Error, secret: &SecretString) -> String {
+    scrub(&format!("{error:#}"), secret)
 }
 
 /// Error text without the key, which some providers carry in their URL.

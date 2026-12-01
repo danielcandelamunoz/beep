@@ -555,7 +555,6 @@ pub fn run() {
             #[cfg(desktop)]
             chat::voice::voice_settings_save,
             #[cfg(desktop)]
-            #[cfg(desktop)]
             chat::voice::voice_gemini_models,
             #[cfg(desktop)]
             chat::voice::voice_elevenlabs_voices,
