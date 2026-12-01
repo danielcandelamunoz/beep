@@ -283,7 +283,7 @@ function draw(q: string) {
     <PaletteView
       input={field} hits={hits} selected={sel} query={q} searchIcon={IC.find}
       placeholder={scoped ? projectPalettePlaceholder(scoped.label) : undefined}
-      group={(hit: Hit) => listing ? `Sessions · ${listing}` : hit.top ? "Top hit" : scoped && hit.kind === "branch" ? "Branches" : GROUPS[hit.kind]}
+      group={(hit: Hit) => listing ? `Sessions · ${listing}` : hit.top ? "Top hit" : hit.recent ? "Recent" : scoped && hit.kind === "branch" ? "Branches" : GROUPS[hit.kind]}
       keys={[["↑↓", "move"], ["↵", "open"], ...(listing ? [["←", "back"]] : more ? [["→", "sessions"]] : []), ["esc", "close"]]}
       icon={(hit: Hit) => {
         if (hit.session) return <HarnessIcon agent={hit.session.agent} className="dmag-ic" />;

@@ -6,8 +6,11 @@ import { agentInProject, type AgentLike } from "../../stores/project/projectwind
 
 export type HitKind = "action" | "setting" | "code" | "branch" | "pr" | "issue" | "terminal" | "project" | "folder" | "agent_session" | "machine";
 
+/// What orders sessions: the one that moved last first.
+type Active = { last_activity?: number } | null | undefined;
+
 /// One thing the palette can find (Entry).
-export interface Entry<S = unknown> {
+export interface Entry<S = Active> {
   kind: HitKind;
   id: string;
   title: string;
@@ -22,13 +25,15 @@ export interface Entry<S = unknown> {
 }
 
 /// An entry that was found.
-export interface Hit<S = unknown> extends Entry<S> {
+export interface Hit<S = Active> extends Entry<S> {
   /// The one best hit, listed first under Top hit.
   top?: boolean;
+  /// A session listed under Recent when nothing is typed.
+  recent?: boolean;
 }
 
 /// Everything the palette finds, a list per group (Index).
-export interface PaletteIndex<S = unknown> {
+export interface PaletteIndex<S = Active> {
   actions: Entry<S>[];
   settings: Entry<S>[];
   code: Entry<S>[];
@@ -110,13 +115,19 @@ function withText<S>(sessions: Ranked<S>[], text: Entry<S>[]) {
   }
 }
 
+function newest<S extends Active>(a: Ranked<S>, b: Ranked<S>): number {
+  return (b.entry.session?.last_activity ?? 0) - (a.entry.session?.last_activity ?? 0);
+}
+
 /// The hits for `query`, a group at a time; `text` holds the coding sessions
-/// whose prompts hold it, when they are known. Nothing typed lists every action.
-export function rank<S>(rawQuery: string, index: PaletteIndex<S>, text: Entry<S>[] = []): Hit<S>[] {
+/// whose prompts hold it, when they are known. Sessions list newest first.
+/// Nothing typed lists the most recent sessions, then every action.
+export function rank<S extends Active>(rawQuery: string, index: PaletteIndex<S>, text: Entry<S>[] = []): Hit<S>[] {
   const query = rawQuery.trim().toLowerCase();
-  if (!query) return [...index.actions];
+  if (!query) return [...index.sessions.slice(0, PER_GROUP).map(entry => ({ ...entry, recent: true })), ...index.actions];
   const sessions = matches(query, index.sessions);
   withText(sessions, text);
+  sessions.sort(newest);
 
   const find = (group: Entry<S>[]) => matches(query, group);
   const groups = [
@@ -146,7 +157,7 @@ export function rank<S>(rawQuery: string, index: PaletteIndex<S>, text: Entry<S>
 function topHit<S>(groups: Ranked<S>[][]): Ranked<S> | null {
   if (groups.filter(group => group.length).length < 2) return null;
 
-  const candidates = groups.map(group => group[0]).filter(hit => hit?.tier === PREFIX);
+  const candidates = groups.flatMap(group => group.find(hit => hit.tier === PREFIX) ?? []);
   candidates.sort((a, b) => b.titleMatches - a.titleMatches || TOP_ORDER.indexOf(a.entry.kind) - TOP_ORDER.indexOf(b.entry.kind));
   return candidates[0] ?? null;
 }

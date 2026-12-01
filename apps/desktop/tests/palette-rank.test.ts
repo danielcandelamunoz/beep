@@ -54,10 +54,20 @@ test("a stronger prefix match wins Top hit across groups, even with duplicate pr
   assert.equal(hits[0].top, true);
 });
 
-test("nothing typed lists every action", () => {
+test("nothing typed lists the most recent sessions, then every action", () => {
   const actions = [entry("action", "Home"), entry("action", "Settings")];
   const projects = [entry("project", "acme/widget")];
-  assert.deepEqual(titles(rank("", index({ actions, projects }))), ["Home", "Settings"]);
+  const sessions = Array.from({ length: 10 }, (_, i) => entry("agent_session", `Session ${i}`));
+  const hits = rank("", index({ actions, projects, sessions }));
+  assert.deepEqual(titles(hits), [...titles(sessions.slice(0, 8)), "Home", "Settings"]);
+  assert.ok(hits.slice(0, 8).every(hit => hit.recent));
+});
+
+test("matching sessions list newest first, prompt matches included", () => {
+  const session = (title: string, last_activity: number) => ({ ...entry("agent_session", title), session: { last_activity } });
+  const sessions = [session("Widget fix", 1), session("Old widget", 3)];
+  const text = [{ ...session("Talked about widget", 2), keys: [] }];
+  assert.deepEqual(titles(rank("widget", index({ sessions }), text)), ["Old widget", "Talked about widget", "Widget fix"]);
 });
 
 test("the top hit leads when several groups match, and lists once", () => {
@@ -124,7 +134,7 @@ test("a keystroke over a big index stays under a millisecond", () => {
 });
 
 test("prompt matches join coding sessions, with an excerpt and the session to open", () => {
-  const session = { machine_id: "build-box", id: "a" };
+  const session = { machine_id: "build-box", id: "a", last_activity: 1 };
   const listed = { ...entry("agent_session", "Connection fixes", "build-box a", "Codex · widget"), session };
   const prompt = { ...listed, snippet: "Add a retry button" };
   const hits = rank("retry", index({ sessions: [listed] }), [prompt]);

@@ -122,7 +122,9 @@ test("detached project windows focus Command K on items and actions inside the p
   const input = dialog.getByRole("combobox");
   const options = dialog.getByRole("option");
   await expect(input).toHaveAttribute("placeholder", `Search ${projectName}: sessions, PRs, issues, branches…`);
-  await expect(options.first()).toContainText("New session");
+  await expect(options.first()).toContainText("Fix redirect loop");
+  await expect(dialog.locator("h5").first()).toHaveText("Recent");
+  await expect(options.filter({ hasText: "New session" })).toHaveCount(1);
   await expect(dialog).toContainText("Pull requests");
   await expect(dialog).toContainText("Skills");
   await expect(dialog).not.toContainText("Home");
