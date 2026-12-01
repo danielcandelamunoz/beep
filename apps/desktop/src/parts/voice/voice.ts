@@ -35,7 +35,7 @@ interface Run {
   /// Counts chat switches, so a setup that began before one can tell.
   chats: number;
   /// A turn that ended while no call waited on it: the next ask returns it first.
-  late: AssistantProgress | null;
+  late: { progress: AssistantProgress; request: string } | null;
   /// The tool calls waiting on the assistant; each ends the call with what the model hears.
   waiters: Set<(reply: string) => void>;
   /// The model's current response is complete, so queued speech ending ends "speaking".
@@ -45,6 +45,8 @@ interface Run {
 /// One watched assistant turn: its outcome, shared by every call waiting on it.
 interface Turn {
   key: OpenAgent;
+  /// The text that started it, so a later ask for something else is not given its result.
+  request: string;
   outcome: Promise<AssistantProgress>;
   stop(): void;
 }
@@ -82,9 +84,10 @@ function finish(r: Run) {
 
 function sendPcm(r: Run, pcm: Int16Array) {
   const id = r.id;
-  if (!id || r.closed || view.muted) return;
+  if (!id || r.closed) return;
 
-  for (const pcmBase64 of pcmChunks(pcm)) {
+  // Muted audio is silence, so the model's turn detection still hears the user stop.
+  for (const pcmBase64 of pcmChunks(view.muted ? new Int16Array(pcm.length) : pcm)) {
     r.sending = r.sending.then(() => invoke("voice_audio", { id, pcmBase64 })).catch((error: unknown) => logError(`voice audio: ${String(error)}`));
   }
 }
@@ -98,7 +101,13 @@ async function open() {
   const onEvent = new Channel<unknown>();
   onEvent.onmessage = raw => {
     const update = parseVoiceUpdate(raw);
-    if (update && !r.closed) handle(r, update);
+    if (!update) return;
+    // The start's rejection can land first and close the run; the key's fix still shows.
+    if (r.closed) {
+      if (update.kind === "missing_key" && view.phase.kind === "error") apply(update);
+      return;
+    }
+    handle(r, update);
   };
 
   try {
@@ -131,7 +140,6 @@ function handle(r: Run, update: VoiceUpdate) {
   switch (update.kind) {
     case "agent_audio":
       r.playback?.push(update.pcmBase64);
-      r.responseDone = false;
       apply(update);
       return;
     case "agent_text":
@@ -151,12 +159,17 @@ function handle(r: Run, update: VoiceUpdate) {
       apply(update);
       return;
     }
+    case "user_text":
+      // A new exchange begins.
+      r.responseDone = false;
+      apply(update);
+      return;
     case "turn_done":
-      r.playback?.turnDone();
       r.responseDone = true;
       settleSpeaking(r);
       return;
     case "tool_call":
+      r.responseDone = false;
       apply(update);
       void runTool(r, update.callId, update.name, update.arguments);
       return;
@@ -255,7 +268,7 @@ function dropTurn(r: Run) {
 
 /// Watches `key` through the transcript cache for the end of the turn sent when it held
 /// `baseline` entries. The outcome is shared by every call that waits on it.
-function watch(r: Run, key: OpenAgent, baseline: number, staleQuestion: number | null): Turn {
+function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQuestion: number | null): Turn {
   const name = transcriptKey(key);
   let settle: (progress: AssistantProgress) => void = () => {};
   const outcome = new Promise<AssistantProgress>(resolve => { settle = resolve; });
@@ -268,7 +281,7 @@ function watch(r: Run, key: OpenAgent, baseline: number, staleQuestion: number |
   }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`));
   const unhold = feed.hold(key, read);
   const stop = () => { off(); unhold(); };
-  const turn: Turn = { key, outcome, stop };
+  const turn: Turn = { key, request, outcome, stop };
 
   const look = () => {
     const page = transcripts.peek(name)?.page;
@@ -286,7 +299,7 @@ function watch(r: Run, key: OpenAgent, baseline: number, staleQuestion: number |
     stop();
     if (r.turn === turn) r.turn = null;
     // Nobody waits: the next ask gets it first.
-    if (r.waiters.size === 0) r.late = progress;
+    if (r.waiters.size === 0) r.late = { progress, request };
     settle(progress);
   };
 
@@ -325,16 +338,15 @@ async function serve(r: Run, text: string, answer: boolean): Promise<AssistantPr
   // The user switched chats while this call waited: its words were for the old one.
   if (r.chats !== epoch) throw new Error(SWITCHED);
 
+  // A result left from a timed-out call answers only the same request.
   const late = r.late;
-  if (late) {
-    r.late = null;
-    return late;
-  }
+  r.late = null;
+  if (late && late.request === text) return late.progress;
 
   const running = r.turn;
   if (running) {
-    // Timed out earlier: wait on it again. Otherwise another call waits on it: steer it, share its end.
-    if (r.waiters.size > 1) await deliver(running.key, text, answer);
+    // Timed out earlier: wait on it again. Another call waiting on it, or a different request: steer it, share its end.
+    if (r.waiters.size > 1 || running.request !== text) await deliver(running.key, text, answer);
     return running.outcome;
   }
 
@@ -354,7 +366,7 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   if (r.chats !== epoch) throw new Error(SWITCHED);
 
   if (key && page && page.session.status !== "ended") {
-    const turn = watch(r, key, page.earlier + page.entries.length, page.session.question?.id ?? null);
+    const turn = watch(r, key, text, page.earlier + page.entries.length, page.session.question?.id ?? null);
 
     try {
       await deliver(key, text, answer, page);
@@ -378,7 +390,7 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   if (r.chats !== epoch) throw new Error(SWITCHED);
   show({ ...view, session: chat });
 
-  return watch(r, chat, 0, null);
+  return watch(r, chat, text, 0, null);
 }
 
 const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", where(key));

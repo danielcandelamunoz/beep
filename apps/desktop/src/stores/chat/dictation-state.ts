@@ -1,6 +1,6 @@
 // Voice dictation in the prompt composers: the shared setting, the live models
 // it can use (on-device GGUF models or cloud realtime streams), how a
-// transcript lands in the field, and microphone audio as 16 kHz mono 16-bit PCM.
+// transcript lands in the field.
 import { createStore } from "zustand/vanilla";
 import { bytes, reason } from "../../ui/format.ts";
 
@@ -594,8 +594,6 @@ export function addedWords(prev: string, next: string): { before: string; word: 
   }
   return added;
 }
-
-// ----- Microphone audio -----
 
 /// `m:ss` for the elapsed time beside the field.
 export function elapsed(ms: number): string {

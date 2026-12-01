@@ -99,10 +99,13 @@ export function parseVoiceStarted(raw: unknown): VoiceStarted | null {
 function withText(lines: readonly VoiceLine[], role: VoiceLine["role"], text: string, done: boolean): VoiceLine[] {
   const last = lines[lines.length - 1];
 
-  // A transcript grows by deltas and ends with the whole text.
-  if (last && last.role === role && !last.done) {
-    const joined = done ? text : last.text + text;
-    return [...lines.slice(0, -1), { id: last.id, role, text: joined, done }].slice(-MAX_LINES);
+  // A transcript grows by deltas and ends with the whole text. It may end after the other
+  // side's line began, so it joins the last open line of its own role.
+  const at = lines.findLastIndex(line => line.role === role && !line.done);
+  const open = at >= 0 ? lines[at] : undefined;
+  if (open) {
+    const joined = done ? text : open.text + text;
+    return lines.map((line, i) => (i === at ? { id: open.id, role, text: joined, done } : line)).slice(-MAX_LINES);
   }
 
   return [...lines, { id: last ? last.id + 1 : 0, role, text, done }].slice(-MAX_LINES);

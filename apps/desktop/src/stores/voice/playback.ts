@@ -7,11 +7,6 @@ export function playedMs(startedAt: number, now: number, scheduledEnd: number): 
   return Math.max(0, Math.min(now, scheduledEnd) - startedAt);
 }
 
-/// Milliseconds of 16-bit mono PCM in `bytes` at `rate`.
-export function chunkDuration(bytes: number, rate: number): number {
-  return (bytes / 2 / rate) * 1000;
-}
-
 /// Gapless playback of 16-bit mono PCM chunks at the provider's output rate.
 export class Playback {
   readonly level: AnalyserNode;
@@ -62,7 +57,8 @@ export class Playback {
     const at = Math.max(this.nextAt, this.context.currentTime);
     source.start(at);
     this.nextAt = at + buffer.duration;
-    if (this.itemStart === null) this.itemStart = at * 1000;
+    // A push onto an empty queue starts a new item.
+    if (this.sources.size === 1 || this.itemStart === null) this.itemStart = at * 1000;
   }
 
   /// Stops all queued audio and returns how many ms of the current item were heard.
@@ -82,11 +78,6 @@ export class Playback {
     this.itemStart = null;
 
     return played;
-  }
-
-  /// The current item has been fully sent; the next push starts a new one.
-  turnDone(): void {
-    this.itemStart = null;
   }
 
   close(): void {

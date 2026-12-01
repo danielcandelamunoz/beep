@@ -41,6 +41,14 @@ test("lines keep the last two and join deltas into the final text", () => {
   assert.deepEqual(more.lines.map(line => line.text), ["hi", "next"]);
 });
 
+test("a user transcript ending after the agent line began joins its own open line", () => {
+  const view = step(connecting,
+    { kind: "user_text", text: "hel", done: false },
+    { kind: "agent_text", text: "Sure", done: false },
+    { kind: "user_text", text: "hello", done: true });
+  assert.deepEqual(view.lines.map(line => [line.role, line.text, line.done]), [["user", "hello", true], ["agent", "Sure", false]]);
+});
+
 test("user speech while speaking returns to listening", () => {
   const speaking = step(connecting, { kind: "ready" }, { kind: "agent_audio", pcmBase64: "AA==" });
   assert.equal(step(speaking, { kind: "user_speech_started" }).phase.kind, "listening");
