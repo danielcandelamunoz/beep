@@ -269,21 +269,8 @@ pub async fn voice_create_agent(fleet: FleetState<'_>) -> Result<String> {
         instructions: VOICE_INSTRUCTIONS.to_owned(),
         tools: voice_tools(),
     };
-    // The library future is not provably `Send` (it takes `AsyncFn` closures), so it runs
-    // to completion on a blocking thread instead of being spawned.
-    let handle = tokio::runtime::Handle::current();
-    let call = {
-        let secret = secret.clone();
-        tokio::task::spawn_blocking(move || {
-            handle.block_on(timeout(
-                HANDSHAKE_TIMEOUT,
-                create_voice_agent(&secret, &config),
-            ))
-        })
-    };
-    let id = call
+    let id = timeout(HANDSHAKE_TIMEOUT, create_voice_agent(&secret, &config))
         .await
-        .map_err(|e| DesktopError::Other(e.into()))?
         .map_err(|_| DesktopError::TimedOut("Timed out waiting for ElevenLabs.".into()))?
         .map_err(|e| upstream(e, &secret))?;
 
