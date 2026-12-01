@@ -114,9 +114,9 @@ pub(crate) fn chat(image_titling: bool) -> String {
          - **Copyable text**: put prompts, messages, or handoffs meant to be copied in a \
          Markdown blockquote (`>`), keeping explanations outside. Use fenced code blocks for \
          code and commands.\n\
-         - **Diagrams over text**: prefer a small fenced `mermaid` diagram plus a line or two \
-         over long prose or nested bullet lists when explaining flows, architecture, plans or \
-         status. Use plain labels (no init directives, HTML, links, or external resources).",
+         - **Diagrams over text**: for flows, architecture, plans or status, prefer a small \
+         fenced `mermaid` diagram plus a line or two over long prose or nested lists. Use plain \
+         labels (no init directives, HTML, links or external resources).",
     );
 
     if image_titling {
