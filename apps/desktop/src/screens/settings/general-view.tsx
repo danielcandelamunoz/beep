@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Children, useEffect, type ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components/Button";
 import { Header } from "react-aria-components/Header";
 import { Menu, MenuItem, MenuSection, MenuTrigger } from "react-aria-components/Menu";
@@ -168,18 +168,68 @@ function DictationPreference({ credentials }: { credentials(): void }) {
   return <SettingRow id="dictationSetting" title={title} note={dictationNote(saved, state.keys, state.localModels, state.micStatus)} extra={<>{controls}{state.error && <span className="derr" role="alert">{state.error}</span>}</>}><Switch label={title} on={saved.enabled} disabled={state.busy} flip={() => dictationSettings.setEnabled(!saved.enabled)} /></SettingRow>;
 }
 
+/// A titled run of settings rows. Falsy children are dropped, and a group with no rows draws no heading.
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const rows = Children.toArray(children);
+  if (rows.length === 0) return null;
+  return <>
+    <div className="dset-h">{title}</div>
+    {rows}
+  </>;
+}
+
 export function GeneralView(p: Props) {
   const s = p.settings;
   const capabilities = useBuildCapabilities();
+  const idle = p.busy.size === 0;
+  // A phone hosts no files and has no keyboard: those rows belong to the desktops.
+  const desktop = !p.phone;
   return <>
-    {!p.phone && capabilities.autostart && <SettingRow title="Launch at login" note="Keep Beep in the tray after a restart"><Switch id="autostart" label="Launch at login" on={s.autostart} disabled={p.busy.size > 0} flip={() => p.autostart(!s.autostart)} /></SettingRow>}
-    {!p.phone && capabilities.option_taps && <SettingRow title="Open with Option twice" note={s.option_taps ? "Tap Option twice in any app to open or hide the quick agent" : "Open the quick agent from the tray menu"}><Switch id="optionTaps" label="Open with Option twice" on={s.option_taps} disabled={p.busy.size > 0} flip={() => p.optionTaps(!s.option_taps)} /></SettingRow>}
-    <SettingRow title="Coding agent notifications" note={s.agent_notices ? "When a coding agent asks something or finishes a turn" : "Coding agents only show under Waiting"}><Switch id="agentNotices" label="Coding agent notifications" on={s.agent_notices} disabled={p.busy.size > 0} flip={() => p.notices(!s.agent_notices)} /></SettingRow>
-    <SettingRow title="Pull request notifications" note={s.forge_notices ? "When someone asks for your review or assigns you a pull request or issue" : "Review requests and assignments only show on Home"}><Switch id="forgeNotices" label="Pull request notifications" on={s.forge_notices} disabled={p.busy.size > 0} flip={() => p.forgeNotices(!s.forge_notices)} /></SettingRow>
-    <SyncPreference kind="docker" />
-    {/* A phone hosts no files and has no keyboard: these belong to the desktops. */}
-    {!p.phone && <><DictationPreference credentials={p.credentials} /><SyncPreference kind="skills" /><SyncPreference kind="projects" /><SettingRow title="Save files to" note={s.save_folder ?? "No folder"}><span>{s.save_folder_picked && <Button look="quiet" id="useDownloads" disabled={p.busy.size > 0} onClick={p.useDownloads}>Use Downloads</Button>}{capabilities.local_host && <Button id="chooseSaves" disabled={p.busy.size > 0} onClick={p.chooseSaves}>Choose…</Button>}</span></SettingRow><SettingRow title="Keyboard shortcuts" note="Every shortcut, by where it works"><Button id="openShortcuts" onClick={p.shortcuts}>Show…</Button></SettingRow>
-      <SettingRow title="Update machines automatically" note={s.node_auto_update ? "Each machine updates beep-node when it is seen online, after its agents finish their turns" : "A notification says when a machine is behind"}><Switch id="nodeAutoUpdate" label="Update machines automatically" on={s.node_auto_update} disabled={p.busy.size > 0} flip={() => p.nodeUpdates(!s.node_auto_update)} /></SettingRow>
-      <SettingRow title="Developer mode" note={s.developer ? "Updates to every release, patches included" : "Updates to minor releases only"}><Switch id="developerMode" label="Developer mode" on={s.developer} disabled={p.busy.size > 0} flip={() => p.developer(!s.developer)} /></SettingRow></>}<SettingRow title="Report a problem" note="Collect logs from your machines and send them to us"><Button id="openReport" onClick={p.report}>Report…</Button></SettingRow>
+    <Group title="Startup">
+      {desktop && capabilities.autostart && <SettingRow title="Launch at login" note="Keep Beep in the tray after a restart">
+        <Switch id="autostart" label="Launch at login" on={s.autostart} disabled={!idle} flip={() => p.autostart(!s.autostart)} />
+      </SettingRow>}
+      {desktop && capabilities.option_taps && <SettingRow title="Open with Option twice" note={s.option_taps ? "Tap Option twice in any app to open or hide the quick agent" : "Open the quick agent from the tray menu"}>
+        <Switch id="optionTaps" label="Open with Option twice" on={s.option_taps} disabled={!idle} flip={() => p.optionTaps(!s.option_taps)} />
+      </SettingRow>}
+    </Group>
+    <Group title="Notifications">
+      <SettingRow title="Coding agent notifications" note={s.agent_notices ? "When a coding agent asks something or finishes a turn" : "Coding agents only show under Waiting"}>
+        <Switch id="agentNotices" label="Coding agent notifications" on={s.agent_notices} disabled={!idle} flip={() => p.notices(!s.agent_notices)} />
+      </SettingRow>
+      <SettingRow title="Pull request notifications" note={s.forge_notices ? "When someone asks for your review or assigns you a pull request or issue" : "Review requests and assignments only show on Home"}>
+        <Switch id="forgeNotices" label="Pull request notifications" on={s.forge_notices} disabled={!idle} flip={() => p.forgeNotices(!s.forge_notices)} />
+      </SettingRow>
+    </Group>
+    <Group title="Sessions">
+      {desktop && <DictationPreference credentials={p.credentials} />}
+      <SyncPreference kind="docker" />
+      {desktop && <SyncPreference kind="skills" />}
+    </Group>
+    <Group title="Files">
+      {desktop && <SyncPreference kind="projects" />}
+      {desktop && <SettingRow title="Save files to" note={s.save_folder ?? "No folder"}>
+        <span>
+          {s.save_folder_picked && <Button look="quiet" id="useDownloads" disabled={!idle} onClick={p.useDownloads}>Use Downloads</Button>}
+          {capabilities.local_host && <Button id="chooseSaves" disabled={!idle} onClick={p.chooseSaves}>Choose…</Button>}
+        </span>
+      </SettingRow>}
+    </Group>
+    <Group title="Updates">
+      {desktop && <SettingRow title="Update machines automatically" note={s.node_auto_update ? "Each machine updates beep-node when it is seen online, after its agents finish their turns" : "A notification says when a machine is behind"}>
+        <Switch id="nodeAutoUpdate" label="Update machines automatically" on={s.node_auto_update} disabled={!idle} flip={() => p.nodeUpdates(!s.node_auto_update)} />
+      </SettingRow>}
+      {desktop && <SettingRow title="Developer mode" note={s.developer ? "Updates to every release, patches included" : "Updates to minor releases only"}>
+        <Switch id="developerMode" label="Developer mode" on={s.developer} disabled={!idle} flip={() => p.developer(!s.developer)} />
+      </SettingRow>}
+    </Group>
+    <Group title="Help">
+      {desktop && <SettingRow title="Keyboard shortcuts" note="Every shortcut, by where it works">
+        <Button id="openShortcuts" onClick={p.shortcuts}>Show…</Button>
+      </SettingRow>}
+      <SettingRow title="Report a problem" note="Collect logs from your machines and send them to us">
+        <Button id="openReport" onClick={p.report}>Report…</Button>
+      </SettingRow>
+    </Group>
   </>;
 }

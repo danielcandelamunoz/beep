@@ -209,6 +209,7 @@ body.cbody
           section#set-general-sec [data-sec="general"]
             div.dsec.flat.top "General"
             div#set-general style(display)
+              div.dset-h "Startup"
               div.dtoggle
                 span
                   b "Launch at login"
@@ -219,6 +220,7 @@ body.cbody
                   b "Open with Option twice"
                   small "Open the quick agent from the tray menu"
                 button#optionTaps.dswitch [aria-label="Open with Option twice" role="switch" type="button"]
+              div.dset-h "Notifications"
               div.dtoggle
                 span
                   b "Coding agent notifications"
@@ -229,11 +231,7 @@ body.cbody
                   b "Pull request notifications"
                   small "Review requests and assignments only show on Home"
                 button#forgeNotices.dswitch [aria-checked="false" aria-label="Pull request notifications" role="switch" type="button"]
-              div#dockerContainersSetting.dtoggle
-                span
-                  b "Docker containers in Running"
-                  small "Sessions list the containers their agent starts, with their ports. Applies to new sessions."
-                button.dswitch [aria-checked="true" aria-label="Docker containers in Running" role="switch" type="button"]
+              div.dset-h "Sessions"
               div#dictationSetting.dtoggle
                 span
                   b "Voice dictation"
@@ -245,11 +243,17 @@ body.cbody
                       svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
                     button.dbtn.small [type="button"] "Add API key…"
                 button.dswitch [aria-checked="true" aria-label="Voice dictation" role="switch" type="button"]
+              div#dockerContainersSetting.dtoggle
+                span
+                  b "Docker containers in Running"
+                  small "Sessions list the containers their agent starts, with their ports. Applies to new sessions."
+                button.dswitch [aria-checked="true" aria-label="Docker containers in Running" role="switch" type="button"]
               div#skillSyncSetting.dtoggle
                 span
                   b "Sync coding agent skills"
                   small "Keep your coding agent skills in sync across your machines."
                 button.dswitch [aria-checked="true" aria-label="Sync coding agent skills" role="switch" type="button"]
+              div.dset-h "Files"
               div#projectSyncSetting.dtoggle
                 span
                   b "Project sync"
@@ -261,11 +265,7 @@ body.cbody
                   small "No folder"
                 span
                   button#chooseSaves.dbtn [type="button"] "Choose…"
-              div.dtoggle
-                span
-                  b "Keyboard shortcuts"
-                  small "Every shortcut, by where it works"
-                button#openShortcuts.dbtn [type="button"] "Show…"
+              div.dset-h "Updates"
               div.dtoggle
                 span
                   b "Update machines automatically"
@@ -276,6 +276,12 @@ body.cbody
                   b "Developer mode"
                   small "Updates to minor releases only"
                 button#developerMode.dswitch [aria-checked="false" aria-label="Developer mode" role="switch" type="button"]
+              div.dset-h "Help"
+              div.dtoggle
+                span
+                  b "Keyboard shortcuts"
+                  small "Every shortcut, by where it works"
+                button#openShortcuts.dbtn [type="button"] "Show…"
               div.dtoggle
                 span
                   b "Report a problem"

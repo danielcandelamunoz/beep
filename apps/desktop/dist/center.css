@@ -226,6 +226,7 @@ html:where(:has(> body.cbody)), body.cbody, .cwin .dlive { background: var(--ink
 .cc-set .dset-host > .cc-view, .cc-set .dset-host > .dlist { padding: 0; overflow: visible }
 .cc-set .dset-host > .dhead { padding: 0 0 12px; border-bottom: 0 }
 .cc-set .dset-h { margin: 16px 0 6px }
+#set-general > .dset-h:first-child { margin-top: 0 }
 .cc-set .dset-box { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin: 0 0 14px }
 .cc-set .dset-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: default; outline: none }
 .cc-set .dset-row:focus-visible, .cc-set .dmach[data-machine]:focus-visible, .hv-it:focus-visible { box-shadow: inset 0 0 0 2px var(--accent) }
