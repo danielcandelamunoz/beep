@@ -243,4 +243,97 @@ mod agy_conversations {
         // Replaced, not refused, the next time.
         agy::snapshot(&path, &into).expect("a second snapshot");
     }
+
+    fn moved(uri: &str, old: &str, new: &str) -> Option<String> {
+        agy::remap_uri(
+            uri,
+            &Folders {
+                old: PathBuf::from(old),
+                new: PathBuf::from(new),
+            },
+        )
+    }
+
+    #[test]
+    fn folder_uris_follow_the_machines_path_style() {
+        // Windows to Linux, with the drive letter in either case.
+        for uri in ["file:///c%3A/Users/me/app", "file:///C%3A/Users/me/app"] {
+            assert_eq!(
+                moved(uri, "C:\\Users\\me\\app", "/work/app").as_deref(),
+                Some("file:///work/app")
+            );
+        }
+        assert_eq!(
+            moved(
+                "file:///c%3A/Users/me/app/my%20dir",
+                "c:\\Users\\me\\app",
+                "/work/app"
+            )
+            .as_deref(),
+            Some("file:///work/app/my%20dir")
+        );
+        // Linux to Windows.
+        assert_eq!(
+            moved("file:///srv/app", "/srv/app", "C:\\Users\\me\\my app").as_deref(),
+            Some("file:///c%3A/Users/me/my%20app")
+        );
+        // Windows to Windows.
+        assert_eq!(
+            moved(
+                "file:///C%3A/Users/me/app",
+                "c:\\Users\\me\\app",
+                "D:\\work\\app"
+            )
+            .as_deref(),
+            Some("file:///d%3A/work/app")
+        );
+        // Another folder, and one that only shares a name prefix.
+        assert_eq!(
+            moved("file:///c%3A/Users/you/app", "C:\\Users\\me\\app", "/w"),
+            None
+        );
+        assert_eq!(moved("file:///srv/app2", "/srv/app", "/w"), None);
+    }
+
+    #[test]
+    fn a_conversation_set_aside_keeps_its_log_and_comes_back_when_the_new_one_fails() {
+        let dir = TempDir::new().expect("a temp folder");
+        let db = dir.path().join("conversations/c1.db");
+        fs::create_dir_all(db.parent().unwrap()).expect("folders");
+        fs::write(&db, b"old").expect("an old conversation");
+        fs::write(dir.path().join("conversations/c1.db-wal"), b"old log").expect("a log");
+        let copy = dir.path().join("copy.db");
+        conversation(&copy);
+
+        agy::arrive(&copy, &db, &folders()).expect("arrived");
+
+        let aside: Vec<_> = fs::read_dir(db.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".replaced-"))
+            .collect();
+        assert_eq!(aside.len(), 2, "{aside:?}");
+        assert!(aside.iter().any(|name| name.ends_with("-wal")));
+        assert!(!dir.path().join("conversations/c1.db-wal").exists());
+        assert!(!dir.path().join("conversations/c1.db.partial").exists());
+        let data = column(&db, "SELECT data FROM trajectory_metadata_blob");
+        assert_eq!(
+            Blob::decode(data.as_slice()).unwrap().top,
+            NEW,
+            "refiled before it was placed"
+        );
+
+        // A copy that cannot be refiled leaves what is there alone.
+        fs::write(&copy, b"not a database").expect("a broken copy");
+        let before = fs::read(&db).expect("the conversation");
+        fs::write(dir.path().join("conversations/c1.db-wal"), b"live log").expect("a log");
+        assert!(agy::arrive(&copy, &db, &folders()).is_err());
+        assert_eq!(fs::read(&db).unwrap(), before);
+        assert_eq!(
+            fs::read(dir.path().join("conversations/c1.db-wal")).unwrap(),
+            b"live log"
+        );
+        assert!(!dir.path().join("conversations/c1.db.partial").exists());
+    }
 }

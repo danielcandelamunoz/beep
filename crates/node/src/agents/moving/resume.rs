@@ -52,51 +52,31 @@ pub(super) async fn store(
     let harness = agent
         .and_then(|agent| Harness::try_from(agent).ok())
         .with_context(|| format!("{} sessions cannot move yet", kind.name))?;
-    let stored = {
-        let (id, folders) = (id.to_owned(), folders.clone());
-        spawn_blocking(move || -> Result<_> {
-            let bytes = std::fs::read(&copy)?;
-
-            if harness == Harness::Agy {
-                return Ok(rewrite(harness, &bytes, &id, &file_name, &folders));
-            }
-
-            // A copy cut off mid-line (a pull that was interrupted) ends at
-            // its last whole line.
-            let whole = bytes
-                .iter()
-                .rposition(|b| *b == b'\n')
-                .map_or(0, |at| at + 1);
-            Ok(rewrite(harness, &bytes[..whole], &id, &file_name, &folders))
-        })
-        .await??
-    };
-    let path = env.roots.path(harness, &stored);
-    let at = path.clone();
-
-    if harness == Harness::Agy {
-        let folders = folders.clone();
-        spawn_blocking(move || -> Result<()> {
-            // Leftovers of an older conversation of the name belong to no
-            // database written now.
-            for suffix in ["-wal", "-shm"] {
-                let mut side = at.as_os_str().to_owned();
-                side.push(suffix);
-                match std::fs::remove_file(side) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                    _ => {}
-                }
-            }
-
-            store::write(&at, &stored)?;
-            agy::relocate(&at, &folders).inspect_err(|_| {
-                let _ = std::fs::remove_file(&at);
-            })
-        })
-        .await??;
+    let path = if harness == Harness::Agy {
+        let (db, folders) = (env.roots.agy.join(format!("{id}.db")), folders.clone());
+        let at = db.clone();
+        spawn_blocking(move || agy::arrive(&copy, &at, &folders)).await??;
+        db
     } else {
+        let stored = {
+            let (id, folders) = (id.to_owned(), folders.clone());
+            spawn_blocking(move || -> Result<_> {
+                let bytes = std::fs::read(&copy)?;
+                // A copy cut off mid-line (a pull that was interrupted) ends at
+                // its last whole line.
+                let whole = bytes
+                    .iter()
+                    .rposition(|b| *b == b'\n')
+                    .map_or(0, |at| at + 1);
+                Ok(rewrite(harness, &bytes[..whole], &id, &file_name, &folders))
+            })
+            .await??
+        };
+        let path = env.roots.path(harness, &stored);
+        let at = path.clone();
         spawn_blocking(move || store::write(&at, &stored)).await??;
-    }
+        path
+    };
 
     if let Some(agent) = agent {
         let (usage, id) = (env.usage.clone(), id.to_owned());

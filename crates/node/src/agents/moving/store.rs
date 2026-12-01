@@ -238,7 +238,7 @@ pub(super) fn write(path: &Path, stored: &Stored) -> Result<()> {
 }
 
 /// A name beside `path` for the transcript it replaces, not taken yet.
-fn aside_name(path: &Path) -> PathBuf {
+pub(super) fn aside_name(path: &Path) -> PathBuf {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis());
@@ -402,8 +402,7 @@ impl Delete {
 /// `folders.old` and now works in `folders.new`. `file_name` is the name the source kept
 /// it under (Codex and pi put the start time in it). Only the folder
 /// fields change; every other byte stays. An Antigravity conversation is a
-/// database: it is stored as it is and refiled with `agy::relocate` once
-/// written.
+/// database and is put in place with `agy::arrive` instead.
 pub(super) fn rewrite(
     harness: Harness,
     transcript: &[u8],
@@ -610,12 +609,16 @@ pub(super) mod flsh {
 }
 
 pub(super) mod agy {
-    use crate::agents::moving::store::{Folders, Stored};
+    use crate::agents::moving::store::{Folders, Stored, aside_name, decode, encode};
     use anyhow::{Context, Result};
     use beep_proto::SessionId;
     use prost::encoding::{WireType, decode_key, decode_varint, encode_key, encode_varint};
     use rusqlite::{Connection, OpenFlags, params};
-    use std::{path::Path, time::Duration};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::Duration,
+    };
 
     /// The tables that name the folder the conversation works in, as a
     /// query for their rows, the update of one, and the fields (by their
@@ -651,6 +654,70 @@ pub(super) mod agy {
         }
     }
 
+    /// Puts the conversation `copy`, brought from another machine, in place
+    /// as `db` for the folders `folders`, without reading it into memory. It
+    /// is refiled before anything is touched; the conversation `db` held
+    /// goes aside with its log and index, and comes back if the new one
+    /// cannot be put in place.
+    pub(in crate::agents::moving) fn arrive(
+        copy: &Path,
+        db: &Path,
+        folders: &Folders,
+    ) -> Result<()> {
+        let dir = db.parent().context("the conversation has no folder")?;
+        fs::create_dir_all(dir)?;
+        let partial = with_suffix(db, ".partial");
+        fs::copy(copy, &partial)?;
+
+        if let Err(e) = relocate(&partial, folders) {
+            let _ = fs::remove_file(&partial);
+            return Err(e);
+        }
+
+        let aside = db.exists().then(|| aside_name(db));
+
+        if let Some(aside) = &aside {
+            for suffix in ["", "-wal", "-shm"] {
+                let (from, to) = (with_suffix(db, suffix), with_suffix(aside, suffix));
+
+                if from.exists() {
+                    fs::rename(from, to)?;
+                }
+            }
+        } else {
+            for suffix in ["-wal", "-shm"] {
+                match fs::remove_file(with_suffix(db, suffix)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => {}
+                }
+            }
+        }
+
+        if let Err(e) = fs::rename(&partial, db) {
+            let _ = fs::remove_file(&partial);
+
+            if let Some(aside) = &aside {
+                for suffix in ["", "-wal", "-shm"] {
+                    let (from, to) = (with_suffix(aside, suffix), with_suffix(db, suffix));
+
+                    if from.exists() {
+                        let _ = fs::rename(from, to);
+                    }
+                }
+            }
+
+            return Err(e.into());
+        }
+
+        Ok(())
+    }
+
+    fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    }
+
     /// Refiles the conversation in database `db`, which no session has
     /// open, from the folder `folders.old` to `folders.new`. Only fields
     /// that name the folder change; text inside tool calls stays.
@@ -680,6 +747,59 @@ pub(super) mod agy {
         }
 
         tx.commit().context("saving the conversation's new folder")
+    }
+
+    /// `uri`, a `file://` URI of the folder `folders.old` or of one inside
+    /// it, as the URI of the same place under `folders.new`. Windows paths
+    /// are URIs as agy writes them (`file:///c%3A/Users/me`), whatever
+    /// machine runs this.
+    pub(in crate::agents::moving) fn remap_uri(uri: &str, folders: &Folders) -> Option<String> {
+        let decoded = decode(uri.strip_prefix("file://")?)?;
+        let path = fold(
+            decoded
+                .strip_prefix('/')
+                .filter(|rest| drive(rest))
+                .unwrap_or(&decoded),
+        );
+        let old = fold(&slashed(&folders.old));
+        let rest = path.strip_prefix(old.trim_end_matches('/'))?;
+
+        if !rest.is_empty() && !rest.starts_with('/') {
+            return None;
+        }
+
+        let new = slashed(&folders.new);
+        let moved = format!("{}{rest}", new.trim_end_matches('/'));
+
+        Some(if drive(&moved) {
+            let letter = moved[..1].to_ascii_lowercase();
+            format!("file:///{letter}%3A{}", encode(&moved[2..]))
+        } else {
+            format!("file://{}", encode(&moved))
+        })
+    }
+
+    fn slashed(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+
+    /// Whether `path` starts with a drive, `C:`.
+    fn drive(path: &str) -> bool {
+        let bytes = path.as_bytes();
+        bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes.get(2).is_none_or(|next| *next == b'/')
+    }
+
+    /// `path` with its drive letter in lower case, which Windows does not
+    /// tell apart.
+    fn fold(path: &str) -> String {
+        if drive(path) {
+            format!("{}{}", path[..1].to_ascii_lowercase(), &path[1..])
+        } else {
+            path.to_owned()
+        }
     }
 
     /// `message` with each of `fields` that holds a folder of `folders.old`
@@ -727,7 +847,7 @@ pub(super) mod agy {
                         let moved = if deeper.is_empty() {
                             std::str::from_utf8(content)
                                 .ok()
-                                .and_then(|text| folders.remap(text))
+                                .and_then(|text| remap_uri(text, folders))
                                 .map(String::into_bytes)
                         } else {
                             replace(content, deeper, folders)

@@ -69,7 +69,7 @@ impl Bucket {
         }
     }
 
-    fn merge(&mut self, other: &Bucket) {
+    pub(crate) fn merge(&mut self, other: &Bucket) {
         self.tokens.add(&other.tokens);
         self.cost_usd += other.cost_usd;
         self.unpriced = self.unpriced.saturating_add(other.unpriced);
@@ -85,6 +85,19 @@ pub(crate) struct Part {
     /// A list in JSON, whose map keys are strings only.
     #[serde(with = "entries")]
     pub(crate) buckets: BTreeMap<BucketKey, Bucket>,
+}
+
+impl Part {
+    /// Adds what `other` spent to this.
+    pub(crate) fn absorb(&mut self, other: &Part) {
+        if self.cwd.is_empty() {
+            self.cwd.clone_from(&other.cwd);
+        }
+
+        for (key, spent) in &other.buckets {
+            self.buckets.entry(key.clone()).or_default().merge(spent);
+        }
+    }
 }
 
 /// A file's size and modification time, which tell it changed.
@@ -226,6 +239,10 @@ pub(crate) struct Database {
     /// model requests were counted on the machine it came from.
     #[serde(default)]
     pub(crate) skipped: u64,
+    /// What it spent here before it left and came back, which the requests
+    /// after `skipped` are added to.
+    #[serde(default)]
+    pub(crate) earlier: BTreeMap<SessionId, Part>,
 }
 
 /// What a flsh session spent until it moved here, counted on the machine
@@ -324,10 +341,11 @@ impl Ledger {
 
     fn all_parts(&self) -> impl Iterator<Item = (Option<Agent>, &BTreeMap<SessionId, Part>)> {
         let logs = self.logs.values().map(|log| (log.agent, &log.parts));
-        let databases = self
-            .databases
-            .values()
-            .map(|database| (database.agent, &database.parts));
+        let databases = self.databases.values().flat_map(|database| {
+            [&database.parts, &database.earlier]
+                .into_iter()
+                .map(|parts| (database.agent, parts))
+        });
         logs.chain(databases)
     }
 

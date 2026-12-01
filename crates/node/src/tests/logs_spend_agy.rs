@@ -203,3 +203,58 @@ fn a_conversation_that_moved_here_counts_only_what_it_spends_after() {
         .sum();
     assert_eq!(input, 7);
 }
+
+#[test]
+fn a_conversation_that_comes_back_keeps_what_it_spent_before() {
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let conversations = dir.path().join("conversations");
+    std::fs::create_dir_all(&conversations).expect("folders");
+    let path = conversations.join("c1.db");
+    let hour = NOW - 2 * HOUR;
+    let call = |step, input| Call {
+        step,
+        at: hour + 60,
+        root: "c1",
+        input,
+        output: 1,
+        cache_read: 0,
+    };
+    let input = |reports: &[beep_proto::node::usage::SessionSpend]| -> u64 {
+        reports
+            .iter()
+            .flat_map(|report| &report.hours)
+            .map(|spent| spent.input_tokens)
+            .sum()
+    };
+    conversation(&path, &[call(0, 100), call(1, 200)]);
+    let roots = Roots {
+        agy: Some(conversations),
+        ..Roots::default()
+    };
+    let spend = Spend::at(roots, dir.path().join("agent-spend.json"));
+    assert_eq!(input(&spend.pass(NOW, &mut Heard::default())), 300);
+
+    // It ran elsewhere for two requests and is back.
+    std::fs::remove_file(&path).expect("removed");
+    conversation(
+        &path,
+        &[call(0, 100), call(1, 200), call(2, 10), call(3, 20)],
+    );
+    spend
+        .mark_counted(Agent::Agy, &SessionId::from("c1"), &path)
+        .expect("noted");
+    assert_eq!(input(&spend.pass(NOW, &mut Heard::default())), 300);
+
+    std::fs::remove_file(&path).expect("removed");
+    conversation(
+        &path,
+        &[
+            call(0, 100),
+            call(1, 200),
+            call(2, 10),
+            call(3, 20),
+            call(4, 7),
+        ],
+    );
+    assert_eq!(input(&spend.pass(NOW, &mut Heard::default())), 307);
+}

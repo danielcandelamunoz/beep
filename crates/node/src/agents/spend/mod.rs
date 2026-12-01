@@ -281,6 +281,11 @@ impl Spend {
             let entry = ledger.databases.entry(path.to_owned()).or_default();
             entry.agent = Some(agent);
             entry.stamp = Stamp::default();
+            // What it spent here before is kept; its requests from here on
+            // are read again after the ones counted.
+            for (session, part) in std::mem::take(&mut entry.parts) {
+                entry.earlier.entry(session).or_default().absorb(&part);
+            }
             entry.skipped = skipped;
             ledger.changed = true;
             return self.save(ledger);
