@@ -355,3 +355,31 @@ test("five-hour readings stay on one line inside the phone pill without truncati
   expect(inset?.leftInset).toBeGreaterThanOrEqual(7);
   expect(inset?.rightInset).toBeGreaterThanOrEqual(7);
 });
+
+test("the pill and popover show ElevenLabs characters and dictation time", async ({ page }) => {
+  const day = 86_400_000, now = Date.now();
+  const spend = { cost_usd: 0 };
+  const period = { total: spend, tokens: 0, projects: [], harnesses: [] };
+  const voice = {
+    provider: "elevenlabs", tier: "starter",
+    characters: { used: 381_628, limit: 500_000, resets_at: now + 12 * day + 60_000, as_of: now },
+    dictated_today_ms: 252_000, dictated_month_ms: 3_720_000,
+  };
+  await openDesktop(page, false, { usage_get: { limits: [], today: period, week: period, month: period, voice } });
+  const pill = page.getByRole("button", { name: /^Cost today/ });
+  const item = pill.locator(".us-x", { hasText: "118K left" });
+  await expect(item).toBeVisible();
+  await expect(item).toHaveAttribute("title", "ElevenLabs: 118,372 of 500,000 characters left · resets in 12d");
+  await pill.click();
+  const pop = page.getByRole("dialog", { name: "Plan usage and cost" });
+  const card = pop.locator(".us-card", { hasText: "ElevenLabs · Starter" });
+  await expect(card.getByText("76% used")).toBeVisible();
+  await expect(card.getByText("resets in 12d")).toBeVisible();
+  await expect(card.getByText("4m 12s")).toBeVisible();
+  await expect(card.getByText("1h 2m")).toBeVisible();
+  expect(await card.ariaSnapshot()).toMatchSnapshot("voice-usage-card.txt");
+
+  await page.evaluate(value => { window.__navigation.respond("usage_get", value); window.__navigation.notify("usage"); }, { limits: [], today: period, week: period, month: period, voice: { ...voice, characters: null } });
+  await expect(item).toHaveCount(0);
+  await expect(card.getByText("4m 12s")).toBeVisible();
+});

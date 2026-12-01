@@ -31,6 +31,8 @@ export function creditScope(scope: string) {
   return ({ account: "Account", api_key: "API key limit", budget: "Budget" })[scope] ?? scope;
 }
 
+const PROVIDER_NAMES: Record<string, string> = { openrouter: "OpenRouter", elevenlabs: "ElevenLabs" };
+
 export function providerName(provider: string) {
-  return provider === "openrouter" ? "OpenRouter" : provider;
+  return PROVIDER_NAMES[provider] ?? provider;
 }

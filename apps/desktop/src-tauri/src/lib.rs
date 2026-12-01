@@ -813,6 +813,9 @@ fn setup(
         }
     });
     app.manage(session);
+    app.manage(Arc::new(chat::voice_usage::VoiceUsage::load(
+        dir.join("voice-usage.json"),
+    )));
     let opening = fleet.clone();
     tauri::async_runtime::spawn(async move { opening.run().await });
     app.manage(machine);
@@ -891,6 +894,7 @@ fn setup(
     tauri::async_runtime::spawn(following);
     tauri::async_runtime::spawn(notices::serve(handle.clone(), direct));
     tauri::async_runtime::spawn(palette::lists::follow(handle.clone()));
+    tauri::async_runtime::spawn(chat::voice_usage::follow(handle.clone()));
     tauri::async_runtime::spawn(platform::update::follow(handle.clone()));
     #[cfg(desktop)]
     tauri::async_runtime::spawn(machines::node_updates::follow(handle.clone()));

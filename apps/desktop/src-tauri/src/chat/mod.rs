@@ -9,3 +9,4 @@ pub(crate) mod files;
 pub(crate) mod local_dictation;
 #[cfg(desktop)]
 pub(crate) mod mic_media;
+pub(crate) mod voice_usage;

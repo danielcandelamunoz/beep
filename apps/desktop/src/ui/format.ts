@@ -117,6 +117,14 @@ export function money(usd: number) {
   return `$${(Number.isFinite(usd) ? usd : 0).toFixed(2)}`;
 }
 
+/// A duration: "48s", "1m 12s", "2h 5m".
+export function duration(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+}
+
 /// "2.4T", "1.1B", "1.3M", "12K", "800".
 export function tokenCount(n: number) {
   if (n >= 999_950_000_000) return `${(n / 1_000_000_000_000).toFixed(1).replace(/\.0$/, "")}T`;

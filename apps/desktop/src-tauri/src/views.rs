@@ -647,7 +647,7 @@ async fn snapshot(app: &AppHandle, name: &'static str) -> Vec<View> {
         "usage" => append(
             &mut views,
             "usage_get",
-            crate::center::usage::usage_get(app.state(), false).await,
+            crate::center::usage::usage_get(app.state(), app.state(), false).await,
         ),
         "moves" => {
             if let Ok(moves) = crate::agents::sessions::moves(app.state()).await {

@@ -591,6 +591,7 @@ dependencies = [
  "block2",
  "bytes",
  "cc",
+ "chrono",
  "dirs 7.0.0",
  "flashmind-llm",
  "futures",

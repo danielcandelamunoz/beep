@@ -1,6 +1,6 @@
 // What the usage pill reads and how it names it.
-import type { WrittenCredits } from "../../ui/credits.ts";
 import { agentLabel } from "../project/projects-state.ts";
+import { providerName, type WrittenCredits } from "../../ui/credits.ts";
 import { money, tokenCount } from "../../ui/format.ts";
 
 export interface UsageWindow {
@@ -69,12 +69,29 @@ export interface Period {
   harnesses: HarnessSpend[];
 }
 
+export interface VoiceCharacters {
+  used: number;
+  limit: number;
+  resets_at: number | null;
+  as_of: number;
+}
+
+/// The ElevenLabs account: characters left and dictation time on this device.
+export interface VoiceUsage {
+  provider: string;
+  tier: string | null;
+  characters: VoiceCharacters | null;
+  dictated_today_ms: number;
+  dictated_month_ms: number;
+}
+
 export interface UsageView {
   historical: UsageTableRow[];
   limits: PlanLimits[];
   today: Period;
   week: Period;
   month: Period;
+  voice?: VoiceUsage | null;
 }
 
 export type PeriodKey = "today" | "week" | "month";
@@ -172,6 +189,25 @@ export function planName(agent: string, plan: string | null) {
   return agent === "codex" ? `ChatGPT ${word}` : `${word} plan`;
 }
 
+/// The share of the characters used, 0 to 100, rounded.
+export function charactersUsed(c: VoiceCharacters) {
+  return c.limit > 0 ? Math.round(Math.min(100, Math.max(0, (c.used / c.limit) * 100))) : 0;
+}
+
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
+
+/// The characters left, short: "118K".
+export function charactersLeft(c: VoiceCharacters) {
+  return compact.format(Math.max(0, c.limit - c.used));
+}
+
+/// "ElevenLabs: 118,372 of 500,000 characters left · resets in 12d".
+export function voiceTitle(provider: string, c: VoiceCharacters, now: number) {
+  const left = Math.max(0, c.limit - c.used).toLocaleString("en");
+  const reset = c.resets_at != null ? ` · resets ${resetName(c.resets_at, now)}` : "";
+  return `${providerName(provider)}: ${left} of ${c.limit.toLocaleString("en")} characters left${reset}`;
+}
+
 /// "5 hours", "This week", "This week, Opus".
 export function windowName(w: Pick<UsageWindow, "minutes" | "scope">) {
   const base = w.minutes === FIVE_HOURS ? "5 hours"
@@ -237,7 +273,7 @@ export function todayLine(today: { total: Pick<Spend, "cost_usd">; tokens: numbe
 export function hasUsage(view: UsageView | null): view is UsageView {
   if (!view) return false;
   const spent = (p: Period | null) => !!p && (p.total.cost_usd > 0 || p.tokens > 0 || p.projects.length > 0 || p.harnesses.length > 0);
-  return !!view.historical?.length || view.limits.some(p => p.windows.length || p.credits?.length) || spent(view.today) || spent(view.week) || spent(view.month);
+  return !!view.historical?.length || !!view.voice || view.limits.some(p => p.windows.length || p.credits?.length) || spent(view.today) || spent(view.week) || spent(view.month);
 }
 
 /// The harness and project the usage tables are narrowed to; null is all.

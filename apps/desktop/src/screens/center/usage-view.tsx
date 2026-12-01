@@ -3,9 +3,9 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { agentLabel } from "../../stores/project/projects-state.ts";
 import { creditAmount, creditScope, providerName } from "../../ui/credits.ts";
 import { harnessMark, providerMark } from "../../ui/icons.tsx";
-import { money, tokenCount } from "../../ui/format.ts";
+import { duration, money, tokenCount } from "../../ui/format.ts";
 import { useDialogRef } from "../../ui/parts.tsx";
-import { asOf, breakdown, filterOptions, FIVE_HOURS, harnessCost, harnessName, modelTotals, PERIODS, pillPlans, planName, resetName, shortName, showsDollars, todayLine, WARN_USED, windowName, windowUsed, type PeriodKey, type PlanLimits, type UsageFilter, type UsageTableRow, type UsageView } from "../../stores/center/usage-state.ts";
+import { asOf, breakdown, charactersLeft, charactersUsed, filterOptions, FIVE_HOURS, harnessCost, harnessName, modelTotals, PERIODS, pillPlans, planName, resetName, shortName, showsDollars, todayLine, voiceTitle, WARN_USED, windowName, windowUsed, type PeriodKey, type PlanLimits, type UsageFilter, type UsageTableRow, type UsageView, type VoiceUsage } from "../../stores/center/usage-state.ts";
 
 function Bar({ used }: { used: number }) { return <span className="bar"><i className={used > WARN_USED ? "warn" : ""} style={{ width: `${used}%` }} /></span>; }
 /// A harness's mark, else its short name: never a letter tile.
@@ -23,6 +23,14 @@ function Limits({ plan, now }: { plan: PlanLimits; now: number }) {
   return <section className="us-card"><h5 title={`Read on ${plan.machine_name}`}><span>{harnessMark(plan.agent) && <Mark agent={plan.agent} />}{name}</span><span>{asOf(plan.as_of, now)}</span></h5>
     {plan.windows.map((window, index) => { const used = windowUsed(window), reset = window.resets_at != null ? ` · resets ${resetName(window.resets_at, now)}` : ""; return <div className="us-lim" key={index}><span>{windowName(window)}</span><small>{used}% used{reset}</small><Bar used={used} /></div>; })}
     {credits.map((credit, index) => <Fragment key={index}><div className="us-row"><span>{single ? creditScope(credit.scope) : `${providerName(credit.provider)} · ${creditScope(credit.scope)}`}</span><span>{credit.remaining_full ?? creditAmount(credit, credit.remaining)} remaining</span></div><div className="us-row"><small>{credit.resets ? `Resets ${credit.resets}` : ""}</small><small>{credit.used_full ?? creditAmount(credit, credit.used)} used · {credit.total_full ?? creditAmount(credit, credit.total)} total</small></div>{credit.provider === "openrouter" && credit.scope === "api_key" && credit.remaining == null && <div className="us-note">Account balance unavailable.</div>}</Fragment>)}
+  </section>;
+}
+function Voice({ voice, now }: { voice: VoiceUsage; now: number }) {
+  const c = voice.characters, used = c ? charactersUsed(c) : 0, tier = voice.tier ? voice.tier.charAt(0).toUpperCase() + voice.tier.slice(1) : "";
+  const dictated = voice.dictated_today_ms > 0 || voice.dictated_month_ms > 0;
+  return <section className="us-card"><h5><span>{[providerName(voice.provider), tier].filter(Boolean).join(" · ")}</span>{c && <span>{asOf(c.as_of, now)}</span>}</h5>
+    {c && <div className="us-lim"><span>Characters</span><small>{used}% used{c.resets_at != null ? ` · resets ${resetName(c.resets_at, now)}` : ""}</small><Bar used={used} /></div>}
+    {dictated && <><div className="us-row"><span>Dictated today</span><span>{duration(voice.dictated_today_ms)}</span></div><div className="us-row"><span>Dictated this month</span><span>{duration(voice.dictated_month_ms)}</span></div><div className="us-note">Counted on this device</div></>}
   </section>;
 }
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -146,8 +154,9 @@ export function UsageWidget({ view, open, period, allProjects, filter, narrow, t
         })}</span>
       </span>)}
       {view.limits.flatMap(plan => plan.credits ?? []).map((credit, n) => credit.remaining != null && <span className="us-x" key={n} title={`${providerName(credit.provider)}: ${credit.remaining_full ?? creditAmount(credit, credit.remaining)} remaining`}><Provider provider={credit.provider} /><span><b>{credit.remaining_short ?? creditAmount(credit, credit.remaining)}</b> left</span></span>)}
+      {view.voice?.characters && <span className="us-x" title={voiceTitle(view.voice.provider, view.voice.characters, Date.now())}><Provider provider={view.voice.provider} /><span><b>{charactersLeft(view.voice.characters)}</b> left</span></span>}
       {(!plans.length || view.today.total.cost_usd > 0) && <span className="us-x"><span><b>{todayLine(view.today)}</b> today</span></span>}
     </span></button>
-    {open && <div ref={dialog} className="us-pop" style={{ transform: place.shift ? `translateX(${place.shift}px)` : undefined, maxHeight: place.maxHeight || undefined }} role="dialog" aria-label="Plan usage and cost">{view.limits.filter(plan => plan.windows.length || plan.credits?.length).map((plan, i) => <Limits key={i} plan={plan} now={Date.now()} />)}<Period view={view} periodKey={period} allProjects={allProjects} filter={filter} narrow={narrow} pick={pick} more={more} />{showsDollars(shown) && <div className="us-note">Dollars are API spend. ~ is what plan use would cost on the API, not in the total.</div>}</div>}
+    {open && <div ref={dialog} className="us-pop" style={{ transform: place.shift ? `translateX(${place.shift}px)` : undefined, maxHeight: place.maxHeight || undefined }} role="dialog" aria-label="Plan usage and cost">{view.limits.filter(plan => plan.windows.length || plan.credits?.length).map((plan, i) => <Limits key={i} plan={plan} now={Date.now()} />)}{view.voice && <Voice voice={view.voice} now={Date.now()} />}<Period view={view} periodKey={period} allProjects={allProjects} filter={filter} narrow={narrow} pick={pick} more={more} />{showsDollars(shown) && <div className="us-note">Dollars are API spend. ~ is what plan use would cost on the API, not in the total.</div>}</div>}
   </>;
 }

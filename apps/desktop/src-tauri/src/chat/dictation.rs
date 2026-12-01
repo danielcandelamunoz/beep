@@ -3,6 +3,7 @@
 //! cloud realtime stream (`ElevenLabs` or `Mistral`) with the API keys saved in
 //! the mesh. Secrets never leave this process.
 
+use super::voice_usage::VoiceUsage;
 use crate::store::lock;
 use crate::{
     chat::local_dictation::{
@@ -31,6 +32,8 @@ use tokio::{sync::mpsc, time::timeout};
 use url::Url;
 use uuid::Uuid;
 
+/// 16 kHz mono PCM16, the format the window sends.
+const PCM_BYTES_PER_SECOND: u64 = 32_000;
 const AUDIO_QUEUE: usize = 128;
 const MAX_CHUNK_BYTES: usize = 262_144;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -184,7 +187,8 @@ pub async fn dictation_start(
 
     dictations.start(id, label, audio_tx, || {
         tauri::async_runtime::spawn(async move {
-            run_dictation(
+            let billed = matches!(target, Target::ElevenLabs { .. });
+            let stats = run_dictation(
                 id,
                 target,
                 credential,
@@ -196,6 +200,11 @@ pub async fn dictation_start(
                 Urls::production(),
             )
             .await;
+            if billed && stats.bytes > 0 {
+                let ms = stats.bytes as u64 * 1000 / PCM_BYTES_PER_SECOND;
+                app.state::<Arc<VoiceUsage>>()
+                    .dictated(&app, Duration::from_millis(ms));
+            }
             app.state::<Dictations>().finish(id);
         })
     });
@@ -360,7 +369,7 @@ pub(crate) async fn run_dictation(
     audio: mpsc::Receiver<AudioCommand>,
     mut emit: impl FnMut(DictationEvent) + Send,
     urls: Urls,
-) {
+) -> AudioStats {
     let started = Instant::now();
     let target_label = target.to_string();
     let mut stats = AudioStats::default();
@@ -426,6 +435,8 @@ pub(crate) async fn run_dictation(
             notify(DictationEvent::Error { message });
         }
     }
+
+    stats
 }
 
 /// Committed words plus the current interim segment of one dictation turn.

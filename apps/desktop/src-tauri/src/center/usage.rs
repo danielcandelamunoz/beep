@@ -2,14 +2,20 @@
 //! agent's plan is used, and what the agents cost today, this week and
 //! this month.
 
-use crate::{beep::epoch_ms, error::Result, fleet::projects::FleetState};
+use crate::{
+    beep::epoch_ms,
+    chat::voice_usage::{VoiceRow, VoiceUsage},
+    error::Result,
+    fleet::projects::FleetState,
+};
 use beep_proto::{
     AccountName, AgentSlug, CreditUnit, HarnessBill, PlanLimits, PlanWindow, ProviderCredits,
     SpendCell, SpendPeriod, SpendReport, UsageTableRow,
 };
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Serialize;
-use std::str::FromStr;
+use std::{str::FromStr, sync::Arc};
+use tauri::State;
 
 /// `SpendReport` as the window reads it, times in milliseconds since the
 /// Unix epoch.
@@ -20,6 +26,8 @@ pub struct UsageRow {
     week: PeriodRow,
     month: PeriodRow,
     historical: Vec<UsageTableRow>,
+    /// The ElevenLabs account, when its key is saved or dictation used it.
+    voice: Option<VoiceRow>,
 }
 
 #[derive(Debug, Serialize)]
@@ -215,7 +223,11 @@ impl From<SpendPeriod> for PeriodRow {
 /// machine reads its plans again on every read. The last report comes at
 /// once, with a new one collected behind it; `refresh` waits for a new one.
 #[tauri::command]
-pub async fn usage_get(fleet: FleetState<'_>, refresh: bool) -> Result<Option<UsageRow>> {
+pub async fn usage_get(
+    fleet: FleetState<'_>,
+    voice: State<'_, Arc<VoiceUsage>>,
+    refresh: bool,
+) -> Result<Option<UsageRow>> {
     let r: SpendReport = fleet.spend(refresh).await?;
     Ok(Some(UsageRow {
         limits: r.limits.into_iter().map(Into::into).collect(),
@@ -223,6 +235,7 @@ pub async fn usage_get(fleet: FleetState<'_>, refresh: bool) -> Result<Option<Us
         week: r.week.into(),
         month: r.month.into(),
         historical: r.historical,
+        voice: voice.row(),
     }))
 }
 

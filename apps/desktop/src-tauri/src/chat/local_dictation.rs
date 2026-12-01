@@ -2,6 +2,7 @@
 //! `Nemotron 3.5`), downloaded on demand as quantized GGUF files and streamed
 //! through `transcribe-cpp`.
 
+use super::voice_usage::http_client;
 use crate::beep::epoch_ms;
 use crate::store::lock;
 use crate::{
@@ -28,8 +29,6 @@ use tokio::{io::AsyncWriteExt as _, sync::mpsc};
 /// Fifteen minutes of 16 kHz 16-bit mono audio.
 const MAX_SESSION_PCM_BYTES: usize = 32_000 * 60 * 15;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const PROGRESS_STEP_BYTES: u64 = 512 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(80);
 /// Coalesce up to one second of waiting 16 kHz mono 16-bit PCM (`32_000` bytes)
@@ -430,14 +429,6 @@ fn broadcast(subscribers: &Mutex<Vec<Channel<LocalDownloadEvent>>>, event: Local
     for channel in list.iter() {
         let _ = channel.send(event.clone());
     }
-}
-
-fn http_client() -> Result<reqwest::Client> {
-    beep_proto::https::client()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_TIMEOUT)
-        .build()
-        .map_err(|e| DesktopError::Other(e.into()))
 }
 
 #[derive(Debug, PartialEq, Eq)]

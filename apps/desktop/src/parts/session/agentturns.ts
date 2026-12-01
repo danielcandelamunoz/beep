@@ -4,7 +4,7 @@
 import { exitCode, imageLines, parseTool, subagent } from "../../stores/agents/agentlog.ts";
 import { BEEP_MARK } from "../../ui/icons.tsx";
 import { deviceCall, type DeviceVerb } from "../../stores/agentpane/device-state.ts";
-import { plural } from "../../ui/format.ts";
+import { duration, plural } from "../../ui/format.ts";
 
 /// The parts of an entry a turn needs.
 export interface LogEntry {
@@ -422,14 +422,6 @@ export function keptSteps(entries: LogEntry[], t: Turn, offset = 0, pinned?: Rea
 /// they are, without a heading.
 export function onlyNotes(entries: LogEntry[], t: Turn, offset = 0) {
   return t.user == null && !t.answer.length && t.steps.every(at => entries[at - offset].kind === "other");
-}
-
-/// A duration: "48s", "1m 12s", "2h 5m".
-export function duration(ms: number) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  return `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
 }
 
 /// A thought's line once it ended: "Thought for 12s", or "Thought" when
