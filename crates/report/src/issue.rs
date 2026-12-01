@@ -131,7 +131,7 @@ pub fn find_gh() -> Option<PathBuf> {
 
 pub async fn gh_signed_in(gh: &Path) -> bool {
     let mut command = Command::new(gh);
-    command
+    no_console(&mut command)
         .args(["auth", "status", "--hostname", "github.com"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -164,7 +164,7 @@ pub async fn open_issue(gh: &Path, issue: &Issue) -> Result<String, IssueError> 
 
 async fn create(gh: &Path, issue: &Issue, label: bool) -> Result<String, IssueError> {
     let mut command = Command::new(gh);
-    command
+    no_console(&mut command)
         .args(["issue", "create", "-R", REPO, "--title", &issue.title])
         .args(["--body-file", "-"]);
     if label {
@@ -198,6 +198,18 @@ async fn create(gh: &Path, issue: &Issue, label: bool) -> Result<String, IssueEr
         .map(str::to_string)
         .ok_or(IssueError::NoUrl)
 }
+
+/// Keeps `gh` from opening a console window on Windows when called from a
+/// GUI app.
+fn no_console(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+/// `CREATE_NO_WINDOW` from `winbase.h`.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[cfg(test)]
 #[path = "tests/issue.rs"]

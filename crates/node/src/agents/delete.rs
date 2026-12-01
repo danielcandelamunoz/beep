@@ -304,7 +304,7 @@ async fn end_process(pid: u32) -> Result<()> {
 /// Ends process `pid` and its children with `taskkill`.
 #[cfg(windows)]
 async fn end_process(pid: u32) -> Result<()> {
-    let status = tokio::process::Command::new("taskkill")
+    let status = tokio::process::Command::from(crate::process::background_command("taskkill"))
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .status()
         .await
