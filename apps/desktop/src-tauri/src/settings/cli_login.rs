@@ -282,7 +282,7 @@ async fn all_output(program: &Path, args: &[&str]) -> Result<String> {
 }
 
 async fn output(program: &Path, args: &[&str], stderr: Stdio) -> Result<std::process::Output> {
-    let run = Command::new(program)
+    let run = crate::platform::no_console(&mut Command::new(program))
         .args(args)
         .stdin(Stdio::null())
         .stderr(stderr)
