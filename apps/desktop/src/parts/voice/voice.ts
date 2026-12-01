@@ -30,6 +30,8 @@ interface Run {
   closed: boolean;
   /// The assistant turn a tool call sent and has not seen end, kept after a call timed out.
   turn: Turn | null;
+  /// The first ask's setup (reading the chat or starting one, then sending), which later asks wait for.
+  setup: Promise<Turn> | null;
   /// A turn that ended while no call waited on it: the next ask returns it first.
   late: AssistantProgress | null;
   /// The tool calls waiting on the assistant; each ends the call with what the model hears.
@@ -87,7 +89,7 @@ function sendPcm(r: Run, pcm: Int16Array) {
 
 async function open() {
   if (run) return;
-  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, late: null, waiters: new Set(), responseDone: false };
+  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, late: null, waiters: new Set(), responseDone: false };
   run = r;
   show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, muted: view.muted });
 
@@ -181,12 +183,12 @@ function remember(key: SessionKey) {
 function pickChat(n: 1 | 2 | 3 | 4 | 5) {
   const key = chats[n - 1];
   if (!key) return;
-  if (run) dropTurn(run);
+  if (run) leaveChat(run);
   show({ ...view, session: key });
 }
 
 function newChat() {
-  if (run) dropTurn(run);
+  if (run) leaveChat(run);
   show({ ...view, session: null });
 }
 
@@ -236,6 +238,12 @@ async function cancel(r: Run): Promise<string> {
   return failed ? `Could not cancel: ${failed.message}` : CANCELLED;
 }
 
+/// Ends the calls waiting on the old chat at once.
+function leaveChat(r: Run) {
+  dropTurn(r);
+  for (const end of [...r.waiters]) end(SWITCHED);
+}
+
 /// Stops watching the run's turn and forgets a result nobody took.
 function dropTurn(r: Run) {
   r.turn?.stop();
@@ -281,6 +289,8 @@ function watch(r: Run, key: OpenAgent, baseline: number, staleQuestion: number |
   };
 
   off = transcripts.subscribe(look);
+  // Held before the first look, which may settle the turn at once.
+  r.turn = turn;
   look();
 
   return turn;
@@ -307,6 +317,9 @@ async function ask(r: Run, text: string, answer: boolean): Promise<string> {
 /// The outcome of this ask: the turn that ran past an earlier deadline, the one a pending call
 /// waits on (steered), or a new one.
 async function serve(r: Run, text: string, answer: boolean): Promise<AssistantProgress> {
+  // A first ask still setting up decides the chat; this one joins its turn.
+  while (r.setup) await r.setup.catch(() => {});
+
   const late = r.late;
   if (late) {
     r.late = null;
@@ -320,12 +333,21 @@ async function serve(r: Run, text: string, answer: boolean): Promise<AssistantPr
     return running.outcome;
   }
 
+  const setup = begin(r, text, answer);
+  r.setup = setup;
+  const done = () => { if (r.setup === setup) r.setup = null; };
+  setup.then(done, done);
+
+  return (await setup).outcome;
+}
+
+/// Sends the first message of a turn, to the voice chat or a new one, and watches the turn.
+async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   const key = view.session;
   const page = key ? await readPage(key) : null;
+
   if (key && page && page.session.status !== "ended") {
-    const baseline = page.earlier + page.entries.length;
-    const turn = watch(r, key, baseline, page.session.question?.id ?? null);
-    r.turn = turn;
+    const turn = watch(r, key, page.earlier + page.entries.length, page.session.question?.id ?? null);
 
     try {
       await deliver(key, text, answer, page);
@@ -335,17 +357,15 @@ async function serve(r: Run, text: string, answer: boolean): Promise<AssistantPr
       throw error;
     }
 
-    return turn.outcome;
+    return turn;
   }
 
   const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]);
   const started = await startAssistant(text, pick, hosts, null);
   const chat = openOf(started.session);
   remember(chat);
-  const turn = watch(r, chat, 0, null);
-  r.turn = turn;
 
-  return turn.outcome;
+  return watch(r, chat, 0, null);
 }
 
 const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", where(key));
@@ -364,6 +384,7 @@ async function deliver(key: OpenAgent, text: string, answer: boolean, known?: Ag
   if (failed) throw new Error(`Could not reach the assistant: ${failed.message}`);
 }
 
+const SWITCHED = "Switched chats.";
 const ENDED = "The voice session ended.";
 
 export const voice = {
