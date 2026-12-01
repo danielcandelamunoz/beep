@@ -4,6 +4,7 @@
 import type { AgentSession, OpenAgent } from "./agents-state.ts";
 import { starters } from "./nesting-state.ts";
 import { transferSpeed } from "../agentpane/files-state.ts";
+import { isNewer } from "../../ui/format.ts";
 
 /// A move record (MoveView).
 export interface MoveRecord {
@@ -51,6 +52,9 @@ export interface MoveTarget {
   checkout: boolean;
   /// Its node is from before moves.
   old?: boolean;
+  /// The Antigravity it has installed and the one the session ran on, when
+  /// known: a conversation is not taken by an older one.
+  agy?: { here: string | null; from: string | null };
 }
 
 import { agentKind } from "./agent-kind.ts";
@@ -70,6 +74,7 @@ export function targetNote(t: MoveTarget, agents: readonly string[]): { note: st
   if (!t.checkout) return { note: "no checkout: import first", enabled: false, offline: false };
   const missing = agents.find(agent => !t.harnesses.includes(agent));
   if (missing) return { note: `no ${agentKind(missing).name} here`, enabled: false, offline: false };
+  if (agents.includes("agy") && t.agy?.here && t.agy.from && isNewer(t.agy.from, t.agy.here)) return { note: "update Antigravity here first", enabled: false, offline: false };
   if (!t.online) return { note: "offline: moves when it returns", enabled: true, offline: true };
   return { note: "folder ready", enabled: true, offline: false };
 }

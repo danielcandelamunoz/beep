@@ -16,6 +16,7 @@ import { sessionProject } from "../project/sessionproject.ts";
 import { placeOf } from "../../stores/agents/place.ts";
 import { invoke } from "../../ui/tauri.ts";
 import { latest, onShownChange, paneShown, STALE } from "../../ui/active.ts";
+import type { HarnessesView } from "../../stores/settings/providers-state.ts";
 import type { ProjectMachineRow } from "../../stores/project/projects-state.ts";
 
 /// `agents`: the harnesses the session uses, with a chat's threads.
@@ -139,6 +140,19 @@ async function toggle(s: AgentRow) {
   drawMove();
 }
 
+/// The Antigravity installed on `machineId`, or null when it has none or cannot be asked.
+async function agyOn(machineId: string): Promise<string | null> {
+  const view = await invoke<HarnessesView | null>("agent_harnesses", { machineId, refresh: false }).catch(() => null);
+  const agy = view?.harnesses.find(h => h.agent === "agy" && h.installed);
+  return agy?.version ?? null;
+}
+
+/// What each machine's Antigravity is, with the one `from` runs, for the session's move.
+async function agyVersions(from: string, ids: readonly string[]): Promise<Map<string, MoveTarget["agy"]>> {
+  const [source, ...found] = await Promise.all([from, ...ids].map(agyOn));
+  return new Map(ids.map((id, i) => [id, { here: found[i], from: source }]));
+}
+
 /// The machines of the mesh the session could go to, with what each has.
 async function targets(s: AgentRow): Promise<MoveTarget[]> {
   const project = sessionProject(s)?.name;
@@ -154,6 +168,7 @@ async function targets(s: AgentRow): Promise<MoveTarget[]> {
   const takes = await Promise.all(others.map(m => m.online ? probe(invoke<boolean>("session_move_probe", { machineId: m.id }), true) : Promise.resolve(true)));
   // An Antigravity session moves only between nodes that know how.
   const needsAgy = s.agent === "agy";
+  const agy = needsAgy ? await agyVersions(s.machine_id, others.filter(m => m.online).map(m => m.id)) : new Map<string, MoveTarget["agy"]>();
   const sourceOld = needsAgy && !hosts.find(h => h.machine_id === s.machine_id)?.moves_agy;
   return others.map((m, i) => ({
     id: m.id,
@@ -161,6 +176,7 @@ async function targets(s: AgentRow): Promise<MoveTarget[]> {
     online: m.online,
     harnesses: hosts.find(h => h.machine_id === m.id)?.agents ?? [],
     checkout: !!m.folder,
+    agy: agy.get(m.id),
     old: !takes[i] || sourceOld || (needsAgy && !hosts.find(h => h.machine_id === m.id)?.moves_agy),
   }));
 }
@@ -168,9 +184,10 @@ async function targets(s: AgentRow): Promise<MoveTarget[]> {
 /// The machines a chat could go to: those online whose node moves chats.
 async function chatTargets(s: AgentRow, agents: readonly string[]): Promise<MoveTarget[]> {
   const hosts = await ensureAgentHosts().catch(() => [] as AgentHost[]);
+  const agy = agents.includes("agy") ? await agyVersions(s.machine_id, hosts.filter(h => h.machine_id !== s.machine_id).map(h => h.machine_id)) : new Map<string, MoveTarget["agy"]>();
   const agyOld = agents.includes("agy") && !hosts.find(h => h.machine_id === s.machine_id)?.moves_agy;
   return hosts.filter(h => h.machine_id !== s.machine_id).map(h => ({
-    id: h.machine_id, name: h.machine_name, online: true, harnesses: h.agents, checkout: true, old: !h.moves_chats || agyOld || (agents.includes("agy") && !h.moves_agy),
+    id: h.machine_id, name: h.machine_name, online: true, harnesses: h.agents, checkout: true, agy: agy.get(h.machine_id), old: !h.moves_chats || agyOld || (agents.includes("agy") && !h.moves_agy),
   }));
 }
 

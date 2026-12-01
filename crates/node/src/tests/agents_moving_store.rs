@@ -183,7 +183,7 @@ mod agy_conversations {
     }
 
     #[test]
-    fn a_conversation_of_another_folder_is_left_as_it_is() {
+    fn a_conversation_whose_folder_cannot_be_found_is_refused_and_left_as_it_is() {
         let dir = TempDir::new().expect("a temp folder");
         let path = dir.path().join("c1.db");
         conversation(&path);
@@ -193,12 +193,41 @@ mod agy_conversations {
             new: PathBuf::from("/work/app"),
         };
 
-        agy::relocate(&path, &elsewhere).expect("refiled");
-
+        let error = agy::relocate(&path, &elsewhere).expect_err("refused");
+        assert!(error.to_string().contains("update Beep"), "{error}");
         assert_eq!(
             column(&path, "SELECT data FROM trajectory_metadata_blob"),
             before
         );
+
+        // A layout with no workspace fields where they were.
+        let strange = Blob {
+            space: None,
+            top: String::new(),
+            unknown: b"x".to_vec(),
+            note: OLD.to_owned(),
+        };
+        Connection::open(&path)
+            .expect("opened")
+            .execute(
+                "UPDATE trajectory_metadata_blob SET data = ?1",
+                [strange.encode_to_vec()],
+            )
+            .expect("a new layout");
+        assert!(agy::relocate(&path, &folders()).is_err());
+    }
+
+    #[test]
+    fn the_same_folder_needs_no_change() {
+        let dir = TempDir::new().expect("a temp folder");
+        let path = dir.path().join("c1.db");
+        conversation(&path);
+        let same = Folders {
+            old: PathBuf::from("/work/app"),
+            new: PathBuf::from("/work/app"),
+        };
+
+        agy::relocate(&path, &same).expect("nothing to do");
     }
 
     #[test]

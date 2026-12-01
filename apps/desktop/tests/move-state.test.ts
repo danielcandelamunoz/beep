@@ -23,6 +23,16 @@ test("the menu says why a machine cannot take the session", () => {
   assert.equal(targetNote(target({ old: true }), ["codex"]).enabled, false);
 });
 
+test("an Antigravity session waits for a target whose Antigravity is older", () => {
+  const agy = (here: string | null, from: string | null) => target({ harnesses: ["agy"], agy: { here, from } });
+  assert.deepEqual(targetNote(agy("1.5.20", "1.5.21"), ["agy"]), { note: "update Antigravity here first", enabled: false, offline: false });
+  assert.equal(targetNote(agy("1.5.21", "1.5.21"), ["agy"]).enabled, true);
+  assert.equal(targetNote(agy("1.6.0", "1.5.21"), ["agy"]).enabled, true);
+  assert.equal(targetNote(agy(null, "1.5.21"), ["agy"]).enabled, true);
+  assert.equal(targetNote(agy("1.5.20", null), ["agy"]).enabled, true);
+  assert.equal(targetNote({ ...agy("1.5.20", "1.5.21"), harnesses: ["codex"] }, ["codex"]).enabled, true);
+});
+
 test("a machine with no checkout is named before one that is offline", () => {
   assert.equal(targetNote(target({ checkout: false, online: false }), ["codex"]).note, "no checkout: import first");
 });

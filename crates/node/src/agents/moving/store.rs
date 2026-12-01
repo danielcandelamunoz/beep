@@ -610,7 +610,7 @@ pub(super) mod flsh {
 
 pub(super) mod agy {
     use crate::agents::moving::store::{Folders, Stored, aside_name, decode, encode};
-    use anyhow::{Context, Result};
+    use anyhow::{Context, Result, ensure};
     use beep_proto::SessionId;
     use prost::encoding::{WireType, decode_key, decode_varint, encode_key, encode_varint};
     use rusqlite::{Connection, OpenFlags, params};
@@ -728,8 +728,9 @@ pub(super) mod agy {
         )?;
         conn.busy_timeout(Duration::from_secs(5))?;
         let tx = conn.transaction()?;
+        let mut filed = false;
 
-        for place in &PLACES {
+        for (at, place) in PLACES.iter().enumerate() {
             let rows = tx
                 .prepare(place.select)?
                 .query_map([], |row| {
@@ -743,8 +744,17 @@ pub(super) mod agy {
                     continue;
                 };
                 tx.execute(place.update, params![moved, key])?;
+                filed |= at == 0;
             }
         }
+
+        // The conversation's own record names its folder: when no such field
+        // changed, Antigravity stores it some other way and the session
+        // would resume in the old folder.
+        ensure!(
+            filed || folders.old == folders.new,
+            "Antigravity changed how it stores conversations; update Beep to move this session"
+        );
 
         tx.commit().context("saving the conversation's new folder")
     }
