@@ -3,7 +3,7 @@
 
 use super::super::gitdir::BranchTip;
 use super::super::{
-    gitdir::{Checkout, Oid, Repo},
+    gitdir::{Checkout, IncomingLfs, LfsOid, Oid, Repo},
     map::{Entry, Replica},
     parts::STALL,
     project::Shared,
@@ -21,6 +21,8 @@ use tokio::{io::AsyncWriteExt, task::spawn_blocking, time::timeout};
 const FIRST_CHUNK: Duration = Duration::from_secs(300);
 /// The largest Git pack one transfer takes.
 const MAX_PACK: u64 = 2 << 30;
+/// The most LFS objects one request asks for.
+pub(super) const MAX_LFS_OIDS: usize = 1000;
 
 /// Sent as compact msgpack, like the node link, so a field is added only at
 /// the end with `#[serde(default)]`. The same goes for `Reply`.
@@ -60,6 +62,9 @@ pub(super) enum Request {
         #[serde(default)]
         haves: Vec<Oid>,
     },
+    /// The Git LFS objects of commits just received. Older peers do not
+    /// know it, and the puller's Git LFS asks its server instead.
+    LfsObjects { project: String, oids: Vec<LfsOid> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,6 +101,11 @@ pub(super) enum Reply {
     Branches {
         tips: Vec<BranchTip>,
     },
+    /// Starts an LFS object, whose content follows in `GitChunk`s; one this
+    /// peer lacks is left out. `GitDone` ends them all.
+    LfsObject {
+        oid: LfsOid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -131,6 +141,7 @@ pub(super) async fn receive_objects(
     let mut haves = haves.into_iter();
     let have = haves.next();
     let haves = haves.collect();
+    let had = have;
     let request = match scope {
         ObjectScope::Checkout => Request::GitObjects {
             project: shared.name().to_owned(),
@@ -188,7 +199,76 @@ pub(super) async fn receive_objects(
     drop(file);
     // Indexing runs to its end even when the pull is dropped meanwhile, so
     // Git never leaves a half-written pack of its own.
-    spawn_blocking(move || repo.index_pack(&pack)).await?
+    let missing = spawn_blocking(move || -> Result<_> {
+        repo.index_pack(&pack)?;
+        Ok(repo.lfs_missing(had, commit))
+    })
+    .await??;
+
+    // Git LFS on this machine asks its server for whatever is still missing.
+    if let Err(e) = receive_lfs(connection, shared, missing).await {
+        log::info!("{}: Git LFS objects did not come: {e:#}", shared.name());
+    }
+
+    Ok(())
+}
+
+async fn receive_lfs(connection: &Connection, shared: &Shared, missing: Vec<LfsOid>) -> Result<()> {
+    for oids in missing.chunks(MAX_LFS_OIDS) {
+        let (send, recv) = timeout(OPEN_TIMEOUT, connection.open_bi())
+            .await
+            .context("The Git LFS transfer did not start")??;
+        let (mut tx, mut rx) = link(send, recv);
+        tx.send(&Request::LfsObjects {
+            project: shared.name().to_owned(),
+            oids: oids.to_vec(),
+        })
+        .await?;
+
+        let mut incoming = None;
+
+        loop {
+            let reply = timeout(STALL, rx.recv::<Reply>())
+                .await
+                .context("The Git LFS transfer stalled")??;
+
+            match reply {
+                Some(Reply::LfsObject { oid }) if oids.contains(&oid) => {
+                    finish_lfs(incoming.take()).await?;
+                    let root = shared.root().to_owned();
+                    incoming = Some(
+                        spawn_blocking(move || {
+                            Repo::open(&root)
+                                .context("Git checkout is unavailable")?
+                                .incoming_lfs(oid)
+                        })
+                        .await??,
+                    );
+                }
+                Some(Reply::GitChunk { bytes }) => {
+                    incoming
+                        .as_mut()
+                        .context("Git LFS content without its object")?
+                        .write(&bytes)
+                        .await?
+                }
+                Some(Reply::GitDone) => break,
+                Some(Reply::Refused { message }) => bail!("{message}"),
+                _ => bail!("The peer did not complete the Git LFS objects"),
+            }
+        }
+
+        finish_lfs(incoming).await?;
+    }
+
+    Ok(())
+}
+
+async fn finish_lfs(incoming: Option<IncomingLfs>) -> Result<()> {
+    match incoming {
+        Some(incoming) => incoming.finish().await,
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

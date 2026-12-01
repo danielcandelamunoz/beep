@@ -1040,6 +1040,14 @@ async fn git_lfs_files_arrive_without_a_server_that_has_them() {
     b.sync_with(&a).await;
     in_step(&a, &b).await;
     assert_eq!(read(&b.path("Game/Door.uasset")), Some(asset));
+
+    // A later commit's LFS files come the same way.
+    let later = data(24 * 1024, 9);
+    write(&a.path("Game/Wall.uasset"), &later);
+    git(&a.folder(), &["add", "-A"]);
+    git(&a.folder(), &["commit", "-q", "-m", "another asset"]);
+    in_step(&a, &b).await;
+    assert_eq!(read(&b.path("Game/Wall.uasset")), Some(later));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -31,10 +31,12 @@ use super::disk::{Found, Stat};
 use crate::fs::paths;
 
 mod branches;
+mod lfs;
 mod recovery;
 mod seed;
 
 pub(super) use branches::BranchTip;
+pub(super) use lfs::{IncomingLfs, LfsOid};
 
 pub(super) const GIT: &str = ".git";
 /// The start of the name of a folder that holds a pack while it arrives.

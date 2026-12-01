@@ -2,11 +2,11 @@
 
 use super::{
     branches,
-    wire::{ObjectScope, ObjectWant, Reply, Request},
+    wire::{MAX_LFS_OIDS, ObjectScope, ObjectWant, Reply, Request},
 };
 use crate::files::sync::{
     Syncs,
-    gitdir::{self, Repo},
+    gitdir::{self, LfsOid, Repo},
 };
 use anyhow::{Context, Result, bail};
 use beep_proto::node::{LinkRx, LinkTx, link};
@@ -144,6 +144,9 @@ async fn serve(syncs: Syncs, peer: iroh::EndpointId, mut tx: LinkTx, mut rx: Lin
                 },
             )
             .await;
+        }
+        Some(Request::LfsObjects { project, oids }) => {
+            return serve_lfs(&syncs, peer, &project, &mut tx, oids).await;
         }
         None => return Ok(()),
     };
@@ -379,6 +382,63 @@ async fn serve_objects(
 
     if !child.wait().await?.success() {
         bail!("Git could not create the object pack");
+    }
+
+    tx.send(&Reply::GitDone).await
+}
+
+/// Sends each of `oids` this machine has, in chunks after its name.
+async fn serve_lfs(
+    syncs: &Syncs,
+    peer: iroh::EndpointId,
+    project: &str,
+    tx: &mut LinkTx,
+    oids: Vec<LfsOid>,
+) -> Result<()> {
+    let Some(shared) = syncs
+        .project(project)
+        .filter(|shared| shared.has_peer(&peer) && syncs.allows(&peer))
+    else {
+        return tx
+            .send(&Reply::Refused {
+                message: "This project is not shared with this peer.".into(),
+            })
+            .await;
+    };
+    let root = shared.root().to_owned();
+    let paths = spawn_blocking(move || -> Result<Vec<_>> {
+        let repo = Repo::open(&root).context("Git checkout is unavailable")?;
+        Ok(oids
+            .into_iter()
+            .take(MAX_LFS_OIDS)
+            .map(|oid| (oid, repo.lfs_path(oid)))
+            .collect())
+    })
+    .await??;
+    let mut buffer = vec![0; 64 * 1024];
+
+    for (oid, path) in paths {
+        let Ok(mut file) = tokio::fs::File::open(&path).await else {
+            continue;
+        };
+        tx.send(&Reply::LfsObject { oid }).await?;
+
+        loop {
+            let n = file.read(&mut buffer).await?;
+
+            if n == 0 {
+                break;
+            }
+
+            if !syncs.allows(&peer) || !shared.has_peer(&peer) || shared.is_stopped() {
+                bail!("Project sharing stopped");
+            }
+
+            tx.send(&Reply::GitChunk {
+                bytes: buffer[..n].to_vec(),
+            })
+            .await?;
+        }
     }
 
     tx.send(&Reply::GitDone).await
