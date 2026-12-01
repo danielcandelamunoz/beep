@@ -15,6 +15,27 @@ fn only_what_means_the_same_everywhere_travels() {
         ),
         (".git/objects/pack/pack-0a1b.pack", Some(Kind::Object)),
         (".git/objects/pack/pack-0a1b.idx", Some(Kind::Object)),
+        (
+            ".git/lfs/objects/e7/78/e778ae087305a34cd6957fcf9b29670f0a2a01be96bad89c79b83286496ec45f",
+            Some(Kind::Object),
+        ),
+        (
+            ".git/lfs/objects/aa/78/e778ae087305a34cd6957fcf9b29670f0a2a01be96bad89c79b83286496ec45f",
+            None,
+        ),
+        (
+            ".git/lfs/objects/e7/78/e778ae087305a34cd6957fcf9b29670f0a2a01be96bad89c79b83286496ec45f.tmp",
+            None,
+        ),
+        (
+            ".git/lfs/tmp/e778ae087305a34cd6957fcf9b29670f0a2a01be96bad89c79b83286496ec45f",
+            None,
+        ),
+        (
+            ".git/lfs/incomplete/e778ae087305a34cd6957fcf9b29670f0a2a01be96bad89c79b83286496ec45f",
+            None,
+        ),
+        (".git/lfs/logs/20261201T164550.log", None),
         // Temporary, a lock, or a cache that names this machine's packs.
         (".git/objects/ab/tmp_obj_x", None),
         (".git/objects/pack/tmp_pack_x", None),
@@ -40,6 +61,22 @@ fn only_what_means_the_same_everywhere_travels() {
         ("HEAD", None),
     ] {
         assert_eq!(kind(path), want, "{path}");
+    }
+}
+
+#[test]
+fn the_walk_reaches_lfs_objects_only() {
+    for (path, want) in [
+        (".git/lfs", true),
+        (".git/lfs/objects", true),
+        (".git/lfs/objects/e7", true),
+        (".git/lfs/objects/e7/78", true),
+        (".git/lfs/objects/e7/78/00", false),
+        (".git/lfs/objects/tmp", false),
+        (".git/lfs/tmp", false),
+        (".git/lfs/logs", false),
+    ] {
+        assert_eq!(walks(path), want, "{path}");
     }
 }
 

@@ -1013,6 +1013,35 @@ async fn synced_repo() -> (Node, Node) {
     (a, b)
 }
 
+/// Whether git runs the Git LFS filter here, as `git lfs install` sets up.
+fn has_lfs_filter(dir: &Path) -> bool {
+    try_git(dir, &["config", "--get", "filter.lfs.process"])
+        .status
+        .success()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn git_lfs_files_arrive_without_a_server_that_has_them() {
+    let a = Node::new().await;
+    let b = Node::new().await;
+    new_repo(&a);
+    if !has_lfs_filter(&a.folder()) {
+        eprintln!("skipped: git lfs install has not set up its filter here");
+        return;
+    }
+    git(&a.folder(), &["lfs", "track", "*.uasset"]);
+    let asset = data(16 * 1024, 7);
+    write(&a.path("Game/Door.uasset"), &asset);
+    git(&a.folder(), &["add", "-A"]);
+    git(&a.folder(), &["commit", "-q", "-m", "an asset"]);
+    assert!(read(&a.path("Game/Door.uasset")).is_some_and(|got| got == asset));
+
+    a.sync_with(&b).await;
+    b.sync_with(&a).await;
+    in_step(&a, &b).await;
+    assert_eq!(read(&b.path("Game/Door.uasset")), Some(asset));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn git_copies_once_then_peer_commits_sync_and_staging_stays_local() {
     let a = Node::new().await;

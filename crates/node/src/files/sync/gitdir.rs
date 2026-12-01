@@ -3,7 +3,9 @@
 //! names is copied, with each kind handled separately:
 //!
 //! - Objects are content-addressed and only ever add up. A peer's delete (its
-//!   `git gc`) does not touch them here; this machine's own gc does.
+//!   `git gc`) does not touch them here; this machine's own gc does. Git LFS
+//!   objects count too: the checkout's LFS files are made from them, which
+//!   otherwise asks a server that may not have them.
 //! - Refs are not files: they are read from git, packed or not, and written
 //!   through git. Their value travels in the list itself.
 //! - `HEAD` follows the working tree, the last writer winning.
@@ -74,6 +76,10 @@ pub(super) fn kind(path: &str) -> Option<Kind> {
         return is_ref_name(name).then_some(Kind::Ref);
     }
 
+    if let Some(object) = rest.strip_prefix("lfs/objects/") {
+        return is_lfs_object(object).then_some(Kind::Object);
+    }
+
     let object = rest.strip_prefix("objects/")?;
 
     if let Some(pack) = object.strip_prefix("pack/") {
@@ -86,6 +92,18 @@ pub(super) fn kind(path: &str) -> Option<Kind> {
     let (folder, name) = object.split_once('/')?;
     (folder.len() == 2 && is_hex(folder) && name.len() >= 38 && is_hex(name))
         .then_some(Kind::Object)
+}
+
+/// `ab/cd/abcd…`, where Git LFS keeps the object named by its SHA-256.
+fn is_lfs_object(path: &str) -> bool {
+    let mut parts = path.split('/');
+    let (Some(first), Some(second), Some(oid), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+
+    oid.len() == 64 && is_hex(oid) && oid.get(..2) == Some(first) && oid.get(2..4) == Some(second)
 }
 
 /// A ref that means the same on every machine: not git's own per-worktree
@@ -104,12 +122,21 @@ pub(super) fn walks(path: &str) -> bool {
         return path == GIT;
     };
 
-    if rest == "info" || rest == "objects" || rest == "refs" {
+    if matches!(rest, "info" | "objects" | "refs" | "lfs" | "lfs/objects") {
         return true;
     }
 
     if let Some(name) = rest.strip_prefix("refs/") {
         return is_ref_name(name);
+    }
+
+    if let Some(folder) = rest.strip_prefix("lfs/objects/") {
+        return folder
+            .split('/')
+            .try_fold(0, |depth, part| {
+                (part.len() == 2 && is_hex(part)).then_some(depth + 1)
+            })
+            .is_some_and(|depth| depth <= 2);
     }
 
     rest.strip_prefix("objects/")
@@ -132,7 +159,8 @@ pub(super) fn is_ref(path: &str) -> bool {
 /// Whether a change under `path` is left for a later scan. Objects come before
 /// the ref that names them, and `git gc` rewrites packs in bursts.
 pub(super) fn is_quiet(path: &str) -> bool {
-    path.replace('\\', "/").starts_with(".git/objects")
+    let path = path.replace('\\', "/");
+    path.starts_with(".git/objects") || path.starts_with(".git/lfs/objects")
 }
 
 /// Whether a change at `path` means a ref moved, though the file never syncs.
