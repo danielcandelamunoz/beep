@@ -94,6 +94,7 @@ fn keys_keep_their_released_wire_names() {
         ("settings/editor", Key::Editor),
         ("settings/docker", Key::Docker),
         ("settings/dictation", Key::Dictation),
+        ("settings/voice", Key::Voice),
         (
             "instructions/1793000000000.a",
             Key::InstructionVersion("1793000000000.a".into()),

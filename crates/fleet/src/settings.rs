@@ -16,6 +16,7 @@ use beep_proto::{
     node::harness::{AutoCompact, HarnessConfig, HarnessDriver, ModelCompact},
     node::mesh_state::{
         AssistantSettings, DictationSettings, DockerSettings, EditorSettings, SkillSync,
+        VoiceSettings,
     },
 };
 use iroh::EndpointId;
@@ -420,6 +421,15 @@ impl Desk {
         }
 
         write(&self.mesh, Key::Dictation, Some(settings)).await
+    }
+
+    /// Live voice mode provider and voices shared across desktops.
+    pub fn voice(&self) -> VoiceSettings {
+        read::<VoiceSettings>(&self.mesh, &Key::Voice).unwrap_or_default()
+    }
+
+    pub async fn save_voice(&self, settings: &VoiceSettings) -> Result<()> {
+        write(&self.mesh, Key::Voice, Some(settings)).await
     }
 
     /// Every saved version with its key, oldest first.

@@ -73,6 +73,36 @@ wire_structs! {
         pub enabled: bool,
         pub model: Option<String>,
     }
+
+    /// `settings/voice`: the live voice mode provider and voices. `provider` is `None` until
+    /// picked, which uses the first provider with a saved key.
+    #[derive(Default)]
+    #[serde(default)]
+    pub struct VoiceSettings {
+        pub provider: Option<VoiceProvider>,
+        pub openai_voice: Option<String>,
+        pub gemini_model: Option<String>,
+        pub gemini_voice: Option<String>,
+        pub elevenlabs_agent: Option<String>,
+        pub elevenlabs_voice: Option<String>,
+    }
+}
+
+/// A live voice mode provider. Serializes as `openai`, `gemini` and `elevenlabs`, like the
+/// matching `ApiKey` names.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display, strum::EnumString,
+)]
+#[strum(serialize_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceProvider {
+    #[strum(serialize = "openai")]
+    #[serde(rename = "openai")]
+    OpenAi,
+    Gemini,
+    #[strum(serialize = "elevenlabs")]
+    #[serde(rename = "elevenlabs")]
+    ElevenLabs,
 }
 
 /// `skill-library/<name>`: a library of agent skills from a Git repository, the commit every
@@ -326,6 +356,7 @@ impl StateValue for AssistantSettings {}
 impl StateValue for EditorSettings {}
 impl StateValue for DockerSettings {}
 impl StateValue for DictationSettings {}
+impl StateValue for VoiceSettings {}
 impl StateValue for SkillLibrary {}
 impl StateValue for ProjectSkills {}
 impl StateValue for ProjectSyncSettings {}

@@ -26,6 +26,8 @@ pub enum Key {
     Docker,
     /// Voice dictation preferences shared across desktops and phones: `settings/dictation`.
     Dictation,
+    /// Live voice mode provider and voices: `settings/voice`.
+    Voice,
     /// One saved version of the user's instructions: `instructions/<ms>.<id>`.
     InstructionVersion(String),
     /// A terminal kept running on a machine: `terminal/<id>`.
@@ -80,6 +82,7 @@ impl fmt::Display for Key {
             Key::Editor => f.write_str("settings/editor"),
             Key::Docker => f.write_str("settings/docker"),
             Key::Dictation => f.write_str("settings/dictation"),
+            Key::Voice => f.write_str("settings/voice"),
             Key::InstructionVersion(n) => write!(f, "instructions/{n}"),
             Key::Terminal(n) => write!(f, "terminal/{n}"),
             Key::SessionMove(n) => write!(f, "session-move/{n}"),
@@ -131,6 +134,10 @@ impl FromStr for Key {
 
         if s == "settings/dictation" {
             return Ok(Key::Dictation);
+        }
+
+        if s == "settings/voice" {
+            return Ok(Key::Voice);
         }
 
         let (kind, name) = s.split_once('/').ok_or_else(bad)?;

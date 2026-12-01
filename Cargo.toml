@@ -63,7 +63,7 @@ dirs = "7"
 dunce = "1"
 fastrand = "2"
 flashmind-tools = { version = "0.3.8", default-features = false }
-flashmind-llm = { version = "0.3.8", default-features = false, features = ["elevenlabs-realtime", "mistral-realtime"] }
+flashmind-llm = { version = "0.3.8", default-features = false, features = ["elevenlabs-realtime", "mistral-realtime", "openai-realtime"] }
 flashmind-types = "0.3.5"
 flate2 = "1"
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
@@ -215,3 +215,9 @@ opt-level = 3
 
 [profile.dev.package.zlib-rs]
 opt-level = 3
+
+# Removed once flashmind-llm publishes the voice module.
+[patch.crates-io]
+flashmind-llm = { path = "../../../flashmind/.worktrees/voice-realtime/flashmind-llm" }
+flashmind-tools = { path = "../../../flashmind/.worktrees/voice-realtime/flashmind-tools" }
+flashmind-types = { path = "../../../flashmind/.worktrees/voice-realtime/flashmind-types" }

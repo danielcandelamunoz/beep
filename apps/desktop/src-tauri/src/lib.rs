@@ -83,6 +83,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .manage(chat::dictation::Dictations::default())
+        .manage(chat::voice::Voices::default())
         .manage(Arc::new(chat::local_dictation::LocalDictation::default()))
         .manage(chat::mic_media::system());
     #[cfg(target_os = "windows")]
@@ -176,6 +177,8 @@ pub fn run() {
                 app.state::<machines::devices::Attached>().clear(label);
                 #[cfg(desktop)]
                 app.state::<chat::dictation::Dictations>().clear(label);
+                #[cfg(desktop)]
+                app.state::<chat::voice::Voices>().clear(label);
                 #[cfg(desktop)]
                 chat::mic_media::clear_window(&app.state::<chat::mic_media::SystemMic>(), label);
                 app.state::<center::Pending>().clear(label);
@@ -547,6 +550,20 @@ pub fn run() {
             settings::editor_settings_save,
             settings::dictation_settings_get,
             settings::dictation_settings_save,
+            #[cfg(desktop)]
+            chat::voice::voice_settings_get,
+            #[cfg(desktop)]
+            chat::voice::voice_settings_save,
+            #[cfg(desktop)]
+            chat::voice::voice_start,
+            #[cfg(desktop)]
+            chat::voice::voice_audio,
+            #[cfg(desktop)]
+            chat::voice::voice_tool_result,
+            #[cfg(desktop)]
+            chat::voice::voice_interrupted,
+            #[cfg(desktop)]
+            chat::voice::voice_stop,
             settings::skill_sync::skill_sync_get,
             settings::skill_sync::skill_sync_set,
             settings::skill_sync::project_sync_get,
