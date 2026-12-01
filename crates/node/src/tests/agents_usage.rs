@@ -187,8 +187,52 @@ async fn read_plans_if_due_enforces_min_gap_across_streams() {
     let gap = Duration::from_secs(300);
 
     let first = usage.read_plans_if_due(gap);
-    assert_eq!(first, gap);
+    assert_eq!(first, None);
 
     let second = usage.read_plans_if_due(gap);
-    assert!(second < gap && !second.is_zero());
+    assert!(matches!(second, Some(wait) if wait < gap && !wait.is_zero()));
+}
+
+#[test]
+fn activity_and_turns_wake_the_plan_timer_and_codex_windows_keep_plan_name() {
+    let hub = UsageHub::default();
+    let mut wakes = hub.plan_wakes();
+    watched::read_and_update(&mut wakes, |_| ());
+
+    hub.note_activity();
+    assert!(wakes.has_changed().unwrap());
+    watched::read_and_update(&mut wakes, |_| ());
+
+    hub.record(TurnUsage::default());
+    assert!(wakes.has_changed().unwrap());
+
+    let codex = (AgentSlug::CODEX, None);
+    hub.update_plan_windows(
+        &codex,
+        Some("pro".into()),
+        vec![LimitWindow {
+            minutes: 300,
+            used_percent: 15.0,
+            resets_at: Some(100),
+            scope: None,
+        }],
+        10,
+    );
+    // A rolling update without planType preserves the previously observed plan name.
+    hub.update_plan_windows(
+        &codex,
+        None,
+        vec![LimitWindow {
+            minutes: 300,
+            used_percent: 25.0,
+            resets_at: Some(100),
+            scope: None,
+        }],
+        20,
+    );
+    let plans = hub.plans();
+    let plan = watched::read(&plans, |plans| plans[&codex].clone());
+    assert_eq!(plan.plan.as_deref(), Some("pro"));
+    assert_eq!(plan.windows[0].used_percent, 25.0);
+    assert_eq!(plan.at, 20);
 }

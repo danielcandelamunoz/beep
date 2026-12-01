@@ -6,10 +6,13 @@
 //! stream still owing a plan is kept as a [`PlanFollow`] until the node sends it.
 
 use crate::{
+    alerts::{each_machine, relinked},
     desk::Desk,
-    error::Result,
-    usage_cache::{PlanFollow, Replies, Said, Session, absorb, plan_limits},
+    error::{FleetError, Result},
+    machines::Machines,
+    usage_cache::{PlanFollow, Replies, Said, Session, UsageCache, absorb, plan_limits},
 };
+use beep_mesh::{Mesh, MeshError, RETRY};
 use beep_projects::imports::records::{ImportRow, imported_project_of};
 use beep_proto::{
     AccountName, AgentSlug, AgentTokens, HarnessBill, ModelId, ModelSpend, PlanLimits, ProjectBill,
@@ -18,6 +21,7 @@ use beep_proto::{
         agent::{SESSIONS_PROTOCOL, SessionsReply, SessionsRequest},
         usage::HourSpend,
     },
+    watched,
 };
 use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone};
 use futures::{StreamExt, future::join_all};
@@ -25,9 +29,17 @@ use iroh::EndpointId;
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
     time::Duration,
 };
-use tokio::time::{Instant, timeout};
+use tokio::{
+    select,
+    sync::{Notify, watch},
+    time::{Instant, timeout},
+};
+
+/// How long a usage stream stays open before a subsequent error logs again.
+const HELD: Duration = Duration::from_secs(30);
 
 /// Upper bound on listening to a trickling node in one pass before continuing in the background.
 const MAX_LISTEN: Duration = Duration::from_secs(6);
@@ -210,6 +222,128 @@ impl Desk {
             week: bill(&rows(week)),
             month: bill(&rows(month)),
             historical: historical_rows(said, &imports),
+        }
+    }
+}
+
+/// Keeps one `FollowUsage` stream open to every online code host of `mesh`, absorbing every
+/// `PlanUsage` and `SessionSpend` into `cache` and waking `dirty` whenever new data arrives.
+/// Bumping `refresh` sends `RefreshPlanUsage` on every open stream.
+pub(crate) async fn follow_mesh(
+    machines: Arc<Machines>,
+    mesh: Mesh,
+    cache: Arc<UsageCache>,
+    dirty: Arc<Notify>,
+    refresh: watch::Receiver<u64>,
+) {
+    each_machine(&mesh, |id| {
+        tokio::spawn(follow_machine(
+            machines.clone(),
+            mesh.clone(),
+            id,
+            cache.clone(),
+            dirty.clone(),
+            refresh.clone(),
+        ))
+    })
+    .await;
+}
+
+#[tracing::instrument(skip_all, fields(peer = %id.fmt_short()))]
+async fn follow_machine(
+    machines: Arc<Machines>,
+    mesh: Mesh,
+    id: EndpointId,
+    cache: Arc<UsageCache>,
+    dirty: Arc<Notify>,
+    mut refresh: watch::Receiver<u64>,
+) {
+    let mut logged = None;
+
+    loop {
+        let started = Instant::now();
+        let mut replied = false;
+        let link = mesh.peer(id).map(|conn| conn.stable_id());
+
+        match stream_machine(
+            &machines,
+            &mesh,
+            id,
+            &cache,
+            &dirty,
+            &mut refresh,
+            &mut replied,
+        )
+        .await
+        {
+            Ok(()) | Err(FleetError::NotFound) => return,
+            Err(e) => {
+                let error = e.to_string();
+
+                if logged.as_ref() != Some(&error) {
+                    log::debug!("following usage from {}: {error}", mesh.name_of(id));
+                    logged = Some(error);
+                }
+            }
+        }
+
+        if replied || started.elapsed() >= HELD {
+            logged = None;
+        }
+
+        relinked(&mesh, id, link, RETRY).await;
+    }
+}
+
+async fn stream_machine(
+    machines: &Machines,
+    mesh: &Mesh,
+    id: EndpointId,
+    cache: &UsageCache,
+    dirty: &Notify,
+    refresh: &mut watch::Receiver<u64>,
+    replied: &mut bool,
+) -> Result<()> {
+    let client = machines.client(id).await?;
+    let (mut tx, mut rx) = client
+        .open(SESSIONS_PROTOCOL)
+        .await
+        .map_err(FleetError::from)?;
+    tx.send(&SessionsRequest::FollowUsage { history: true })
+        .await
+        .map_err(MeshError::Link)?;
+    // Mark current refresh generation seen; any bump from here on asks the node to reread plans.
+    watched::read_and_update(refresh, |_| ());
+
+    loop {
+        select! {
+            changed = refresh.changed() => {
+                if changed.is_err() {
+                    return Ok(());
+                }
+                watched::read_and_update(refresh, |_| ());
+                tx.send(&SessionsRequest::RefreshPlanUsage {})
+                    .await
+                    .map_err(MeshError::Link)?;
+            }
+            reply = rx.recv::<SessionsReply>() => {
+                let Some(reply) = reply.map_err(MeshError::Link)? else {
+                    return Err(MeshError::Link(anyhow::anyhow!("the machine ended the usage stream")).into());
+                };
+                *replied = true;
+
+                match reply {
+                    SessionsReply::PlanUsage { usage } => {
+                        cache.absorb_plan(id, mesh.name_of(id), usage);
+                        dirty.notify_one();
+                    }
+                    SessionsReply::SessionSpend { usage } => {
+                        cache.absorb_session(id, usage);
+                        dirty.notify_one();
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }

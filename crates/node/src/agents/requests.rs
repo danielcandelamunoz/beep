@@ -1027,18 +1027,39 @@ async fn send_usage(
         .await?;
     }
 
-    // One timer for the node's streams, reading the plans at once as the first begins.
+    // One timer for the node's streams: reads plans every `PLAN_EVERY`, and wakes early
+    // on tool, turn or log-spend activity (respecting `PLAN_REFRESH_GAP`).
     let _timer = usage.hub.timer(|| {
+        let mut wakes = usage.hub.plan_wakes();
+        watched::read_and_update(&mut wakes, |_| ());
         let usage = Arc::downgrade(usage);
 
         AbortOnDropHandle::new(tokio::spawn(async move {
+            let mut gap = PLAN_EVERY;
+
             loop {
                 let Some(usage) = usage.upgrade() else {
                     return;
                 };
-                let wait = usage.read_plans_if_due(PLAN_EVERY);
+                let wait = match usage.read_plans_if_due(gap) {
+                    None => {
+                        gap = PLAN_EVERY;
+                        PLAN_EVERY
+                    }
+                    Some(remaining) => remaining,
+                };
                 drop(usage);
-                sleep(wait).await;
+
+                tokio::select! {
+                    () = sleep(wait) => {}
+                    changed = wakes.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                        watched::read_and_update(&mut wakes, |_| ());
+                        gap = PLAN_REFRESH_GAP;
+                    }
+                }
             }
         }))
     });
@@ -1055,15 +1076,13 @@ async fn send_usage(
         false => (None, None),
     };
     let mut told = Reports::new();
+    let mut spend_primed = false;
 
     loop {
         tokio::select! {
             turn = turns.next() => {
                 tx.send(&SessionsReply::TurnUsage { usage: turn }).await?;
                 turns.sent();
-                // A finished turn used part of the plan: reread it now
-                // rather than at the next `PLAN_EVERY` tick.
-                usage.read_plans_if_due(PLAN_REFRESH_GAP);
             }
             Ok(()) = plans.changed() => {
                 let now = watched::read_and_update(&mut plans, Clone::clone);
@@ -1082,10 +1101,17 @@ async fn send_usage(
                     None => std::future::pending().await,
                 }
             } => {
+                let mut changed = false;
                 for (_, report) in now.iter().filter(|(of, report)| told.get(*of) != Some(*report)) {
                     tx.send(&SessionsReply::SessionSpend { usage: report.clone() }).await?;
+                    changed = true;
                 }
                 told = now;
+
+                if spend_primed && changed {
+                    usage.hub.note_activity();
+                }
+                spend_primed = true;
             }
             message = rx.recv::<SessionsRequest>() => match message {
                 Ok(Some(SessionsRequest::RefreshPlanUsage {})) => {

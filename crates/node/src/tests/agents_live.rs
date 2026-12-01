@@ -1028,6 +1028,49 @@ async fn flsh_session_tokens_are_counted_once_across_repeated_usage_updates() {
 }
 
 #[test]
+fn rate_limit_only_usage_updates_preserve_context_and_update_codex_plan() {
+    let usage = Arc::new(UsageHub::default());
+    let mut live = Live::new(
+        SessionInfo {
+            agent: "codex".into(),
+            ..SessionInfo::default()
+        },
+        Arc::default(),
+        usage.clone(),
+    );
+    live.apply(&update(json!({
+        "sessionUpdate": "usage_update",
+        "used": 1200,
+        "size": 200_000
+    })));
+    live.apply(&update(json!({
+        "sessionUpdate": "usage_update",
+        "used": 0,
+        "size": 0,
+        "_meta": {
+            "_codex/rateLimits": {
+                "rateLimits": {
+                    "planType": "pro",
+                    "primary": {"windowDurationMins": 300, "usedPercent": 45, "resetsAt": 999}
+                }
+            }
+        }
+    })));
+
+    assert_eq!(
+        live.info.context.as_ref().map(|c| (c.used, c.size)),
+        Some((1200, 200_000))
+    );
+    let plans = usage.plans();
+    let plan = beep_proto::watched::read(&plans, |plans| {
+        plans[&(beep_proto::AgentSlug::CODEX, None)].clone()
+    });
+    assert_eq!(plan.plan.as_deref(), Some("pro"));
+    assert_eq!(plan.windows.len(), 1);
+    assert_eq!(plan.windows[0].used_percent, 45.0);
+}
+
+#[test]
 fn tool_details_keep_the_name_arguments_and_result_across_updates() {
     let mut live = live();
     live.prompted("check the build later");

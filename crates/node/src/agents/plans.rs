@@ -265,10 +265,10 @@ fn claude_plan(usage: &Value, at: u64) -> Option<PlanUsage> {
     })
 }
 
-/// The plan in Codex's answer to `account/rateLimits/read`: `primary` and
-/// `secondary` windows, each `usedPercent` with `windowDurationMins` and
-/// `resetsAt` in Unix seconds.
-fn codex_plan(result: &Value, at: u64) -> Option<PlanUsage> {
+/// The plan in Codex's answer to `account/rateLimits/read` or
+/// `account/rateLimits/updated`: `primary` and `secondary` windows, each
+/// `usedPercent` with `windowDurationMins` and `resetsAt` in Unix seconds.
+pub(crate) fn codex_plan(result: &Value, at: u64) -> Option<PlanUsage> {
     let limits = &result["rateLimits"];
     let windows: Vec<LimitWindow> = ["primary", "secondary"]
         .iter()

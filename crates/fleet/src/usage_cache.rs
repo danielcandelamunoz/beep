@@ -228,6 +228,9 @@ pub(crate) struct Said {
 
 /// A report replaces the session's hours from `since` on.
 pub(crate) fn absorb(session: &mut Session, usage: SessionSpend) {
+    if !usage.cwd.is_empty() {
+        session.cwd = usage.cwd;
+    }
     session.historical = usage.historical;
     session.hours.retain(|(hour, _), _| *hour < usage.since);
 

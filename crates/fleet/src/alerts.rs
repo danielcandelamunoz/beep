@@ -273,7 +273,12 @@ fn link_of(mesh: &Mesh, id: EndpointId) -> Option<usize> {
 /// Waits `pause`, or less when `id` links on another connection than `link`,
 /// as a machine that restarted does: asks must reach the user at once. True
 /// when it did.
-async fn relinked(mesh: &Mesh, id: EndpointId, link: Option<usize>, pause: Duration) -> bool {
+pub(crate) async fn relinked(
+    mesh: &Mesh,
+    id: EndpointId,
+    link: Option<usize>,
+    pause: Duration,
+) -> bool {
     let mut updates = mesh.updates();
     let wait = sleep(pause);
     tokio::pin!(wait);

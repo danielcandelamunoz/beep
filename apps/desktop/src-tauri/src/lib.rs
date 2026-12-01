@@ -872,6 +872,10 @@ fn setup(
         app.state::<fleet::outbox::WindowOutbox>().forge(),
         forge_reads,
     ));
+    let usage_session = app.state::<Arc<beep_fleet::Session>>().inner().clone();
+    tauri::async_runtime::spawn(
+        usage_session.follow_usage(app.state::<fleet::outbox::WindowOutbox>().usage()),
+    );
     app.manage(machines::terminals::Attached::default());
     app.manage(machines::devices::Attached::default());
     app.state::<machines::this_mac::Machine>().start();

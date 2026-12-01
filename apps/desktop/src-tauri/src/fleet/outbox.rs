@@ -469,6 +469,8 @@ pub(crate) struct WindowOutbox {
     pub(crate) refresh: watch::Sender<()>,
     /// Whether a window wants the forge items, for `projects::git_items` to follow.
     pub(crate) forge: watch::Sender<bool>,
+    /// Whether a window holds the usage topic, for `beep_fleet::Session::follow_usage`.
+    pub(crate) usage: watch::Sender<bool>,
     pub(crate) controller: EndpointId,
     pub(crate) revision: AtomicU64,
 }
@@ -481,6 +483,7 @@ impl WindowOutbox {
             wants: watch::channel(Arc::default()).0,
             refresh: watch::channel(()).0,
             forge: watch::channel(false).0,
+            usage: watch::channel(false).0,
             controller,
             revision: AtomicU64::new(0),
         }
@@ -729,6 +732,7 @@ impl WindowOutbox {
             .flat_map(|window| &window.topics)
             .any(|interest| matches!(interest.topic.name(), "forge" | "*"));
         let wants = registry.wants();
+        let usage = wants.controller_held(&Topic::new("usage"));
         self.wants.send_if_modified(|held| {
             if **held == wants {
                 false
@@ -749,6 +753,11 @@ impl WindowOutbox {
         self.forge.send_if_modified(|held| {
             let changed = *held != forge;
             *held = forge;
+            changed
+        });
+        self.usage.send_if_modified(|held| {
+            let changed = *held != usage;
+            *held = usage;
             changed
         });
     }
@@ -933,6 +942,11 @@ impl WindowOutbox {
     /// Whether a window wants the forge items.
     pub(crate) fn forge(&self) -> watch::Receiver<bool> {
         self.forge.subscribe()
+    }
+
+    /// Whether a window holds the usage topic.
+    pub(crate) fn usage(&self) -> watch::Receiver<bool> {
+        self.usage.subscribe()
     }
 
     pub(crate) fn forget_queries(&self, machine: EndpointId, queries: &[events::Query]) {

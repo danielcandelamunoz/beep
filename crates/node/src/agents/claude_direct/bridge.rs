@@ -458,6 +458,11 @@ impl Bridge {
                     )?;
                 }
             }
+            Some("rate_limit_event") => {
+                if let Some(usage) = updates::rate_limit_update(&frame) {
+                    notify(cx, &session.id, SessionUpdate::UsageUpdate(usage))?;
+                }
+            }
             Some("result") if session.turn.is_some() && updates::ends_prompt(&frame) => {
                 if let Some(usage) = updates::usage_update(&frame, session.context) {
                     notify(cx, &session.id, SessionUpdate::UsageUpdate(usage))?;

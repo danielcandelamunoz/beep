@@ -3,12 +3,13 @@
 use super::{
     Live, TurnTokens,
     content::{cut, detail},
-    limits::{CLAUDE_RATE_LIMIT, MAX_ENTRIES, MAX_ENTRY},
+    limits::{CLAUDE_RATE_LIMIT, CODEX_RATE_LIMIT, MAX_ENTRIES, MAX_ENTRY},
     tools::CodexChild,
 };
 use crate::agents::{
     acp::wire_name,
     images::Images,
+    plans,
     timeline::{TimelineLog, TurnMeta},
     usage::{UsageHub, claude_rate_limit, flsh_credits},
 };
@@ -232,6 +233,22 @@ impl Live {
                 unix_now(),
             );
         }
+
+        if let Some(info) = meta.and_then(|meta| meta.get(CODEX_RATE_LIMIT))
+            && let Some(plan) = plans::codex_plan(info, unix_now())
+        {
+            self.usage.update_plan_windows(
+                &(AgentSlug::CODEX, self.info.account.clone()),
+                plan.plan,
+                plan.windows,
+                plan.at,
+            );
+        }
+    }
+
+    /// Notes that a tool finished in this session so plan limits refresh when due.
+    pub(crate) fn note_activity(&self) {
+        self.usage.note_activity();
     }
 
     /// Keeps a picture the transcript shows, for the apps to ask for.

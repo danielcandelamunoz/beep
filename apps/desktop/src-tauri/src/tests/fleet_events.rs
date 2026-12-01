@@ -1226,3 +1226,27 @@ fn a_rejected_pause_topic_change_leaves_the_window_shown() {
             .is_none()
     );
 }
+
+#[test]
+fn usage_demand_follows_windows_holding_the_usage_topic() {
+    let events = WindowOutbox::new(iroh::SecretKey::generate().public());
+    let usage = events.usage();
+    assert!(!beep_proto::watched::read(&usage, |on| *on));
+
+    let id = Uuid::new_v4();
+    let _one = events
+        .register(
+            "one",
+            id,
+            vec![interest("usage", None)],
+            Arc::new(|_| true),
+            || true,
+            None,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(beep_proto::watched::read(&usage, |on| *on));
+
+    events.remove("one", id);
+    assert!(!beep_proto::watched::read(&usage, |on| *on));
+}

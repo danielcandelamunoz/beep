@@ -8,7 +8,7 @@ use crate::{
     changed::{Changed, ProjectRead},
     desk::{Desk, DesktopHosts},
     error::{FleetError, Result},
-    machines::Machines,
+    machines::{Machines, MeshState},
 };
 use crate::{usage::freshest, usage_cache::PlanFollow};
 use beep_proto::watched;
@@ -30,7 +30,7 @@ use std::{
 };
 use tokio::{
     sync::{
-        Semaphore,
+        Notify, Semaphore,
         mpsc::{self, UnboundedReceiver, UnboundedSender},
         watch,
     },
@@ -40,6 +40,8 @@ use tokio::{
 
 /// How long a read is fresh; a call after that reads again in the background.
 const FRESH: Duration = Duration::from_secs(60);
+/// Coalesces bursts of `PlanUsage` and `SessionSpend` messages from persistent usage streams.
+const USAGE_DEBOUNCE: Duration = Duration::from_millis(250);
 /// How long a call waits for the mesh to open.
 const MESH_WAIT: Duration = Duration::from_secs(5);
 /// Background reads at once, over every project.
@@ -335,6 +337,10 @@ pub struct Session {
     spent: Spent,
     /// True once a cold `spend(false)` already waited its initial fast window on a slow machine.
     spend_waited: AtomicBool,
+    /// True while persistent `FollowUsage` streams are active across online code hosts.
+    usage_following: AtomicBool,
+    /// Bumped on explicit refresh to send `RefreshPlanUsage` on every open usage stream.
+    refresh_plans: watch::Sender<u64>,
     /// The machines' streams kept for the plans they owe.
     following: AtomicUsize,
     /// Rises when what was read may no longer be what a read would give, so a read that started
@@ -373,6 +379,8 @@ impl Session {
             run_details: Cache::default(),
             spent: Spent::new(saved),
             spend_waited: AtomicBool::new(false),
+            usage_following: AtomicBool::new(false),
+            refresh_plans: watch::channel(0).0,
             following: AtomicUsize::new(0),
             epoch: AtomicU64::new(0),
             limit: Arc::new(Semaphore::new(READS_AT_ONCE)),
@@ -640,13 +648,81 @@ impl Session {
         });
     }
 
+    /// Follows usage continuously from every online code host while `active` is true, keeping
+    /// the cached spend report and plan limits current and emitting [`Changed::Usage`] whenever
+    /// visible values change.
+    pub async fn follow_usage(self: Arc<Self>, mut active: watch::Receiver<bool>) {
+        let mut opened = self.machines.opened();
+
+        loop {
+            if watched::wait_for(&mut active, |on| *on).await.is_err() {
+                return;
+            }
+
+            let current = watched::read_and_update(&mut opened, Clone::clone);
+            let MeshState::Open(mesh) = current else {
+                tokio::select! {
+                    changed = opened.changed() => if changed.is_err() { return; },
+                    changed = active.changed() => if changed.is_err() { return; },
+                }
+                continue;
+            };
+
+            let _guard = FollowingGuard::new(&self.usage_following);
+            let dirty = Arc::new(Notify::new());
+            let follow = crate::usage::follow_mesh(
+                self.machines.clone(),
+                mesh,
+                self.hosts.usage.clone(),
+                dirty.clone(),
+                self.refresh_plans.subscribe(),
+            );
+            let publish = self.clone().publish_usage(dirty);
+
+            tokio::select! {
+                _ = follow => {}
+                _ = publish => {}
+                changed = opened.changed() => if changed.is_err() { return; },
+                changed = watched::wait_for(&mut active, |on| !*on) => if changed.is_err() { return; },
+            }
+        }
+    }
+
+    async fn publish_usage(self: Arc<Self>, dirty: Arc<Notify>) {
+        loop {
+            dirty.notified().await;
+            tokio::time::sleep(USAGE_DEBOUNCE).await;
+
+            if let Ok(desk) = self.desk().await {
+                let updated = desk.spend_from_cache();
+                if self.keep_spend(updated, Vec::new()) {
+                    let _ = self.changes.send(Changed::Usage);
+                }
+            }
+        }
+    }
+
     /// What the agents cost and how much of their plans is left: the last report at once, the
-    /// one kept from the last run included, and a new one collected behind it (it takes the
-    /// machines a moment to say). `refresh`, or no report yet, waits for one. A plan a machine
-    /// sends after the report is added when it comes, and the feed gets [`Changed::Usage`].
-    /// The pill polls once per `fresh`, so a report is stale at half that: each poll reads
-    /// again, and a machine that came online since is heard within a poll.
+    /// one kept from the last run included. While [`Session::follow_usage`] runs, persistent
+    /// `FollowUsage` streams keep the report current and `refresh` asks every connected node to
+    /// reread its plans. Otherwise, a stale read collects a new one in the background and
+    /// `refresh` waits for one.
     pub async fn spend(self: &Arc<Self>, refresh: bool) -> Result<SpendReport> {
+        if self.usage_following.load(Ordering::Acquire) {
+            if refresh {
+                self.refresh_plans.send_modify(|n| *n = n.wrapping_add(1));
+            }
+
+            let mut report = self
+                .spent
+                .report
+                .get(&(), Duration::ZERO)
+                .map(|(held, _)| held)
+                .unwrap_or_else(empty_spend);
+            report.limits = self.spent.limits();
+            return Ok(report);
+        }
+
         let mut report = match self.spent.report.get(&(), self.options.fresh / 2) {
             Some((held, stale)) if !refresh => {
                 if stale {
@@ -831,6 +907,21 @@ impl Session {
         let mut reads =
             std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
         while reads.join_next().await.is_some() {}
+    }
+}
+
+struct FollowingGuard<'a>(&'a AtomicBool);
+
+impl<'a> FollowingGuard<'a> {
+    fn new(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Ordering::Release);
+        Self(flag)
+    }
+}
+
+impl Drop for FollowingGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 

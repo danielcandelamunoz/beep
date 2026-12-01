@@ -280,7 +280,6 @@ pub(crate) fn changed(app: &AppHandle, changed: Changed) {
             ring(app, Change::Sync { moving: false });
         }
         Changed::Usage => {
-            beep_node::events::system().changed(beep_proto::node::events::Topic::new("usage"));
             ring(
                 app,
                 Change::Topic(beep_proto::node::events::Topic::new("usage")),

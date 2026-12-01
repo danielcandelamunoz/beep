@@ -137,6 +137,10 @@ struct FakeNode {
     usage: Vec<SessionsReply>,
     /// What `FollowUsage` says after `usage`, set by a test while the node runs.
     later_usage: Mutex<Vec<SessionsReply>>,
+    /// Replies pushed on already-open `FollowUsage` streams while a test runs.
+    live_usage: Option<tokio::sync::broadcast::Sender<SessionsReply>>,
+    /// How many `RefreshPlanUsage` requests arrived on `FollowUsage` streams.
+    usage_refreshes: Mutex<usize>,
     /// The tools its `status/1` reports.
     tools: Vec<&'static str>,
     /// The diffs it was asked for.
@@ -304,7 +308,30 @@ impl FakeNode {
                     }
                 }
 
-                while let Ok(Some(_)) = rx.recv::<Open>().await {}
+                let mut live = self.live_usage.as_ref().map(|tx| tx.subscribe());
+                loop {
+                    tokio::select! {
+                        incoming = rx.recv::<SessionsRequest>() => match incoming {
+                            Ok(Some(SessionsRequest::RefreshPlanUsage {})) => {
+                                *self.usage_refreshes.lock().expect("usage refreshes") += 1;
+                            }
+                            _ => return,
+                        },
+                        reply = async {
+                            match live.as_mut() {
+                                Some(rx) => rx.recv().await.ok(),
+                                None => std::future::pending().await,
+                            }
+                        } => {
+                            let Some(reply) = reply else {
+                                return;
+                            };
+                            if tx.send(&reply).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
             }
             _ => {}
         }
@@ -4048,4 +4075,98 @@ async fn the_change_feed_goes_to_one_follower_and_keeps_the_order_reads_finish()
         .collect();
     // The lists read again unchanged are not news.
     assert_eq!(reads, ["runs acme/widget", "Usage"]);
+}
+
+#[tokio::test]
+async fn follow_usage_streams_updates_and_sends_refresh_plan_usage() {
+    use beep_fleet::Changed;
+    use beep_proto::node::usage::LimitWindow;
+    use tokio::sync::{broadcast, watch};
+
+    let f = fleet().await;
+    let (live_tx, _) = broadcast::channel(16);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("after the epoch")
+        .as_secs();
+    let hour = now - now % 3600;
+    let spend_reply = |session: &str, cost_usd: f64| SessionsReply::SessionSpend {
+        usage: SessionSpend {
+            agent: "claude".into(),
+            session: session.into(),
+            cwd: "/home/user/widget".into(),
+            since: 0,
+            historical: Vec::new(),
+            hours: vec![HourSpend {
+                hour,
+                model: "claude-opus-4-1".into(),
+                input_tokens: 100,
+                cost_usd,
+                billing: beep_proto::node::usage::Billing::Metered,
+                ..HourSpend::default()
+            }],
+        },
+    };
+    let plan_reply = |at: u64, used_percent: f64| SessionsReply::PlanUsage {
+        usage: PlanUsage {
+            agent: "claude".into(),
+            plan: Some("max".into()),
+            windows: vec![LimitWindow {
+                minutes: 300,
+                used_percent,
+                resets_at: Some(at + 3600),
+                scope: None,
+            }],
+            credits: Vec::new(),
+            at,
+            account: None,
+        },
+    };
+    let node = Arc::new(FakeNode {
+        usage: vec![spend_reply("initial", 1.25), plan_reply(now, 10.0)],
+        live_usage: Some(live_tx.clone()),
+        ..FakeNode::default()
+    });
+    let (_peers, session, mut changes) = local_project(&f, &node, Duration::from_secs(60)).await;
+    let (active_tx, active_rx) = watch::channel(true);
+    let follower = tokio::spawn(session.clone().follow_usage(active_rx));
+
+    // Initial snapshot arrives automatically on the persistent stream without clicking refresh.
+    let first = timeout(Duration::from_secs(5), changes.recv())
+        .await
+        .expect("initial usage change arrives");
+    assert!(matches!(first, Some(Changed::Usage)));
+    let report = session.spend(false).await.expect("initial spend");
+    assert!((report.today.cost_usd - 1.25).abs() < 1e-6);
+    assert_eq!(report.limits[0].windows[0].used_percent, 10.0);
+
+    // Mid-session spend and plan updates push automatically over the open stream.
+    live_tx.send(spend_reply("after-tool", 2.50)).unwrap();
+    live_tx.send(plan_reply(now + 10, 24.0)).unwrap();
+    let second = timeout(Duration::from_secs(5), changes.recv())
+        .await
+        .expect("live usage change arrives");
+    assert!(matches!(second, Some(Changed::Usage)));
+    let report = session.spend(false).await.expect("updated spend");
+    assert!((report.today.cost_usd - 3.75).abs() < 1e-6);
+    assert_eq!(report.limits[0].windows[0].used_percent, 24.0);
+
+    // Explicit refresh sends RefreshPlanUsage on the already-open stream.
+    let _ = session.spend(true).await.expect("explicit refresh");
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if *node.usage_refreshes.lock().expect("usage refreshes") >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("node receives RefreshPlanUsage");
+
+    drop(active_tx);
+    timeout(Duration::from_secs(5), follower)
+        .await
+        .expect("follower exits when active channel closes")
+        .expect("follower task clean");
 }

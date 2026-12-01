@@ -46,6 +46,7 @@ say item/agentMessage/delta '{'"$t"',"itemId":"m1","delta":"Done."}'
 say item/completed '{'"$t"',"item":{"type":"agentMessage","id":"m1","text":"Done."}}'
 say item/completed '{'"$t"',"item":{"type":"reasoning","id":"th1","summary":["Thought whole."],"content":[]}}'
 say thread/tokenUsage/updated '{'"$t"',"tokenUsage":{"total":{"inputTokens":100,"cachedInputTokens":40,"outputTokens":20,"reasoningOutputTokens":5,"totalTokens":120},"last":{"inputTokens":50,"cachedInputTokens":0,"outputTokens":10,"reasoningOutputTokens":0,"totalTokens":60},"modelContextWindow":200000}}'
+say account/rateLimits/updated '{"rateLimits":{"planType":"pro","primary":{"windowDurationMins":300,"usedPercent":35,"resetsAt":1800000000},"secondary":null}}'
 say turn/plan/updated '{'"$t"',"plan":[{"step":"Run the tests","status":"completed"},{"step":"Fix them","status":"inProgress"}]}'
 say item/agentMessage/delta '{"threadId":"thread-2","turnId":"turn-9","itemId":"m9","delta":"A subagent speaks."}'
 say turn/completed '{"threadId":"thread-1","turn":{"id":"turn-1","items":[],"status":"completed"}}'
@@ -274,10 +275,22 @@ async fn a_turn_with_an_approval_reaches_codex() {
     assert_eq!(thought, ["Thought whole."]);
     let plan = updates(&seen, "plan").next().expect("the plan shows");
     assert_eq!(plan["entries"][1]["status"], "in_progress");
-    let usage = updates(&seen, "usage_update").next().expect("usage shows");
+    let usage_updates: Vec<&Value> = updates(&seen, "usage_update").collect();
+    let usage = usage_updates
+        .iter()
+        .find(|u| u["size"].as_u64() == Some(200_000))
+        .expect("usage shows");
     assert_eq!(
         (usage["used"].as_u64(), usage["size"].as_u64()),
         (Some(60), Some(200_000))
+    );
+    let rate_limit = usage_updates
+        .iter()
+        .find(|u| u["_meta"]["_codex/rateLimits"].is_object())
+        .expect("codex rate limit update shows");
+    assert_eq!(
+        rate_limit["_meta"]["_codex/rateLimits"]["rateLimits"]["primary"]["usedPercent"],
+        35
     );
 
     // The bridge ends with the session's side, and stops the CLI.

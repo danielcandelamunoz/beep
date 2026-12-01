@@ -517,6 +517,12 @@ impl Bridge {
                 Some(items::chunk("agent_thought_chunk", "\n\n"))
             }
             "turn/plan/updated" => Some(items::plan(&params)),
+            "account/rateLimits/updated" if params["rateLimits"].is_object() => Some(json!({
+                "sessionUpdate": "usage_update",
+                "used": 0,
+                "size": 0,
+                "_meta": { "_codex/rateLimits": params }
+            })),
             "thread/tokenUsage/updated" => {
                 let usage = &params["tokenUsage"];
                 session.tokens = Tokens::deserialize(&usage["total"]).unwrap_or(session.tokens);

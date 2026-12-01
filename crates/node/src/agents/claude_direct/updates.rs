@@ -274,6 +274,13 @@ pub(super) fn usage_update(result: &Value, used: u64) -> Option<UsageUpdate> {
     Some(UsageUpdate::new(used, size).cost(cost))
 }
 
+/// Rate limit windows from a Claude Code `rate_limit_event` frame.
+pub(super) fn rate_limit_update(frame: &Value) -> Option<UsageUpdate> {
+    let info = frame.get("rate_limit_info")?.as_object()?;
+    let meta = Meta::from_iter([("_claude/rateLimit".to_owned(), Value::Object(info.clone()))]);
+    Some(UsageUpdate::new(0, 0).meta(meta))
+}
+
 /// The tokens the turn a `result` frame ends used.
 pub(super) fn turn_usage(result: &Value) -> Option<Usage> {
     let usage = &result["usage"];

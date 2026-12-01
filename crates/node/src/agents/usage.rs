@@ -62,19 +62,20 @@ impl Usage {
     }
 
     /// Starts reading the plans when at least `min_gap` passed since the last
-    /// read began, and returns how long to wait until the next due read.
-    pub(crate) fn read_plans_if_due(self: &Arc<Self>, min_gap: Duration) -> Duration {
+    /// read began. Returns `None` when a read was started now, or `Some(wait)`
+    /// for how long to wait until the next due read.
+    pub(crate) fn read_plans_if_due(self: &Arc<Self>, min_gap: Duration) -> Option<Duration> {
         let mut last = crate::lock(&self.last_plan_read);
 
         if let Some(at) = *last
             && let Some(remaining) = min_gap.checked_sub(at.elapsed())
             && !remaining.is_zero()
         {
-            return remaining;
+            return Some(remaining);
         }
 
         if self.reading_plans.swap(true, Ordering::Relaxed) {
-            return min_gap;
+            return Some(min_gap);
         }
 
         *last = Some(Instant::now());
@@ -85,7 +86,7 @@ impl Usage {
             usage.read_plans().await;
             usage.reading_plans.store(false, Ordering::Relaxed);
         });
-        min_gap
+        None
     }
 
     /// Reads the plans once the node starts, so the first desktop to look
@@ -160,6 +161,8 @@ pub(crate) struct UsageHub {
     /// The finished turns, each follower reading them at its own pace.
     pub(crate) turns: AlertHub<TurnUsage>,
     plans: watch::Sender<Plans>,
+    /// Bumped whenever a tool, turn or log spend suggests plan limits may have moved.
+    plan_wake: watch::Sender<u64>,
     /// The one timer that reads the plans, alive while a stream holds it.
     timer: Mutex<Weak<AbortOnDropHandle<()>>>,
 }
@@ -184,16 +187,29 @@ impl Default for UsageHub {
             // A follower that connects late still gets every turn kept.
             turns: AlertHub::keeping(MAX_TURNS, Duration::MAX),
             plans: watch::Sender::new(Plans::new()),
+            plan_wake: watch::Sender::new(0),
             timer: Mutex::default(),
         }
     }
 }
 
 impl UsageHub {
-    /// Keeps `turn` for every follower.
+    /// Keeps `turn` for every follower and nudges the shared plan reader.
     pub(crate) fn record(&self, turn: TurnUsage) {
         self.turns.record(turn);
+        self.note_activity();
         usage_changed();
+    }
+
+    /// Notes that a tool, turn or session spend ran, waking the shared plan timer so
+    /// plan limits refresh as soon as `PLAN_REFRESH_GAP` has elapsed.
+    pub(crate) fn note_activity(&self) {
+        self.plan_wake.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// Follows activity nudges for the shared plan timer.
+    pub(crate) fn plan_wakes(&self) -> watch::Receiver<u64> {
+        self.plan_wake.subscribe()
     }
 
     /// Follows the plans: each agent's latest report.
@@ -267,6 +283,18 @@ impl UsageHub {
     /// Puts `windows`, seen `at` (Unix seconds), into `of`'s report,
     /// replacing the same windows and keeping the others.
     pub(crate) fn update_windows(&self, of: &PlanOf, windows: Vec<LimitWindow>, at: u64) {
+        self.update_plan_windows(of, None, windows, at);
+    }
+
+    /// Puts `windows` and optional `plan_name`, seen `at` (Unix seconds), into `of`'s
+    /// report, replacing the same windows and keeping the others and any existing plan name.
+    pub(crate) fn update_plan_windows(
+        &self,
+        of: &PlanOf,
+        plan_name: Option<String>,
+        windows: Vec<LimitWindow>,
+        at: u64,
+    ) {
         if windows.is_empty() {
             return;
         }
@@ -274,6 +302,10 @@ impl UsageHub {
         let changed = self.plans.send_if_modified(|plans| {
             let plan = plan_of(plans, of);
             let before = plan.clone();
+
+            if let Some(name) = plan_name {
+                plan.plan = Some(name);
+            }
 
             for window in windows {
                 match plan.windows.iter_mut().find(|kept| kept.same(&window)) {

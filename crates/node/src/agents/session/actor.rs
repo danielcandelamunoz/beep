@@ -860,6 +860,9 @@ impl Actor {
                 // leave the compact state unchanged.
                 self.live.send_modify(|live| {
                     live.apply(&update);
+                    if finished {
+                        live.note_activity();
+                    }
                 });
                 self.look_for_place();
 

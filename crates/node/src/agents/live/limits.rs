@@ -22,9 +22,12 @@ pub(super) const MAX_COMPACTIONS: usize = 100;
 pub(super) const MAX_LINE: usize = beep_proto::node::agent::MAX_QUESTION_LINE;
 pub(in crate::agents) use crate::logs::window::{ARTIFACT_TOOL, SKILL_TOOL};
 
-/// The `_meta` key claude-agent-acp forwards Claude Code's rate limit
+/// The `_meta` key claude-agent-acp and claude_direct forward Claude Code's rate limit
 /// events under, in a `usage_update`.
 pub(super) const CLAUDE_RATE_LIMIT: &str = "_claude/rateLimit";
+/// The `_meta` key codex_direct forwards Codex's `account/rateLimits/updated`
+/// notifications under, in a `usage_update`.
+pub(super) const CODEX_RATE_LIMIT: &str = "_codex/rateLimits";
 
 /// The most background tasks kept.
 pub(super) const MAX_TASKS: usize = 20;

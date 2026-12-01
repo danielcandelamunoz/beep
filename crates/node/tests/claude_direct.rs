@@ -55,6 +55,7 @@ echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2
 echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Tea it is."}},"parent_tool_use_id":null}'
 echo '{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"Tea it is."}]},"parent_tool_use_id":null}'
 echo '{"type":"assistant","message":{"id":"local","role":"assistant","content":[{"type":"text","text":"Usage: fine."}]},"parent_tool_use_id":null}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":1800000000,"status":"allowed"}}}}'
 echo '{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Tea it is.","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":90},"modelUsage":{"model-a":{"contextWindow":200000}}}'
 cat > /dev/null
 "#;
@@ -245,7 +246,19 @@ async fn a_turn_with_a_permission_and_a_question_reaches_claude_code() {
         .expect("its result shows");
     assert_eq!(ended["status"], "completed");
     assert_eq!(ended["content"][0]["content"]["text"], "test result: ok");
-    let usage = updates(&seen, "usage_update").next().expect("usage shows");
+    let usage_updates: Vec<&Value> = updates(&seen, "usage_update").collect();
+    let rate_limit = usage_updates
+        .iter()
+        .find(|u| u["_meta"]["_claude/rateLimit"].is_object())
+        .expect("rate limit update shows");
+    assert_eq!(
+        rate_limit["_meta"]["_claude/rateLimit"]["unifiedWindows"]["five_hour"]["utilization"],
+        0.42
+    );
+    let usage = usage_updates
+        .iter()
+        .find(|u| u["size"].as_u64() == Some(200_000))
+        .expect("usage shows");
     assert_eq!(
         (usage["used"].as_u64(), usage["size"].as_u64()),
         (Some(105), Some(200_000))

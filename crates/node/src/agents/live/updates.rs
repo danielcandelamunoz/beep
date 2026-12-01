@@ -126,9 +126,11 @@ impl Live {
                 }
             }
             SessionUpdate::UsageUpdate(usage) => {
-                if !usage.meta.as_ref().is_some_and(|meta| {
-                    meta.get("flsh/contextUsageAvailable") == Some(&Value::Bool(false))
-                }) {
+                if usage.size > 0
+                    && !usage.meta.as_ref().is_some_and(|meta| {
+                        meta.get("flsh/contextUsageAvailable") == Some(&Value::Bool(false))
+                    })
+                {
                     self.info.context = Some(AgentContext {
                         used: usage.used,
                         size: usage.size,
