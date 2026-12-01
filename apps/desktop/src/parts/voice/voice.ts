@@ -270,17 +270,19 @@ function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQ
   let name = transcriptKey(key);
   let stopped = false;
   let unlisten = () => {};
+  let unchanged = () => {};
   let settle: (progress: AssistantProgress) => void = () => {};
   const outcome = new Promise<AssistantProgress>(resolve => { settle = resolve; });
   let sawActive = false;
   let off = () => {};
 
   // A follow that cannot open is read once instead.
-  const read = () => void invoke<AgentPage>("agent_view", where(turn.key)).then(page => {
-    if (!transcripts.peek(name)) transcripts.receive(name, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
+  const load = (fresh: boolean) => void invoke<AgentPage>("agent_view", where(turn.key)).then(page => {
+    if (fresh || !transcripts.peek(name)) transcripts.receive(name, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
   }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`));
+  const read = () => load(false);
   let unhold = feed.hold(key, read);
-  const stop = () => { stopped = true; off(); unhold(); unlisten(); };
+  const stop = () => { stopped = true; off(); unhold(); unlisten(); unchanged(); };
   const turn: Turn = { key, request, outcome, stop };
 
   const look = () => {
@@ -304,7 +306,8 @@ function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQ
   };
 
   const follow = (named: OpenAgent) => {
-    if (stopped) return;
+    if (stopped || turn.key !== key) return;
+    unchanged();
     unhold();
     turn.key = named;
     name = transcriptKey(named);
@@ -317,6 +320,16 @@ function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQ
   };
 
   if (isStarting(key.session)) {
+    // A start's follow never opens and its failure is only announced, so it is read again then.
+    let gone = false;
+    unchanged = () => { gone = true; };
+    void listen<string>("sessions-changed", ({ payload }) => {
+      if (!gone && payload === key.session) load(true);
+    }).then(un => {
+      if (gone) { un(); return; }
+      unchanged = () => { gone = true; un(); };
+    }, (error: unknown) => logError(`voice start refresh: ${String(error)}`));
+
     void listen<AgentStarted>("agent-started", ({ payload }) => {
       const named = namedChat(key, payload);
       if (named) follow(named);
