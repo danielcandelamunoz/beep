@@ -14,7 +14,7 @@ use crate::{
     AsyncMutex,
     known::{Adapter, KNOWN},
     lock,
-    machine::env::{claude_logged_in, opencode_logged_in, output},
+    machine::env::{beside, claude_logged_in, locate, opencode_logged_in, output},
     process::spawn_env::{self, Scope},
 };
 use anyhow::{Context, Result, ensure};
@@ -281,7 +281,7 @@ impl Latest {
     /// What the node knows of npm: whether it is there, and its global
     /// folders.
     async fn npm(&self) -> install::Npm {
-        if find("npm").is_none() {
+        if which::which_in("npm", spawn_env::search_path().as_ref(), "/").is_err() {
             return install::Npm::default();
         }
 
@@ -319,16 +319,17 @@ impl Latest {
                 return (found.versions.clone(), found.checked_at);
             }
         }
-        let has_npm = find("npm").is_some();
+        let npm = find("npm");
         let http = beep_proto::https::client()
             .timeout(NPM_TIMEOUT)
             .build()
             .ok();
         let looked = futures::future::join_all(packages.iter().map(|package| {
             let http = http.as_ref();
+            let npm = npm.as_deref();
             async move {
-                let version = if has_npm {
-                    timeout(NPM_TIMEOUT, output("npm", &["view", package, "version"]))
+                let version = if let Some(npm) = npm {
+                    timeout(NPM_TIMEOUT, output(npm, &["view", package, "version"]))
                         .await
                         .ok()
                         .flatten()
@@ -372,10 +373,13 @@ async fn registry_version(http: &Client, package: &str) -> Option<String> {
     parse_version(metadata.get("version")?.as_str()?)
 }
 
-/// Where `program` is found, as the processes the node starts find it.
+/// Where `program` is found: on the node's `PATH`, or in the install folders
+/// a service's `PATH` leaves out.
 pub(super) fn find(program: &str) -> Option<PathBuf> {
     let path: Option<OsString> = spawn_env::search_path();
-    which::which_in(program, path.as_ref(), "/").ok()
+    which::which_in(program, path.as_ref(), "/")
+        .ok()
+        .or_else(|| locate::fallback(program, &dirs::home_dir()?))
 }
 
 /// What the node knows of how `agent` is installed and runs.
@@ -584,6 +588,7 @@ async fn sign_in(agent: &str, cli: &std::path::Path, kind: &AgentKind) -> SignIn
     };
     let mut command = crate::process::probe(cli);
     spawn_env::apply(&mut command, Scope::Agent(None));
+    beside(&mut command, cli);
     let run = command
         .args(args)
         .envs(&kind.env)

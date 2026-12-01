@@ -552,9 +552,13 @@ pub async fn serve_sessions(
         },
         SessionsRequest::UpdateHarness { agent } => {
             match harnesses::update(&agents.catalog.kinds(), &agents.catalog.latest, &agent).await {
-                Ok(()) => SessionsReply::Harnesses {
-                    report: agents.catalog.harnesses(false).await,
-                },
+                Ok(()) => {
+                    agents.catalog.install_adapters_now();
+                    crate::machine::env::changed();
+                    SessionsReply::Harnesses {
+                        report: agents.catalog.harnesses(false).await,
+                    }
+                }
                 Err(e) => failed(e),
             }
         }

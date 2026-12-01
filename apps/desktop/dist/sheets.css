@@ -171,7 +171,7 @@
 .fr-item:first-child { background: var(--lit, none), color-mix(in srgb, var(--fg) 4%, transparent) }
 .fr-item-name { display: grid; min-width: 0 }
 .fr-item-name b { font-size: 13px; font-weight: 600 }
-.fr-item-name span { font-family: var(--mono); font-size: 11px; color: var(--dim) }
+.fr-item-name > span { font-family: var(--mono); font-size: 11px; color: var(--dim) }
 .fr-item-state { display: flex; gap: 6px; align-items: center; font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap }
 .fr-item-state > span:not(.dspin) { margin-right: 4px }
 .fr-item-state.ok { color: var(--ok) }
@@ -180,6 +180,20 @@
 .fr-foot .dbtn { flex: none }
 .fr-note { font-family: var(--mono); font-size: 11.5px; color: var(--muted) }
 .fr-end { margin-left: auto }
+/* Machine coding agent setup (Add a machine and Machine detail). */
+.am-setup { display: grid; gap: 10px }
+.am-setup > .am-sub { margin: 4px 0 2px }
+.am-setup-note { font-family: var(--mono); font-size: 11.5px; color: var(--dim) }
+.am-setup-foot { display: flex; gap: 8px; align-items: center; margin-top: 6px }
+.ms-head { display: flex; gap: 10px; align-items: center; min-width: 0 }
+.ms-ic { width: 18px; height: 18px; flex: none }
+.ms-title { display: flex; gap: 6px; align-items: center; min-width: 0 }
+.ms-title > b { font-family: var(--body); font-size: 13px; font-weight: 600; color: var(--fg) }
+.ms-title > .dtag { flex: none; white-space: nowrap }
+.ms-rows { display: grid; gap: 2px; padding: 4px }
+.ms-box .ms-row, .ms-box .ms-row:first-child { background: transparent }
+.ms-box .ms-row + .ms-row { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-radius: 0 }
+.ms-note { padding: 8px 12px 10px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); font-family: var(--mono); font-size: 11.5px; color: var(--dim) }
 /* Report a problem. */
 .rp-ta { display: block; box-sizing: border-box; width: 100%; min-height: 84px; margin-bottom: 14px; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--deep); color: var(--fg); font: inherit; font-size: 13px; line-height: 18px; outline: 0; resize: vertical; caret-color: var(--accent); -webkit-user-select: text; user-select: text }
 .rp-ta:focus { border-color: var(--accent) }

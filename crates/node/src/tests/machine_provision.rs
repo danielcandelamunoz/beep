@@ -94,3 +94,48 @@ fn a_check_is_published_for_the_snapshot_only_when_it_differs() {
     assert!(provision.publish(vec![flsh.clone()]));
     assert_eq!(provision.updatable(), Some(vec![flsh]));
 }
+
+#[tokio::test]
+async fn notify_changed_wakes_waiters_and_env_probes() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::time::{Duration, timeout};
+
+    let dir = tempfile::tempdir().unwrap();
+    let provision = Provision::new(dir.path());
+    let probes = Arc::new(AtomicUsize::new(0));
+    let count = probes.clone();
+    let watch = crate::machine::env::Probes::new(move || {
+        let count = count.clone();
+        Box::pin(async move {
+            count.fetch_add(1, Ordering::SeqCst);
+            beep_proto::node::EnvReport::default()
+        })
+    });
+    let mut rx = watch.follow();
+    timeout(
+        Duration::from_secs(2),
+        beep_proto::watched::wait_for(&mut rx, |p| p.is_some()),
+    )
+    .await
+    .expect("initial probe finishes")
+    .unwrap();
+    let before = probes.load(Ordering::SeqCst);
+
+    provision.notify_changed();
+    timeout(Duration::from_secs(2), provision.changed())
+        .await
+        .expect("provision.changed wakes");
+    timeout(Duration::from_secs(2), async {
+        loop {
+            if probes.load(Ordering::SeqCst) > before {
+                break;
+            }
+            rx.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("env probe runs again after notify_changed");
+}

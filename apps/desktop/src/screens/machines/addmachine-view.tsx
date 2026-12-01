@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { Button, CopyButton, NO_AUTO, SheetHead, Spinner } from "../../ui/kit.tsx";
 import { HOME_SEARCH, INSTALL, INSTALL_WINDOWS, KINDS, describeMachine, macOption, timeLeft, withSearch, type AddState, type MacSeen, type TicketKind } from "../../stores/machines/addmachine-state.ts";
+import type { SetupMachine } from "../../stores/machines/setup-state.ts";
+import { AddMachineSetup } from "./setup-view.tsx";
 
 interface AddMachineBodyProps {
   state: AddState; kind: TicketKind; mac: MacSeen | null; macAsked: boolean; now: number;
+  machines?: readonly SetupMachine[];
   selectKind: (kind: TicketKind) => void; useThisMac: () => void; start: () => void; close: () => void;
 }
 
@@ -31,7 +34,25 @@ function Body(p: AddMachineBodyProps & { search: string; setSearch: (text: strin
       return <><div className="am-line"><span className="am-label am-search-label">Search for projects in</span><input className="am-code am-search" aria-label="Search for projects in" {...NO_AUTO} value={p.search} onChange={e => p.setSearch(e.currentTarget.value)} /></div><div className="am-label">1. Install beep-node on the machine</div><div className="am-os">macOS or Linux</div><CodeLine text={INSTALL} /><div className="am-os">Windows, in PowerShell</div><CodeLine text={INSTALL_WINDOWS} /><div className="am-label">2. Run this there</div><CodeLine text={withSearch(state.command, p.search)} command />{status}</>;
     }
     case "paired": return <><div className="am-done"><span className="ddot" /><b>Phone paired</b></div><div className="am-sub">Observe projects and agents from your phone. Phones do not host projects or run code, and stay out of Machines.</div><Button look="primary" onClick={p.close}>Done</Button></>;
-    case "linked": { const what = describeMachine(state.machine); return <><div className="am-done"><span className="ddot" /><b>{state.machine.name} joined</b></div><div className="am-sub">{what ? `${what}. ` : ""}It shows under Machines and can run agents now.</div><Button look="primary" onClick={p.close}>Done</Button></>; }
+    case "linked": {
+      const machines = p.machines ?? [];
+      const live = machines.find(m => m.id === state.machine.id);
+      const machine: SetupMachine = live ?? {
+        id: state.machine.id,
+        name: state.machine.name,
+        online: true,
+        can_host: kind !== "phone",
+        env: state.machine.env ? { os: state.machine.env.os, tools: state.machine.env.tools, logins: [] } : null,
+      };
+      const what = describeMachine(machine);
+      return <>
+        <div className="am-done"><span className="ddot" /><b>{machine.name} joined</b></div>
+        {what && <div className="am-sub">{what}.</div>}
+        {kind === "node" || kind === "container"
+          ? <AddMachineSetup machine={machine} machines={machines} close={p.close} />
+          : <><div className="am-sub">It shows under Machines and can run agents now.</div><Button look="primary" onClick={p.close}>Done</Button></>}
+      </>;
+    }
     case "expired": return <><div className="am-msg">{kind === "phone" ? "This code expired. Phone codes work once and last 5 minutes." : "This ticket expired. A ticket works once and lasts an hour."}</div><Button look="primary" onClick={p.start}>New ticket</Button></>;
     case "error": return <><div className="am-msg bad">{state.message || "Could not make a ticket."}</div><div className="am-line"><Button look="primary" onClick={p.start}>Try again</Button><Button look="quiet" onClick={p.close}>Close</Button></div></>;
   }

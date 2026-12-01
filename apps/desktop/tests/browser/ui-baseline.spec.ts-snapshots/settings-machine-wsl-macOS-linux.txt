@@ -247,6 +247,78 @@ body.cbody
                       span.am-mac-text
                         b "Debian"
                         span.dmono.dmuted "pi"
+              section.ms-sec [aria-label="Coding agents"]
+                div.dset-hrow
+                  div.dset-h "Coding agents"
+                  button.dbtn.pri.small [type="button"] "Set up defaults"
+                div.dset-box.ms-box
+                  div.ms-rows
+                    div.fr-item.ms-row
+                      div.ms-head
+                        div.fr-item-name
+                          b "Git"
+                          span "Required for projects and commits"
+                      div.fr-item-state
+                        span "Not installed"
+                        button.dbtn.small [aria-label="Install: Git" type="button"] "Install"
+                    div.fr-item.ms-row
+                      div.ms-head
+                        span.claude.mark.ms-ic
+                          svg [aria-hidden="true" viewBox="0 0 24 24"]
+                        div.fr-item-name
+                          div.ms-title
+                            b "Claude Code"
+                            span.dtag "Suggested"
+                          span "Coding agent"
+                      div.fr-item-state
+                        span "Not installed"
+                        button.dbtn.small [aria-label="Install: Claude Code" type="button"] "Install"
+                    div.fr-item.ms-row
+                      div.ms-head
+                        span.codex.mark.ms-ic
+                          svg [aria-hidden="true" viewBox="0 0 24 24"]
+                        div.fr-item-name
+                          div.ms-title
+                            b "Codex"
+                            span.dtag "Suggested"
+                          span "Installs Node.js automatically"
+                      div.fr-item-state
+                        span "Not installed"
+                        button.dbtn.small [aria-label="Install: Codex" type="button"] "Install"
+                    div.fr-item.ms-row
+                      div.ms-head
+                        span.agy.mark.ms-ic
+                          svg [aria-hidden="true" viewBox="0 0 24 24"]
+                        div.fr-item-name
+                          div.ms-title
+                            b "Antigravity"
+                          span "Coding agent"
+                      div.fr-item-state
+                        span "Not installed"
+                        button.dbtn.small [aria-label="Install: Antigravity" type="button"] "Install"
+                    div.fr-item.ms-row
+                      div.ms-head
+                        span.mark.ms-ic.opencode
+                          svg [aria-hidden="true" viewBox="96 96 320 320"]
+                        div.fr-item-name
+                          div.ms-title
+                            b "OpenCode"
+                          span "Installs Node.js automatically"
+                      div.fr-item-state
+                        span "Not installed"
+                        button.dbtn.small [aria-label="Install: OpenCode" type="button"] "Install"
+                    div.fr-item.ms-row
+                      div.ms-head
+                        span.mark.ms-ic.pi
+                          svg [aria-hidden="true" viewBox="0 0 24 24"]
+                        div.fr-item-name
+                          div.ms-title
+                            b "pi"
+                          span "Installs Node.js automatically"
+                      div.fr-item-state
+                        span "Not installed"
+                        button.dbtn.small [aria-label="Install: pi" type="button"] "Install"
+                  div.ms-note "Node.js and ACP adapters install automatically. Harness settings, instructions, skills and saved tokens sync across machines."
               section.mcp-servers [aria-label="MCP servers"]
                 div.cc-sec
                   h4 "MCP servers"

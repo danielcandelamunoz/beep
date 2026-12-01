@@ -416,7 +416,7 @@ function drawList(at: MachinesHost | null) {
 
 function drawDetail(at: MachinesHost | null, machine: Machine) {
   showScreen(at, { view: "machine", props: {
-    machine, invoke, error: MC.error, mac: MACHINES.mac?.id ?? null, newest: newest(), updatable: MACHINES.updatable.has(machine.id),
+    machine, machines: MACHINES.list ?? [], invoke, error: MC.error, mac: MACHINES.mac?.id ?? null, newest: newest(), updatable: MACHINES.updatable.has(machine.id),
     nodeUpdate: MC.updates.get(machine.id) ?? null, search, log, tools: MC.tools, toolUps: MC.toolUps,
     installed: MC.installed, traffic: MACHINES.traffic.find(t => t.id === machine.id), asking: MC.asking, age: span,
     searchEdit: () => { if (search) { search.draft = search.folder; drawMachines(); } },

@@ -134,12 +134,11 @@ async function matched(id: string | null, token: string) {
   }
 }
 
-/// Takes this Mac's state as the store holds it and redraws its option.
+/// Takes this Mac's state and any newly linked machine updates from the store.
 function macChanged() {
-  if (!root || !MACHINES.mac) return;
-
-  mac = MACHINES.mac;
-  draw(false);
+  if (!root) return;
+  if (MACHINES.mac) mac = MACHINES.mac;
+  if (MACHINES.mac || state.step === "linked") draw(false);
 }
 
 /// Reads where this Mac stands once, and redraws its option.
@@ -187,7 +186,7 @@ function draw(focus = true) {
   if (!sheet || !render) return;
   const box = sheet, show = render;
   flushSync(() => show(<AddMachineBody
-    state={state} kind={kind} mac={mac} macAsked={macAsked} now={Date.now()}
+    state={state} kind={kind} mac={mac} macAsked={macAsked} now={Date.now()} machines={MACHINES.list ?? []}
     selectKind={(selected: TicketKind) => { if (kind !== selected) { kind = selected; void start(); } }}
     useThisMac={() => { void useThisMac(); }} start={() => { void start(); }} close={closeAddMachine}
   />));

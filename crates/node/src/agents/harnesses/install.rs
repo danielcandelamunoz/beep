@@ -315,6 +315,7 @@ impl Runner for Processes {
     async fn run(&self, step: &Step, limit: Duration) -> Ran {
         let mut process = crate::process::command(&step.program);
         spawn_env::apply(&mut process, Scope::Probe);
+        crate::machine::env::beside(&mut process, Path::new(&step.program));
         let run = process
             .args(&step.args)
             .env("NO_COLOR", "1")

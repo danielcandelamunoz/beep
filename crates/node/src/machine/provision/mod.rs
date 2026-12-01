@@ -138,7 +138,7 @@ impl Provision {
 
             if provision.install_tools().await {
                 provision.configure_teacli().await;
-                provision.changed.notify_one();
+                provision.notify_changed();
                 provision.recheck.notify_one();
             }
             std::future::pending::<()>().await;
@@ -246,7 +246,7 @@ impl Provision {
             log::info!("installing sccache");
 
             if installed_ok("sccache", tools::SCCACHE.install(&provision.bin()).await) {
-                provision.changed.notify_one();
+                provision.notify_changed();
             }
         }))
     }
@@ -332,7 +332,7 @@ impl Provision {
 
         // Puts the folders it installed into on processes' PATH.
         self.configure_teacli().await;
-        self.changed.notify_one();
+        self.notify_changed();
         Ok(reply)
     }
 
@@ -347,7 +347,7 @@ impl Provision {
             self.configure_teacli().await;
         }
 
-        self.changed.notify_one();
+        self.notify_changed();
         self.recheck.notify_one();
         Ok(())
     }
@@ -378,6 +378,12 @@ impl Provision {
         spawn_env::set_vars(Vec::new());
         lock(&self.forgejo).clear();
         self.configure_teacli().await;
+    }
+
+    /// Wakes both local waiters and the machine's environment probe.
+    fn notify_changed(&self) {
+        self.changed.notify_one();
+        crate::machine::env::changed();
     }
 
     /// Finishes when a tool was installed since the last call.
