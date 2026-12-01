@@ -109,6 +109,8 @@ body.cbody
           svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
       div.cc-box
         div.cc-view.split [data-project="example/widget"]
+          div.horizon-art.observatory [aria-hidden="true" data-density="light"]
+            img [alt decoding="async" src="scenes/observatory.svg"]
           div.cc-mstrip.pj-strip
             button.m [type="button"]
               b "main"
@@ -132,7 +134,7 @@ body.cbody
               span "6 past"
           div.pj-board
             div.bd-lanes
-              div.bd-lane
+              div.bd-lane.empty
                 h4 "Needs you"
                   span
                 div.bd-lane.cell
@@ -153,7 +155,7 @@ body.cbody
                           svg.dmx.sm [aria-hidden="true" viewBox="0 0 15 15"]
                         span.doing "cargo test -p beep-node --workspace --all-features -- --nocapture --test-threads 8 2>&1 | tail -40"
                       span.sp
-              div.bd-lane
+              div.bd-lane.empty
                 h4 "Ready to review"
                   span
                 div.bd-lane.cell
@@ -204,8 +206,6 @@ body.cbody
                       b "Past session 6"
                       span
                     span.r "6 h ago"
-              div.bd-art
-                canvas.painted-art.wanderer [aria-hidden="true"]
         form.cc-pjc
           div.box
             textarea.cx-field [aria-label="Task for a coding agent" autocapitalize="off" autocomplete="off" autocorrect="off" data-prompt-stash placeholder="No machine has a coding agent. Install one in Coding agents" rows="1" spellcheck="false" title="Enter starts, Shift+Enter adds a line, Shift+Tab switches machines"] style(height,overflow-y) value="" (focused)

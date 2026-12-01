@@ -109,6 +109,8 @@ body.cbody
           svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
       div.cc-box
         div.cc-view.split [data-project="example/widget"]
+          div.horizon-art.observatory [aria-hidden="true" data-density="busy"]
+            img [alt decoding="async" src="scenes/observatory.svg"]
           div.cc-mstrip.pj-strip
             button.m [type="button"]
               b "main"
@@ -262,8 +264,6 @@ body.cbody
                       b "Past session 6"
                       span
                     span.r "6 h ago"
-              div.bd-art
-                canvas.painted-art.wanderer [aria-hidden="true"]
         form.cc-pjc
           div.box
             textarea.cx-field [aria-label="Task for a coding agent" autocapitalize="off" autocomplete="off" autocorrect="off" data-prompt-stash placeholder="No machine has a coding agent. Install one in Coding agents" rows="1" spellcheck="false" title="Enter starts, Shift+Enter adds a line, Shift+Tab switches machines"] style(height,overflow-y) value="" (focused)

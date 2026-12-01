@@ -44,7 +44,7 @@ import { byRecent, type RunningAgent, runningKey } from "../../stores/agents/run
 import { runningLineAt } from "../../stores/agents/place.ts";
 import { HarnessIcon } from "../../ui/icons.tsx";
 import { Button, Checkbox, Chip, EmptyPanel } from "../../ui/kit.tsx";
-import { WandererArt } from "../../ui/painted-art.tsx";
+import { HorizonArt } from "../../ui/painted-art.tsx";
 import { boardFiltered, IssueOwners, IssueOwnersCell, myIssues, TeamFilter, TeamPage, teamIssues } from "./team-view.tsx";
 
 function ProjectIssues({ items, filter, owners, controls, start, selection, pick, openTile: open }: {
@@ -265,9 +265,11 @@ export function projectSplit(p: Project, rows: WhereRow[], known: boolean, runni
     // A phone has no bar to give the page to; a filter that hides every card keeps its chips.
     pa.blank = !cards.length && !boardFiltered(p.name) && !isMobile();
     if (pa.blank) return [viewPart("strip", strip)];
-    return [viewPart("strip", strip), viewPart("board", <Parts className="pj-board" parts={[
+    const active = cards.filter(card => card.lane !== "done").length;
+    const density = active === 0 ? "sparse" : active < 4 ? "light" : "busy";
+    return [viewPart("horizon", <HorizonArt project={p.name} density={density}/>), viewPart("strip", strip), viewPart("board", <Parts className="pj-board" parts={[
       ...view?.kind === "team" ? [viewPart("team-filter", <TeamFilter project={p.name} view={view}/>)] : [],
-      viewPart("lanes", <Board cards={cards} more={{ working: () => openTile("running"), done: () => openTile("agents") }} beside={<WandererArt/>}/>),
+      viewPart("lanes", <Board cards={cards} more={{ working: () => openTile("running"), done: () => openTile("agents") }}/>),
     ]} />)];
   }
 

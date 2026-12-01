@@ -1078,7 +1078,7 @@ html[data-phone] .side-collapsed .cc-side { padding-inline: 0 }
 .bd-lanes > .bd-lane.log { max-width: 340px }
 .bd-log { display: grid; min-width: 0 }
 .bd-log .cc-row { grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; padding: 5px 8px; border: 0; border-radius: var(--radius-sm) }
-.bd-log .cc-row .t > span:empty, .bd-art { display: none }
+.bd-log .cc-row .t > span:empty, .horizon-art { display: none }
 .bd-log .cc-row .r { gap: 10px }
 /* Home's review: the idle session in hand over the running ones, then the idle list, whose rows have their project before their time. */
 .bd-review, .bd-side { display: grid; gap: 18px; min-width: 0 }

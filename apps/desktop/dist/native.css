@@ -554,11 +554,32 @@ body:not(.mobile) .ap-sheet .ap-remote summary, body:not(.mobile) .ap-sync summa
 
 /* ----- Home and Projects with cards: a band of dawn haze along the top (src/ui/painted-art.tsx),
    gone before the first cards; project rows and groups labelled in quiet mono ----- */
-/* A wide board: the wanderer above the sea of fog in the room beside its lanes, never behind a card.
-   A crowded lane takes that room for wider cards instead. */
-@container (min-width: 1200px) {
-  body:not(.mobile) .bd-lanes:not(:has(> .many)) > .bd-art { display: var(--paintings); flex: 1 1 0; min-width: 0; height: min(820px, 62vh); margin-left: 24px }
-  body:not(.mobile) .bd-art > .painted-art { display: var(--paintings); width: 100%; height: 100%; opacity: .8; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent), linear-gradient(transparent, #000 14%, #000 84%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent), linear-gradient(transparent, #000 14%, #000 84%, transparent); -webkit-mask-composite: source-in; mask-composite: intersect }
+/* A project board's pixel-art horizon floor (src/ui/painted-art.tsx): anchored to the card's
+   bottom edge behind the board and floating composer, dimming smoothly as active cards arrive. */
+body:not(.mobile) .cc-box:has(.horizon-art) { position: relative; isolation: isolate }
+body:not(.mobile) .cc-view.split:has(> .horizon-art) > .pj-strip { position: relative; z-index: 2; border-radius: calc(var(--radius) + 2px); background: color-mix(in srgb, var(--surface) max(82%, var(--glass-solid)), transparent) }
+body:not(.mobile) .cc-view.split:has(> .horizon-art) > .pj-board { position: relative; z-index: 1 }
+body:not(.mobile) .cc-box:has(.horizon-art) > .cc-pjc { position: relative; z-index: 3 }
+body:not(.mobile) .cc-box:has(.horizon-art) > .cc-pjc .box { border-radius: calc(var(--radius) + 6px) }
+body:not(.mobile) .cc-box:has(.horizon-art) > .cc-pjc .box::before { background: color-mix(in srgb, var(--ink) max(76%, var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
+body:not(.mobile) .cc-box:has(.horizon-art) > .cc-pjc .agc-help { border-radius: calc(var(--radius) + 2px); background: color-mix(in srgb, var(--ink) max(80%, var(--glass-solid)), transparent) }
+body:not(.mobile) .horizon-art { display: var(--paintings); position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: .94; transition: opacity var(--dur-move) var(--ease-out) }
+body:not(.mobile) .horizon-art[data-density="light"] { opacity: .72 }
+body:not(.mobile) .horizon-art[data-density="busy"] { opacity: .24 }
+body:not(.mobile) .horizon-art > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 62% bottom; image-rendering: pixelated; -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, .35) 20%, #000 44%, #000 100%); mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, .35) 20%, #000 44%, #000 100%) }
+body:not(.mobile) .horizon-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 86%, transparent) 0%, color-mix(in srgb, var(--ink) 12%, transparent) 28%, transparent 60%, color-mix(in srgb, var(--ink) 58%, transparent) 100%) }
+:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="warm"]) body:not(.mobile) .horizon-art { opacity: .36 }
+:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="warm"]) body:not(.mobile) .horizon-art[data-density="light"] { opacity: .22 }
+:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="warm"]) body:not(.mobile) .horizon-art[data-density="busy"] { opacity: .1 }
+/* Sparse project board: omit empty lanes, keep Done today pinned right, and soften card corners. */
+body:not(.mobile) .pj-board .bd-lane.empty { display: none }
+body:not(.mobile) .pj-board .bd-lane.log { margin-left: auto }
+body:not(.mobile) .pj-board .bd-card { border-radius: calc(var(--radius) + 2px); border-color: color-mix(in srgb, var(--fg) 10%, var(--border)); background: var(--lit), color-mix(in srgb, var(--surface) max(78%, var(--glass-solid)), transparent) }
+body:not(.mobile) .pj-board .bd-log { gap: 4px }
+body:not(.mobile) .pj-board .bd-log .cc-row { padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--fg) 5%, transparent); border-radius: calc(var(--radius-sm) + 2px); background: color-mix(in srgb, var(--ink) 48%, transparent) }
+body:not(.mobile) .pj-board .tm-filter .dchip { border-radius: calc(var(--radius-sm) + 2px) }
+@media (hover: hover) and (pointer: fine) {
+  body:not(.mobile) .pj-board .bd-log .cc-row:hover { background: var(--ctl-fill) }
 }
 body:not(.mobile) .cc-view:has(.painted-art.haze) { position: relative; isolation: isolate }
 body:not(.mobile) .cc-view .painted-art.haze { display: var(--paintings); position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 130px; opacity: .4; pointer-events: none; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent) }

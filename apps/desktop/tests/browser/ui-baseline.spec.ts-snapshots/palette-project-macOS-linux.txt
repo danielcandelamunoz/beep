@@ -65,6 +65,8 @@ body.cbody.pw
           svg [fill="none" height="14" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
       div.cc-box
         div.cc-view.split [data-project="example/widget"]
+          div.horizon-art.observatory [aria-hidden="true" data-density="light"]
+            img [alt decoding="async" src="scenes/observatory.svg"]
           div.cc-mstrip.pj-strip
             button.m [type="button"]
               b "main"
@@ -85,7 +87,7 @@ body.cbody.pw
               span "open"
           div.pj-board
             div.bd-lanes
-              div.bd-lane
+              div.bd-lane.empty
                 h4 "Needs you"
                   span
                 div.bd-lane.cell
@@ -117,17 +119,15 @@ body.cbody.pw
                         span.drun [aria-label="Working" role="img"] style(--mx-t)
                           svg.dmx.sm [aria-hidden="true" viewBox="0 0 15 15"]
                       span.sp
-              div.bd-lane
+              div.bd-lane.empty
                 h4 "Ready to review"
                   span
                 div.bd-lane.cell
-              div.bd-lane.log
+              div.bd-lane.empty.log
                 h4
                   button [type="button"] "Done today"
                   span
                 div.bd-log
-              div.bd-art
-                canvas.painted-art.wanderer [aria-hidden="true"]
         form.cc-pjc
           div.box
             textarea.cx-field [aria-label="Task for a coding agent" autocapitalize="off" autocomplete="off" autocorrect="off" data-prompt-stash placeholder="No machine has a coding agent. Install one in Coding agents" rows="1" spellcheck="false" title="Enter starts, Shift+Enter adds a line, Shift+Tab switches machines"] style(height,overflow-y) value=""

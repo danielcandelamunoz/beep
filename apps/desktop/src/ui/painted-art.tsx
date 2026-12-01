@@ -34,11 +34,6 @@ export function HazeArt() {
   return <PaintedArt scene="haze" />;
 }
 
-/// The wanderer above the sea of fog, which fills in stroke by stroke the first time it shows.
-export function WandererArt() {
-  return <PaintedArt scene="wanderer" />;
-}
-
 /// The day's painting: the sunrise, the haystacks, the lily pond and Parliament take a day each.
 /// The day is read when the screen opens, so a painting on show never changes.
 export function DailyArt() {
@@ -53,13 +48,28 @@ export function PaintedEmpty({ children }: { children: ReactNode }) {
 
 type Scene = "sunrise" | "haze" | "wanderer" | "haystacks" | "lilies" | "parliament";
 const DAILY: readonly Scene[] = ["sunrise", "haystacks", "lilies", "parliament"];
+const PROJECT_SCENES: readonly Scene[] = ["sunrise", "haystacks", "lilies", "parliament", "wanderer"];
+const HORIZON_SCENES = ["harbor", "observatory", "station"] as const;
+
+export type HorizonDensity = "sparse" | "light" | "busy";
+
+function projectHash(project: string): number {
+  return [...project].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 7);
+}
+
 /// A project's own painting, one of the scenes picked by its name, so projects differ and each
 /// keeps the same one.
 export function ProjectArt({ project }: { project: string }) {
-  const at = [...project].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 7);
-  return <PaintedArt key={project} scene={PROJECT_SCENES[at % PROJECT_SCENES.length]} />;
+  return <PaintedArt key={project} scene={PROJECT_SCENES[projectHash(project) % PROJECT_SCENES.length]} />;
 }
-const PROJECT_SCENES: readonly Scene[] = ["sunrise", "haystacks", "lilies", "parliament", "wanderer"];
+
+/// A project board's pixel-art horizon floor, picked by its name so each project keeps its own scene.
+export function HorizonArt({ project, density }: { project: string; density: HorizonDensity }) {
+  const scene = HORIZON_SCENES[projectHash(project) % HORIZON_SCENES.length];
+  return <div className={`horizon-art ${scene}`} data-density={density} aria-hidden="true">
+    <img src={`scenes/${scene}.svg`} alt="" decoding="async" />
+  </div>;
+}
 
 /// When each scene began to paint itself. A scene drawn again, on another
 /// screen or after a resize, goes on from there instead of starting over.

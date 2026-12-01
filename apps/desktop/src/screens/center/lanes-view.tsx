@@ -93,11 +93,10 @@ export function CardRow({ card }: { card: BoardCard }) {
 }
 
 /// `more` makes a lane's title open the full list behind it, and `lanes`
-/// picks the lanes drawn. Ended sessions are a short list, and `beside` fills
-/// the room beside the lanes in a wide window. With `spread`, each lane lays its
+/// picks the lanes drawn. Ended sessions are a short list. With `spread`, each lane lays its
 /// cards out in its `COLUMNS` of one width, fewer when it has fewer cards, and an
 /// empty lane keeps to its title. Lanes stay put; only the cards move.
-export function Board({ cards, more, lanes: drawn = LANES, beside = null, spread = false }: { cards: readonly BoardCard[]; more: Partial<Record<Lane, () => void>>; lanes?: typeof LANES; beside?: ReactNode; spread?: boolean }) {
+export function Board({ cards, more, lanes: drawn = LANES, spread = false }: { cards: readonly BoardCard[]; more: Partial<Record<Lane, () => void>>; lanes?: typeof LANES; spread?: boolean }) {
   const lanes = byLane(cards);
   const box = useTravel(cards);
   const [, redraw] = useState(0);
@@ -115,7 +114,7 @@ export function Board({ cards, more, lanes: drawn = LANES, beside = null, spread
   // A spread lane's columns, which are also its share of the width.
   const columns = (lane: Lane) => spread ? Math.min(COLUMNS[lane], lanes[lane].length) : null;
   const share = (lane: Lane) => spread ? { flexGrow: columns(lane) ?? 0 } : undefined;
-  const named = (name: string, lane: Lane) => spread && !lanes[lane].length ? `${name} empty` : name;
+  const named = (name: string, lane: Lane) => !lanes[lane].length ? `${name} empty` : name;
 
   return <div className={spread ? "bd-lanes spread" : "bd-lanes"} ref={box}>{drawn.map(({ lane, title }) => lane === "done"
     ? <div className={named("bd-lane log", lane)} key={lane} style={share(lane)}>
@@ -123,17 +122,14 @@ export function Board({ cards, more, lanes: drawn = LANES, beside = null, spread
       <div className="bd-log">{lanes.done.slice(0, DONE_SHOWN).map(card => <CardRow key={card.key} card={{ ...card, sub: "", color: null }}/>)}</div>
       {lanes.done.length > DONE_SHOWN && more.done && <Button look="quiet" small onClick={more.done}>All {lanes.done.length}</Button>}
     </div>
-    : <div className={named(lanes[lane].length > CROWDED_FROM ? "bd-lane many" : "bd-lane", lane)} key={lane} style={share(lane)}>
+    : <div className={named("bd-lane", lane)} key={lane} style={share(lane)}>
       {heading(lane, title)}
       <Cell columns={columns(lane)}>{lanes[lane].map(card => <Card key={card.key} card={card} open={() => open(card)}/>)}</Cell>
-    </div>)}{beside !== null && <div className="bd-art">{beside}</div>}</div>;
+    </div>)}</div>;
 }
 
 /// How many ended sessions the done log lists before its "All" button.
 const DONE_SHOWN = 10;
-/// A lane with more cards than this takes the painting's room for wider cards. A count, not
-/// the cell's fit: the fit depends on the lane's width, which the painting changes.
-const CROWDED_FROM = 4;
 /// The columns of a spread lane: Working one wide column, Ready to review two, and
 /// Done today its rows.
 const COLUMNS: Record<Lane, number> = { needs: 1, working: 1, review: 2, done: 1 };
