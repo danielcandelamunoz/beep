@@ -152,6 +152,9 @@ impl EnvReport {
         if has_tool("docker") || has_app(AppName::DockerDesktop) {
             found.push(Capability::Docker);
         }
+        if has_tool("vork") {
+            found.push(Capability::Vork);
+        }
         found.sort();
         found.dedup();
         found
@@ -268,6 +271,7 @@ pub enum Capability {
     Xcode,
     Android,
     Docker,
+    Vork,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

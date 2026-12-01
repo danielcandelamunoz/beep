@@ -51,6 +51,7 @@ const KNOWN_TOOLS: &[(&str, &[&str])] = &[
     ("adb", &["version"]),
     ("xcodebuild", &["-version"]),
     ("brew", &["--version"]),
+    ("vork", &["--version"]),
 ];
 
 /// What the machine has, its WSL distributions looked into beside the rest.

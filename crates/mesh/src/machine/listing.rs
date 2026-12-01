@@ -585,6 +585,7 @@ pub fn machine_capability(capability: Capability) -> MachineCapability {
         Capability::Xcode => MachineCapability::Xcode {},
         Capability::Android => MachineCapability::Android {},
         Capability::Docker => MachineCapability::Docker {},
+        Capability::Vork => MachineCapability::Vork {},
     }
 }
 

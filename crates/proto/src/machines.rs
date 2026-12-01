@@ -216,6 +216,7 @@ pub enum MachineCapability {
     Xcode {},
     Android {},
     Docker {},
+    Vork {},
 }
 
 impl serde::Serialize for MachineCapability {
@@ -235,6 +236,7 @@ impl MachineCapability {
             Self::Xcode {} => "Xcode",
             Self::Android {} => "Android tools",
             Self::Docker {} => "Docker",
+            Self::Vork {} => "vork",
         }
     }
 }

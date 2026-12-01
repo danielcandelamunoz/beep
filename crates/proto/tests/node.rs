@@ -94,10 +94,16 @@ mod env {
     #[test]
     fn capabilities_from_report() {
         let report = EnvReport {
-            tools: vec![ToolInfo {
-                name: "docker".into(),
-                version: None,
-            }],
+            tools: vec![
+                ToolInfo {
+                    name: "docker".into(),
+                    version: None,
+                },
+                ToolInfo {
+                    name: "vork".into(),
+                    version: None,
+                },
+            ],
             apps: vec![AppInfo {
                 name: AppName::Blender,
                 version: None,
@@ -116,7 +122,8 @@ mod env {
                 Capability::Gpu,
                 Capability::Cuda,
                 Capability::Blender,
-                Capability::Docker
+                Capability::Docker,
+                Capability::Vork
             ]
         );
         let name: &'static str = Capability::Cuda.into();

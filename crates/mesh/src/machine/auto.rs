@@ -40,6 +40,7 @@ const CALLS_FOR: &[(MachineCapability, &[&str])] = &[
         &["gpu", "vram", "finetune", "fine tune", "lora"],
     ),
     (MachineCapability::Docker {}, &["docker", "dockerfile"]),
+    (MachineCapability::Vork {}, &["vork"]),
 ];
 
 /// The capabilities `text` calls for, in `CALLS_FOR` order.

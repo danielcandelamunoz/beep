@@ -78,7 +78,7 @@ pub(super) fn tools(reviewer: bool, alone: bool, assistant: bool) -> Value {
     let mut tools = vec![
         spec! { "list_machines", Read("List machines"), [], {},
         "The user's machines: each one, online or not, its OS, hardware, tools, what it can \
-         do (xcode, android, gpu, cuda, docker, blender, unreal) and its coding agents; yours \
+         do (xcode, android, gpu, cuda, docker, blender, unreal, vork) and its coding agents; yours \
          is marked." },
         spec! { "list_projects", Read("List projects"), [], {
             "project": Desc("Exact project name"), "machine": Machine,

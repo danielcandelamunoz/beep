@@ -146,7 +146,7 @@ export interface MacControl {
   permissions: { screen_recording: boolean; accessibility: boolean };
 }
 
-const CAPS: Record<string, string> = { gpu: "GPU", cuda: "CUDA", blender: "Blender", unreal: "Unreal", xcode: "Xcode", android: "Android", docker: "Docker" };
+const CAPS: Record<string, string> = { gpu: "GPU", cuda: "CUDA", blender: "Blender", unreal: "Unreal", xcode: "Xcode", android: "Android", docker: "Docker", vork: "vork" };
 
 /// What a machine can run: its abilities, graphics cards and apps, once
 /// each. A named card stands in for the plain "GPU".
