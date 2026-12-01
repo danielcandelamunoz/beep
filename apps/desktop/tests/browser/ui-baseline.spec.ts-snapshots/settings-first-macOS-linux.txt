@@ -78,6 +78,8 @@ body.cbody
         span#scope
         small#date "Thursday, January 15"
         span#tools.tools
+        button.dbtn.quiet.vo-btn [aria-label="Voice" aria-pressed="false" title="Voice" type="button"]
+          svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
         span#bell.nt
           button.nt-bell [aria-expanded="false" aria-label="Notifications" title="Notifications (⌘B)" type="button"]
             span style(display)
@@ -186,6 +188,9 @@ body.cbody
           button.cc-si [data-goto="assistant"]
             svg [fill="none" height="14" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
             span.tt "Assistant"
+          button.cc-si [data-goto="voice"]
+            svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
+            span.tt "Voice"
           button.cc-si [data-goto="creds"]
             svg [aria-hidden="true" fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
             span.tt "Credentials"
@@ -233,17 +238,6 @@ body.cbody
                   small "Review requests and assignments only show on Home"
                 button#forgeNotices.dswitch [aria-checked="false" aria-label="Pull request notifications" role="switch" type="button"]
               div.dset-h "Sessions"
-              div#dictationSetting.dtoggle
-                span
-                  b "Voice dictation"
-                  small "Download a local model or add an ElevenLabs or Mistral API key in Credentials to start dictating"
-                  span.dict-sub
-                    button#dictationModel.dict-trigger [aria-expanded="false" aria-haspopup="true" aria-label="Dictation model Auto Automatic" data-rac data-react-aria-pressable="true" tabindex="0" type="button"]
-                      span.src "Auto"
-                      span "Automatic"
-                      svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
-                    button.dbtn.small [type="button"] "Add API key…"
-                button.dswitch [aria-checked="true" aria-label="Voice dictation" role="switch" type="button"]
               div#dockerContainersSetting.dtoggle
                 span
                   b "Docker containers in Running"

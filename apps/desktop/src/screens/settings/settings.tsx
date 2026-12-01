@@ -449,11 +449,10 @@ function localView(kind: LocalView): ReactNode {
       chooseSaves={() => void pickHere("Save files to", local.set.save_folder).then(folder => { if (folder !== null) void change(generalPending, "saves", "set_save_folder", { folder }); }, e => console.warn(e))}
       useDownloads={() => void change(generalPending, "saves", "use_downloads", {})}
       shortcuts={() => PANE ? windowRequests.notify({ kind: "shortcuts" }) : toggleShortcuts()}
-      report={() => PANE ? windowRequests.notify({ kind: "report" }) : toWindow("report")}
-      credentials={() => goTo(selectPage("creds"))} /> : null;
+      report={() => PANE ? windowRequests.notify({ kind: "report" }) : toWindow("report")} /> : null;
     case "appearance": return <AppearanceView />;
     case "assistant": return <AssistantView />;
-    case "voice": return <VoiceView />;
+    case "voice": return <VoiceView phone={onPhone()} credentials={() => goTo(selectPage("creds"))} />;
     case "mac": return local?.mac ? <ComputerView
       mac={local.mac} busy={macPending.size > 0}
       setEnabled={(enabled: boolean) => void change(macPending, "mac", "set_mac_control", { enabled })}

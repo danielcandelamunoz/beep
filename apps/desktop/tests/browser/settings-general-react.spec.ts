@@ -102,6 +102,7 @@ test("voice dictation turns on, lists only live models and points to the key in 
   });
   await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Voice", exact: true }).click();
   const toggle = settings.getByRole("switch", { name: "Voice dictation" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(page.locator("#dictationModel")).toHaveCount(0);
@@ -147,6 +148,7 @@ test("local dictation models download on demand and are ready immediately when a
   });
   await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Voice", exact: true }).click();
 
   const download = settings.getByRole("button", { name: "Download (731 MB)" });
   await expect(download).toBeVisible();

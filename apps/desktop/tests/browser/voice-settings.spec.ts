@@ -7,6 +7,7 @@ const responses = {
   settings: { name: "build-box", version: "0.1", autostart: false, agent_notices: false },
   list_credentials: [key("openai"), key("elevenlabs")],
   voice_settings_get: settings,
+  dictation_settings_get: { enabled: false, model: null },
   voice_elevenlabs_voices: [{ id: "v1", name: "Rachel", previewUrl: "https://example.test/rachel.mp3" }, { id: "v2", name: "Adam", previewUrl: null }],
   voice_gemini_models: [{ id: "gemini-live-a", name: "Gemini Live A" }],
 };

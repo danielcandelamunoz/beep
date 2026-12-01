@@ -1,4 +1,6 @@
-- text: Provider Who speaks and listens in voice mode
+- text: Dictation Voice dictation Dictate prompts live on this computer or with ElevenLabs or Mistral
+- switch "Voice dictation"
+- text: Voice mode Beta Provider Who speaks and listens in voice mode
 - button "Provider":
   - text: OpenAI (first with a key)
   - img
