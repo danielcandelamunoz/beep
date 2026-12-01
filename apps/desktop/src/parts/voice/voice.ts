@@ -277,9 +277,11 @@ function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQ
   let off = () => {};
 
   // A follow that cannot open is read once instead.
-  const load = (fresh: boolean) => void invoke<AgentPage>("agent_view", where(turn.key)).then(page => {
-    if (fresh || !transcripts.peek(name)) transcripts.receive(name, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
-  }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`));
+  // The key and its cache name are taken at the call: a reply that lands after the rename stays with the start.
+  const load = (fresh: boolean) => { const at = name; void invoke<AgentPage>("agent_view", where(turn.key)).then(page => {
+    if (at !== name) return;
+    if (fresh || !transcripts.peek(at)) transcripts.receive(at, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
+  }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`)); };
   const read = () => load(false);
   let unhold = feed.hold(key, read);
   const stop = () => { stopped = true; off(); unhold(); unlisten(); unchanged(); };
