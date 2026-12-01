@@ -20,12 +20,16 @@ export function VoiceView() {
   const [error, setError] = useState("");
   const preview = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
-  const fail = (e: unknown) => setError(String(e));
+  const saves = useRef<Promise<void>>(Promise.resolve());
+
+  const alive = useRef(true);
+  const fail = (e: unknown) => { if (alive.current) setError(String(e)); };
 
   useEffect(() => {
+    alive.current = true;
     loadVoice().then(setSettings, fail);
     loadVoiceKeys().then(setKeys, fail);
-    return () => { preview.current?.pause(); preview.current = null; };
+    return () => { alive.current = false; preview.current?.pause(); preview.current = null; };
   }, []);
 
   const active = settings && keys ? effectiveProvider(settings, keys) : null;
@@ -33,13 +37,19 @@ export function VoiceView() {
 
   useEffect(() => {
     if (!keyed) return;
-    if (active === "gemini") loadGeminiModels().then(setModels, fail);
-    if (active === "elevenlabs") loadElevenLabsVoices().then(setVoices, fail);
+    let cancelled = false;
+    if (active === "gemini") loadGeminiModels().then(list => { if (!cancelled) setModels(list); }, e => { if (!cancelled) fail(e); });
+    if (active === "elevenlabs") loadElevenLabsVoices().then(list => { if (!cancelled) setVoices(list); }, e => { if (!cancelled) fail(e); });
+    return () => { cancelled = true; };
   }, [active, keyed]);
 
   if (!settings || !keys) return <SettingRow title="Voice" note={error || "Loading voice settings..."}><span /></SettingRow>;
 
-  const change = (next: VoiceSettings) => { setSettings(next); setError(""); saveVoice(next).catch(fail); };
+  const change = (next: VoiceSettings) => {
+    setSettings(next); setError("");
+    // One save at a time, in order, so a slow earlier save cannot land last.
+    saves.current = saves.current.then(() => saveVoice(next)).catch(fail);
+  };
   const stopPreview = () => { preview.current?.pause(); preview.current = null; setPlaying(false); };
   const play = (url: string) => {
     stopPreview();
@@ -47,16 +57,19 @@ export function VoiceView() {
     audio.onended = () => { if (preview.current === audio) stopPreview(); };
     preview.current = audio;
     setPlaying(true);
-    audio.play().catch(e => { stopPreview(); fail(e); });
+    audio.play().catch(e => { if (!alive.current) return; stopPreview(); fail(e); });
   };
   const create = async () => {
     setCreating(true); setError("");
     try {
-      await createVoiceAgent();
-      // The app saved the id itself; read it back so the next save keeps it.
-      setSettings(await loadVoice());
+      const id = await createVoiceAgent();
+      if (!alive.current) return;
+      // The app saved the id itself; keep it here so the next save does not wipe it, then read the rest back.
+      setSettings(current => (current ? { ...current, elevenlabs_agent: id } : current));
+      const saved = await loadVoice().catch(() => null);
+      if (saved && alive.current) setSettings({ ...saved, elevenlabs_agent: saved.elevenlabs_agent ?? id });
     } catch (e) { fail(e); }
-    setCreating(false);
+    if (alive.current) setCreating(false);
   };
 
   const label = (id: VoiceProvider) => VOICE_PROVIDERS.find(p => p.id === id)?.name ?? id;
@@ -65,7 +78,7 @@ export function VoiceView() {
 
   return <>
     <SettingRow title="Provider" note="Who speaks and listens in voice mode" extra={failure}>
-      <Picker label="Provider" value={settings.provider} placeholder={active ? `${label(active)} (first with a key)` : "None"} field
+      <Picker disabled={creating} label="Provider" value={settings.provider} placeholder={active ? `${label(active)} (first with a key)` : "None"} field
         options={VOICE_PROVIDERS.map(p => ({ id: p.id, label: p.name, tag: keys.has(p.id) ? undefined : "No key" }))}
         onChange={id => change({ ...settings, provider: VOICE_PROVIDERS.find(p => p.id === id)?.id ?? null })} />
     </SettingRow>
@@ -73,19 +86,19 @@ export function VoiceView() {
       <Button onClick={() => openScreen({ screen: "settings", section: "creds" })}>Open Keys</Button>
     </SettingRow>}
     {active === "openai" && keyed && <SettingRow title="OpenAI voice" note="The voice that answers">
-      <Picker label="OpenAI voice" field value={settings.openai_voice} placeholder="Default" options={named(OPENAI_VOICES)} onChange={id => change({ ...settings, openai_voice: id })} />
+      <Picker disabled={creating} label="OpenAI voice" field value={settings.openai_voice} placeholder="Default" options={named(OPENAI_VOICES)} onChange={id => change({ ...settings, openai_voice: id })} />
     </SettingRow>}
     {active === "gemini" && keyed && <>
       <SettingRow title="Gemini model" note="A model that speaks live">
-        <Picker label="Gemini model" field value={settings.gemini_model} placeholder="Default" options={models.map(m => ({ id: m.id, label: m.name }))} onChange={id => change({ ...settings, gemini_model: id })} />
+        <Picker disabled={creating} label="Gemini model" field value={settings.gemini_model} placeholder="Default" options={models.map(m => ({ id: m.id, label: m.name }))} onChange={id => change({ ...settings, gemini_model: id })} />
       </SettingRow>
       <SettingRow title="Gemini voice" note="The voice that answers">
-        <Picker label="Gemini voice" field value={settings.gemini_voice} placeholder="Default" options={named(GEMINI_VOICES)} onChange={id => change({ ...settings, gemini_voice: id })} />
+        <Picker disabled={creating} label="Gemini voice" field value={settings.gemini_voice} placeholder="Default" options={named(GEMINI_VOICES)} onChange={id => change({ ...settings, gemini_voice: id })} />
       </SettingRow>
     </>}
     {active === "elevenlabs" && keyed && <>
       <SettingRow title="ElevenLabs voice" note="The voice that answers">
-        <Picker label="ElevenLabs voice" field value={settings.elevenlabs_voice} placeholder="Default" options={voices.map(v => ({ id: v.id, label: v.name }))} onChange={id => { stopPreview(); change({ ...settings, elevenlabs_voice: id }); }} />
+        <Picker disabled={creating} label="ElevenLabs voice" field value={settings.elevenlabs_voice} placeholder="Default" options={voices.map(v => ({ id: v.id, label: v.name }))} onChange={id => { stopPreview(); change({ ...settings, elevenlabs_voice: id }); }} />
         {voice?.previewUrl && <Button small look="quiet" aria-label={playing ? "Stop preview" : "Play preview"} onClick={() => (playing ? stopPreview() : play(voice.previewUrl ?? ""))}>{playing ? "Stop" : "Play"}</Button>}
       </SettingRow>
       <SettingRow title="Agent" note={settings.elevenlabs_agent ? "Beep voice" : 'Creates a "Beep voice" agent in your ElevenLabs account.'}>
