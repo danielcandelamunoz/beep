@@ -28,8 +28,21 @@ interface Run {
   /// Audio chunks go out one after another.
   sending: Promise<unknown>;
   closed: boolean;
-  /// Ends the tool call waiting on the assistant, with what the model hears.
-  abort: ((reply: string) => void) | null;
+  /// The assistant turn a tool call sent and has not seen end, kept after a call timed out.
+  turn: Turn | null;
+  /// A turn that ended while no call waited on it: the next ask returns it first.
+  late: AssistantProgress | null;
+  /// The tool calls waiting on the assistant; each ends the call with what the model hears.
+  waiters: Set<(reply: string) => void>;
+  /// The model's current response is complete, so queued speech ending ends "speaking".
+  responseDone: boolean;
+}
+
+/// One watched assistant turn: its outcome, shared by every call waiting on it.
+interface Turn {
+  key: OpenAgent;
+  outcome: Promise<AssistantProgress>;
+  stop(): void;
 }
 
 let view: VoiceView = { ...VOICE_IDLE };
@@ -55,7 +68,8 @@ function finish(r: Run) {
   if (r.closed) return;
   r.closed = true;
   if (run === r) run = null;
-  r.abort?.(CANCELLED);
+  dropTurn(r);
+  for (const end of [...r.waiters]) end(ENDED);
   const { id, mic, playback } = r;
   playback?.close();
   void r.sending.then(() => mic?.close()).catch(() => {});
@@ -73,7 +87,7 @@ function sendPcm(r: Run, pcm: Int16Array) {
 
 async function open() {
   if (run) return;
-  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, abort: null };
+  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, late: null, waiters: new Set(), responseDone: false };
   run = r;
   show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, muted: view.muted });
 
@@ -93,7 +107,7 @@ async function open() {
       return;
     }
 
-    r.playback = new Playback(started.outputRate, () => { if (!r.closed && view.phase.kind === "speaking") apply({ kind: "turn_done" }); });
+    r.playback = new Playback(started.outputRate, () => settleSpeaking(r));
     r.mic = await openMic(started.inputRate, pcm => sendPcm(r, pcm), () => fail(r, "Microphone disconnected."));
     if (r.closed) void r.mic.close();
   } catch (error: unknown) {
@@ -113,7 +127,15 @@ function handle(r: Run, update: VoiceUpdate) {
   switch (update.kind) {
     case "agent_audio":
       r.playback?.push(update.pcmBase64);
+      r.responseDone = false;
       apply(update);
+      return;
+    case "agent_text":
+      apply(update);
+      if (update.done) {
+        r.responseDone = true;
+        settleSpeaking(r);
+      }
       return;
     case "user_speech_started": {
       const playback = r.playback;
@@ -127,8 +149,8 @@ function handle(r: Run, update: VoiceUpdate) {
     }
     case "turn_done":
       r.playback?.turnDone();
-      // Speech still queued plays on; the playback says when it ends.
-      if (!r.playback?.busy) apply(update);
+      r.responseDone = true;
+      settleSpeaking(r);
       return;
     case "tool_call":
       apply(update);
@@ -143,6 +165,13 @@ function handle(r: Run, update: VoiceUpdate) {
   }
 }
 
+/// Speaking ends when the response is complete and its queued speech has played out, so gaps
+/// between streamed chunks do not flip the phase.
+function settleSpeaking(r: Run) {
+  if (r.closed || !r.responseDone || r.playback?.busy || view.phase.kind !== "speaking") return;
+  apply({ kind: "turn_done" });
+}
+
 function remember(key: SessionKey) {
   chats = rememberVoiceChat(chats, key);
   localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
@@ -151,10 +180,13 @@ function remember(key: SessionKey) {
 
 function pickChat(n: 1 | 2 | 3 | 4 | 5) {
   const key = chats[n - 1];
-  if (key) show({ ...view, session: key });
+  if (!key) return;
+  if (run) dropTurn(run);
+  show({ ...view, session: key });
 }
 
 function newChat() {
+  if (run) dropTurn(run);
   show({ ...view, session: null });
 }
 
@@ -198,128 +230,141 @@ async function tool(r: Run, name: string, args: unknown): Promise<string> {
 async function cancel(r: Run): Promise<string> {
   const key = view.session;
   if (!key) return "There is nothing to cancel.";
-  r.abort?.(CANCELLED);
+  dropTurn(r);
+  for (const end of [...r.waiters]) end(CANCELLED);
   const failed = await sendOnce(key, { cancel: null }, null);
   return failed ? `Could not cancel: ${failed.message}` : CANCELLED;
 }
 
+/// Stops watching the run's turn and forgets a result nobody took.
+function dropTurn(r: Run) {
+  r.turn?.stop();
+  r.turn = null;
+  r.late = null;
+}
+
+/// Watches `key` through the transcript cache for the end of the turn sent when it held
+/// `baseline` entries. The outcome is shared by every call that waits on it.
+function watch(r: Run, key: OpenAgent, baseline: number, staleQuestion: number | null): Turn {
+  const name = transcriptKey(key);
+  let settle: (progress: AssistantProgress) => void = () => {};
+  const outcome = new Promise<AssistantProgress>(resolve => { settle = resolve; });
+  let sawActive = false;
+  let off = () => {};
+
+  // A follow that cannot open is read once instead.
+  const read = () => void invoke<AgentPage>("agent_view", where(key)).then(page => {
+    if (!transcripts.peek(name)) transcripts.receive(name, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
+  }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`));
+  const unhold = feed.hold(key, read);
+  const stop = () => { off(); unhold(); };
+  const turn: Turn = { key, outcome, stop };
+
+  const look = () => {
+    const page = transcripts.peek(name)?.page;
+    if (!page) return;
+    const progress = assistantProgress(page, baseline, sawActive, staleQuestion);
+    if (!progress) return;
+
+    if (progress.kind === "working") {
+      sawActive = true;
+      const next = withTool(view, progress.tool);
+      if (next !== view) show(next);
+      return;
+    }
+
+    stop();
+    if (r.turn === turn) r.turn = null;
+    // Nobody waits: the next ask gets it first.
+    if (r.waiters.size === 0) r.late = progress;
+    settle(progress);
+  };
+
+  off = transcripts.subscribe(look);
+  look();
+
+  return turn;
+}
+
 /// Sends `text` to the voice chat, starting one when there is none, and waits for its turn to end.
 async function ask(r: Run, text: string, answer: boolean): Promise<string> {
-  const wait = new Wait(r);
+  // One deadline per call; the turn it waits on goes on after it.
+  let end: (reply: string) => void = () => {};
+  const ended = new Promise<string>(resolve => { end = resolve; });
+  const timer = setTimeout(() => end(STILL_WORKING), TOOL_DEADLINE_MS);
+  r.waiters.add(end);
+
+  const job = serve(r, text, answer).then(progress => replyText(progress), (error: unknown) => `The assistant failed: ${reason(error)}`);
 
   try {
-    const key = view.session;
-    const page = key ? await wait.page(key) : null;
-    if (key && !page) return STILL_WORKING;
-
-    // A chat that ended is left for a new one.
-    if (key && page && page.session.status !== "ended") return await wait.send(key, page, text, answer);
-    return await wait.start(text);
+    return await Promise.race([ended, job]);
   } finally {
-    wait.release();
+    clearTimeout(timer);
+    r.waiters.delete(end);
   }
 }
 
-/// A tool call waiting on the assistant: follows its chat through the transcript cache until
-/// the turn it sent ends, a question comes, the call is cancelled or the deadline passes.
-class Wait {
-  private readonly run: Run;
-  private release_ = () => {};
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  private done: ((reply: string) => void) | null = null;
-  private readonly expired: Promise<string>;
-
-  constructor(r: Run) {
-    this.run = r;
-    // One deadline covers the whole call: the first page, the send and the turn.
-    this.expired = new Promise<string>(resolve => {
-      this.done = resolve;
-      this.timer = setTimeout(() => resolve(STILL_WORKING), TOOL_DEADLINE_MS);
-    });
-    r.abort?.(CANCELLED);
-    r.abort = reply => this.done?.(reply);
+/// The outcome of this ask: the turn that ran past an earlier deadline, the one a pending call
+/// waits on (steered), or a new one.
+async function serve(r: Run, text: string, answer: boolean): Promise<AssistantProgress> {
+  const late = r.late;
+  if (late) {
+    r.late = null;
+    return late;
   }
 
-  release() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    this.release_();
-    this.release_ = () => {};
-    if (this.run.abort) this.run.abort = null;
+  const running = r.turn;
+  if (running) {
+    // Timed out earlier: wait on it again. Otherwise another call waits on it: steer it, share its end.
+    if (r.waiters.size > 1) await deliver(running.key, text, answer);
+    return running.outcome;
   }
 
-  private follow(key: OpenAgent) {
-    this.release_();
-    const name = transcriptKey(key);
-    // A follow that cannot open is read once instead.
-    const read = () => void invoke<AgentPage>("agent_view", where(key)).then(page => {
-      if (!transcripts.peek(name)) transcripts.receive(name, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
-    }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`));
-    this.release_ = feed.hold(key, read);
-    return name;
-  }
-
-  /// The chat's first page, or null at the deadline.
-  async page(key: OpenAgent): Promise<AgentPage | null> {
-    const name = this.follow(key);
-    const got = await this.until(() => transcripts.peek(name)?.page ?? null);
-    return typeof got === "string" ? null : got;
-  }
-
-  /// Sends to the existing chat and waits for the turn.
-  async send(key: OpenAgent, page: AgentPage, text: string, answer: boolean): Promise<string> {
+  const key = view.session;
+  const page = key ? await readPage(key) : null;
+  if (key && page && page.session.status !== "ended") {
     const baseline = page.earlier + page.entries.length;
-    const question = page.session.question;
-    let failed: { message: string } | null;
+    const turn = watch(r, key, baseline, page.session.question?.id ?? null);
+    r.turn = turn;
 
-    if (answer && question) failed = await replyToQuestion(key, question.id, text).then(result => (result ? { message: reason(result.error) } : null));
-    else if (AGENT_ACTIVE.has(page.session.status)) failed = await sendOnce(key, { steer: { text } }, null);
-    else failed = await sendOnce(key, { prompt: { text } }, null);
+    try {
+      await deliver(key, text, answer, page);
+    } catch (error: unknown) {
+      turn.stop();
+      if (r.turn === turn) r.turn = null;
+      throw error;
+    }
 
-    return failed ? `Could not reach the assistant: ${failed.message}` : this.turn(key, baseline);
+    return turn.outcome;
   }
 
-  /// Starts a chat with `text` as its first message and waits for its turn.
-  async start(text: string): Promise<string> {
-    const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]);
-    const started = await startAssistant(text, pick, hosts, null);
-    const key = openOf(started.session);
-    remember(key);
-    return this.turn(key, 0);
-  }
+  const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]);
+  const started = await startAssistant(text, pick, hosts, null);
+  const chat = openOf(started.session);
+  remember(chat);
+  const turn = watch(r, chat, 0, null);
+  r.turn = turn;
 
-  private async turn(key: OpenAgent, baseline: number): Promise<string> {
-    const name = this.follow(key);
-    let sawActive = false;
-
-    const got = await this.until(() => {
-      const page = transcripts.peek(name)?.page;
-      if (!page) return null;
-      const progress = assistantProgress(page, baseline, sawActive);
-      if (progress?.kind === "working") {
-        sawActive = true;
-        show(withTool(view, progress.tool));
-        return null;
-      }
-
-      return progress;
-    });
-
-    return typeof got === "string" ? got : replyText(got);
-  }
-
-  /// The first non-null `check` result as the cache changes, or the words the call ended with.
-  private until<T extends AgentPage | AssistantProgress>(check: () => T | null): Promise<T | string> {
-    return new Promise<T | string>(resolve => {
-      let off = () => {};
-      const settle = (value: T | string) => { off(); resolve(value); };
-      const look = () => { const found = check(); if (found) settle(found); };
-      off = transcripts.subscribe(look);
-      void this.expired.then(settle);
-      look();
-    });
-  }
+  return turn.outcome;
 }
+
+const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", where(key));
+
+/// Sends `text` to the chat: as the answer to its open question, a steer while its turn runs,
+/// else a message.
+async function deliver(key: OpenAgent, text: string, answer: boolean, known?: AgentPage): Promise<void> {
+  const page = known ?? transcripts.peek(transcriptKey(key))?.page ?? null;
+  const question = page?.session.question ?? null;
+  let failed: { message: string } | null;
+
+  if (answer && question) failed = await replyToQuestion(key, question.id, text).then(result => (result ? { message: reason(result.error) } : null));
+  else if (page && AGENT_ACTIVE.has(page.session.status)) failed = await sendOnce(key, { steer: { text } }, null);
+  else failed = await sendOnce(key, { prompt: { text } }, null);
+
+  if (failed) throw new Error(`Could not reach the assistant: ${failed.message}`);
+}
+
+const ENDED = "The voice session ended.";
 
 export const voice = {
   view: () => view,

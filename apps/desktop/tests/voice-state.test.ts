@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assistantProgress, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
-import type { AgentEntry, AgentPage } from "../src/stores/agents/agents-state.ts";
+import type { AgentEntry, AgentPage, AgentSession } from "../src/stores/agents/agents-state.ts";
 
 const connecting: VoiceView = { ...VOICE_IDLE, phase: { kind: "connecting" } };
 const step = (view: VoiceView, ...updates: VoiceUpdate[]) => updates.reduce(voiceReduce, view);
@@ -69,11 +69,15 @@ test("parseVoiceUpdate validates", () => {
   assert.equal(parseVoiceUpdate("ready"), null);
 });
 
-function page(status: string, entries: AgentEntry[], extra: Partial<AgentPage["session"]> = {}, earlier = 0): AgentPage {
-  const session = { machine_id: "m", machine_name: "M", id: "s", agent: "claude", cwd: null, status, external: false, doing: null, question: null, ...extra } as unknown as AgentPage["session"];
-  return { session, plan: [], error: null, queued: 0, turns: 1, usage: null, entries, earlier };
+function page(status: string, entries: AgentEntry[], extra: Partial<AgentSession> = {}, error: string | null = null): AgentPage {
+  const session: AgentSession = {
+    machine_id: "m", machine_name: "M", id: "s", agent: "claude", title: null, cwd: "/", status, doing: null, started_at: 0, last_activity: 0,
+    external: false, question: null, assistant: true, persona: null, ...extra,
+  };
+  return { session, plan: [], error, queued: 0, turns: 1, usage: null, entries, earlier: 0 };
 }
 const say = (kind: string, text: string, name: string | null = null): AgentEntry => ({ kind, text, tool: name ? { name, input: null, input_truncated: false, result: null, result_truncated: false } : null });
+const asked = (id: number): AgentSession["question"] => ({ id, text: "Which one?", detail: null, options: [] });
 
 test("assistantProgress waits out the old page, follows tools and finds the reply", () => {
   const old = [say("user", "q1"), say("agent", "old reply")];
@@ -83,8 +87,30 @@ test("assistantProgress waits out the old page, follows tools and finds the repl
 });
 
 test("assistantProgress reports a question and replyText words it", () => {
-  const asking = assistantProgress(page("asking", [say("user", "q")], { question: { id: 1, text: "Which one?", detail: null, options: [] } }), 0, false);
-  assert.deepEqual(asking, { kind: "question", text: "Which one?" });
-  assert.equal(replyText(asking!), "Question from the assistant: Which one?");
+  const progress = assistantProgress(page("asking", [say("user", "q")], { question: asked(1) }), 0, false);
+  assert.deepEqual(progress, { kind: "question", text: "Which one?" });
+  if (!progress) throw new Error("no progress");
+  assert.equal(replyText(progress), "Question from the assistant: Which one?");
   assert.equal(replyText({ kind: "done", reply: "x".repeat(3000) }).length, 2000);
+});
+
+test("a question from before the request does not resolve it", () => {
+  const before = [say("user", "q1"), say("agent", "Which one?")];
+  assert.equal(assistantProgress(page("asking", before, { question: asked(1) }), 2, false), null);
+  assert.equal(assistantProgress(page("asking", before, { question: asked(1) }), 2, false, 1), null);
+  // The answer's turn asks again: a new question counts.
+  assert.deepEqual(assistantProgress(page("asking", before, { question: asked(2) }), 2, false, 1), { kind: "question", text: "Which one?" });
+  // Once the request shows, the question counts.
+  assert.deepEqual(assistantProgress(page("asking", [...before, say("user", "q2")], { question: asked(3) }), 2, false, 1), { kind: "question", text: "Which one?" });
+});
+
+test("an error from before the request does not resolve it", () => {
+  const before = [say("user", "q1")];
+  assert.equal(assistantProgress(page("idle", before, {}, "old failure"), 1, false), null);
+  assert.deepEqual(assistantProgress(page("idle", [...before, say("user", "q2")], {}, "new failure"), 1, false), { kind: "done", reply: "new failure" });
+});
+
+test("a reply after the new user entry resolves", () => {
+  const before = [say("user", "q1"), say("agent", "old")];
+  assert.deepEqual(assistantProgress(page("idle", [...before, say("user", "q2"), say("agent", "new")]), 2, false), { kind: "done", reply: "new" });
 });

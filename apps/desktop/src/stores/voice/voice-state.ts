@@ -134,7 +134,7 @@ export function voiceReduce(view: VoiceView, update: VoiceUpdate): VoiceView {
 
 /// The assistant's current tool shown while it works, else the phase it had.
 export function withTool(view: VoiceView, tool: string | null): VoiceView {
-  return view.phase.kind === "thinking" ? { ...view, phase: { kind: "thinking", tool } } : view;
+  return view.phase.kind === "thinking" && view.phase.tool !== tool ? { ...view, phase: { kind: "thinking", tool } } : view;
 }
 
 /// The phase after a tool call has its answer: speech follows, else it listens.
@@ -174,24 +174,30 @@ export type AssistantProgress =
 const ACTIVE = new Set<string | undefined>(["asking", "working", "running", "starting"]);
 
 /// Reads the assistant's page for a request sent when it held `baseline` entries
-/// (`earlier + entries.length`). `sawActive` is whether the chat has been seen at work since.
-/// Null while the page still shows the state from before the request.
-export function assistantProgress(page: AgentPage, baseline: number, sawActive: boolean): AssistantProgress | null {
+/// (`earlier + entries.length`). `sawActive` is whether the chat has been seen at work since,
+/// and `staleQuestion` the id of the question that was open at the send. A question or an error
+/// counts only once the request shows in the page (its user entry past the baseline, or the chat
+/// at work), so what the page held before it cannot answer it. Null until then.
+export function assistantProgress(page: AgentPage, baseline: number, sawActive: boolean, staleQuestion: number | null = null): AssistantProgress | null {
   const { session } = page;
   const total = page.earlier + page.entries.length;
   const fresh = page.entries.slice(Math.max(0, baseline - page.earlier));
+  const lastUser = fresh.findLastIndex(entry => entry.kind === "user");
+  const seen = lastUser >= 0 || sawActive;
 
-  if (session.question) return { kind: "question", text: session.question.text };
+  if (session.question) {
+    const fresher = staleQuestion !== null && session.question.id !== staleQuestion;
+    return session.question.id !== staleQuestion && (seen || fresher) ? { kind: "question", text: session.question.text } : null;
+  }
 
   if (ACTIVE.has(session.status)) {
     const tool = fresh.findLast(entry => entry.kind === "tool")?.tool?.name ?? session.doing ?? null;
     return { kind: "working", tool };
   }
 
-  const lastUser = fresh.findLastIndex(entry => entry.kind === "user");
   const reply = replyAfter(lastUser < 0 ? fresh : fresh.slice(lastUser + 1));
   if (reply) return { kind: "done", reply };
-  if (page.error) return { kind: "done", reply: page.error };
+  if (page.error && seen) return { kind: "done", reply: page.error };
   if (session.status === "ended" || (sawActive && total > baseline)) return { kind: "done", reply: "" };
 
   return null;
