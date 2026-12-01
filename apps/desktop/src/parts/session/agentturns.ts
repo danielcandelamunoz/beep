@@ -108,7 +108,9 @@ export function beepCall(title: string): BeepCall | null {
   const rest = t.slice(BEEP_PREFIX.length);
   const call = (done: string, doing: string, o: Partial<BeepCall> = {}): BeepCall => {
     const machine = o.machine === "a machine" ? "" : o.machine ?? "";
-    return { done, doing, machine, detail: o.detail ?? "", files: o.files ?? "" };
+    // Before its arguments come there is no machine, so no "on" to end on.
+    const bare = (verb: string) => machine ? verb : verb.replace(/ (?:on|to|of)$/, "");
+    return { done: bare(done), doing: bare(doing), machine, detail: o.detail ?? "", files: o.files ?? "" };
   };
   let m: RegExpExecArray | null;
   if (rest === "List machines") return call("Listed machines", "Listing machines");

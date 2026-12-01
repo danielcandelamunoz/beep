@@ -89,7 +89,9 @@ test("a Beep call reads as its machine, command, files and verb", () => {
   assert.equal(beepCall("Beep: List machines")?.done, "Listed machines");
   assert.equal(beepCall("Beep: Read log of build-box")?.machine, "build-box");
   // Before its arguments come, no machine is named.
-  assert.equal(beepCall("Beep: Run on a machine")?.machine, "");
+  assert.deepEqual(beepCall("Beep: Run on a machine"),
+    { done: "Ran", doing: "Running", machine: "", detail: "", files: "" });
+  assert.equal(beepCall("Beep: Send 2 files to a machine")?.doing, "Sending files");
   assert.equal(beepCall("Run cargo test"), null);
   assert.equal(beepCall("mcp__beep__remote_run"), null);
   assert.equal(beepLine("Beep: Run on build-box: make"), "Ran on build-box: make");
