@@ -399,6 +399,14 @@ impl Stores {
             ..Self::default()
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn with_agy(self, conversations: &Path) -> Self {
+        Self {
+            agy: Some(conversations.to_owned()),
+            ..self
+        }
+    }
 }
 
 /// Where Codex, pi, flsh and OpenCode keep their sessions here, for

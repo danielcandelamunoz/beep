@@ -76,7 +76,7 @@ test("an assistant chat moves with its threads to a machine that has their harne
   const folder = "/srv/.beep/assistant/chat-one";
   const chat = { machine_id: "build-box", machine_name: "Build box", id: "chat-one", agent: "flsh", title: "Plan the trip", cwd: folder, status: "idle", doing: null, started_at: 1, last_activity: 1, external: false, question: null, assistant: true, model: null };
   const thread = { ...chat, id: "thread-one", agent: "claude", title: "Research", cwd: `${folder}/research`, assistant: false, started_at: 2, status: "ended", parent: { machine_id: "build-box", id: "chat-one", key: "" } };
-  const host = (machine_id: string, machine_name: string, agents: string[]) => ({ machine_id, machine_name, agents, workspace: null, home: "/srv", capabilities: [], assistant: true, moves_chats: true });
+  const host = (machine_id: string, machine_name: string, agents: string[]) => ({ machine_id, machine_name, agents, workspace: null, home: "/srv", capabilities: [], assistant: true, moves_chats: true, moves_agy: true });
   await openDesktop(page, false, {
     agent_hosts: [host("build-box", "Build box", ["flsh", "claude"]), host("other", "Other box", ["flsh", "claude"]), host("small", "Small box", ["flsh"])],
     agent_sessions: [chat, thread], chat_move: [],

@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { openDesktop, projectName } from "./harness.ts";
 
-const host = { machine_id: "build-box", machine_name: "build-box", agents: ["claude", "flsh"], workspace: null, home: "/srv", capabilities: [], assistant: true, moves_chats: true };
+const host = { machine_id: "build-box", machine_name: "build-box", agents: ["claude", "flsh"], workspace: null, home: "/srv", capabilities: [], assistant: true, moves_chats: true, moves_agy: true };
 const folder = "/srv/.beep/assistant/chat-one";
 const chat = { machine_id: "build-box", machine_name: "build-box", id: "chat-one", agent: "flsh", title: "Plan the launch", cwd: folder, status: "idle", doing: null as string | null, started_at: 1, last_activity: 5, external: false, question: null, assistant: true, parent: null as { machine_id: string; id: string; key: string } | null };
 const under = { machine_id: "build-box", id: "chat-one", key: "" };

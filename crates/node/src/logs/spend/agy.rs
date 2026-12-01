@@ -23,14 +23,23 @@ use std::{collections::BTreeMap, path::Path};
 /// The most model requests one conversation gives in a pass.
 const MAX_ROWS: i64 = 50_000;
 
-const GENERATIONS: &str = "SELECT data FROM gen_metadata ORDER BY idx LIMIT ?1";
+const GENERATIONS: &str = "SELECT data FROM gen_metadata ORDER BY idx LIMIT ?1 OFFSET ?2";
+const GENERATION_COUNT: &str = "SELECT COUNT(*) FROM gen_metadata";
 const STEP: &str = "SELECT metadata FROM steps WHERE idx = ?1";
+
+/// How many model requests the conversation in `database` holds.
+pub(crate) fn requests(database: &Path) -> rusqlite::Result<u64> {
+    let count: i64 = open_database(database)?.query_row(GENERATION_COUNT, [], |row| row.get(0))?;
+    Ok(u64::try_from(count).unwrap_or(0))
+}
 
 /// What the conversation in `database` spent from `since` (Unix seconds) on,
 /// under its root session: the file's name, or the session that started it.
+/// The first `skipped` model requests were counted elsewhere.
 pub(crate) fn conversation(
     database: &Path,
     since: u64,
+    skipped: u64,
     accounts: &mut Accounts,
 ) -> rusqlite::Result<BTreeMap<SessionId, Part>> {
     let conn = open_database(database)?;
@@ -45,7 +54,7 @@ pub(crate) fn conversation(
     let billing = accounts.resolve(Agent::Agy, Billing::Unknown, None, Some(cwd.as_str()));
     let mut steps = conn.prepare(STEP)?;
     let mut generations = conn.prepare(GENERATIONS)?;
-    let mut rows = generations.query([MAX_ROWS])?;
+    let mut rows = generations.query([MAX_ROWS, i64::try_from(skipped).unwrap_or(i64::MAX)])?;
     let mut parts: BTreeMap<SessionId, Part> = BTreeMap::new();
 
     while let Some(row) = rows.next()? {

@@ -4,7 +4,10 @@
 
 use super::{
     Fleet,
-    asked::{BEFORE_ACCOUNTS, BEFORE_ASSISTANT, BEFORE_CHAT_MOVES, BEFORE_TIMELINE, newer_than},
+    asked::{
+        BEFORE_ACCOUNTS, BEFORE_AGY_MOVES, BEFORE_ASSISTANT, BEFORE_CHAT_MOVES, BEFORE_TIMELINE,
+        newer_than,
+    },
     view_signal::{Change, ring},
 };
 use crate::error::{DesktopError, Result};
@@ -58,6 +61,8 @@ pub struct HostRow {
     assistant: bool,
     /// Its node takes part in moving a chat.
     moves_chats: bool,
+    /// Its node moves an Antigravity session.
+    moves_agy: bool,
 }
 
 /// The machines that can run an agent, without a harness the desktops switched off.
@@ -72,6 +77,9 @@ pub async fn agent_hosts(fleet: State<'_, Arc<Fleet>>) -> Result<Vec<HostRow>> {
             moves_chats: fleet
                 .member(&host.machine_id)
                 .is_some_and(|machine| moves_chats(&fleet, machine)),
+            moves_agy: fleet
+                .member(&host.machine_id)
+                .is_some_and(|machine| moves_agy(&fleet, machine)),
             host,
         })
         .collect())
@@ -1002,6 +1010,17 @@ pub(crate) fn moves_chats(fleet: &Fleet, machine: EndpointId) -> bool {
         || newer_than(
             fleet.status().version(machine).as_deref(),
             &BEFORE_CHAT_MOVES,
+        )
+}
+
+/// Whether the node of `machine` moves Antigravity sessions: this computer's
+/// own node is this build, and another node must be newer than
+/// `BEFORE_AGY_MOVES`.
+pub(crate) fn moves_agy(fleet: &Fleet, machine: EndpointId) -> bool {
+    machine == fleet.id()
+        || newer_than(
+            fleet.status().version(machine).as_deref(),
+            &BEFORE_AGY_MOVES,
         )
 }
 

@@ -325,13 +325,17 @@ impl ProtocolHandler for Naming {
 }
 
 #[test]
-fn only_a_bare_jsonl_name_is_a_transcript_name() {
+fn only_a_bare_jsonl_or_db_name_is_a_transcript_name() {
     use super::read::valid_file_name;
     assert!(valid_file_name("rollout-2026-11-04T09-30-00-abc.jsonl"));
     assert!(valid_file_name("2026-11-04T09-30-00_abc.jsonl"));
+    assert!(valid_file_name("3211785b-754e-4ad8-8c60-d162b34a5f8f.db"));
     for bad in [
         "",
         ".jsonl",
+        ".db",
+        "../x.db",
+        ".hidden.db",
         "../x.jsonl",
         "a/b.jsonl",
         "/etc/cron.d/x.jsonl",
@@ -999,5 +1003,90 @@ async fn a_source_that_follows_says_on_the_stream_when_it_is_done_with_the_sessi
     let pulled = pulled.expect("a read");
 
     assert!(pulled.live && pulled.ended);
+    server.shutdown().await.expect("the test router shuts down");
+}
+
+#[tokio::test]
+async fn an_antigravity_conversation_is_sent_as_a_snapshot_once_it_ended() {
+    use rusqlite::Connection;
+
+    let dir = TempDir::new().expect("a temp folder");
+    let conversations = dir.path().join("conversations");
+    fs::create_dir_all(&conversations).expect("folders");
+    let database = conversations.join(format!("{ID}.db"));
+    let writer = Connection::open(&database).expect("a database");
+    writer
+        .execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE steps (idx INTEGER PRIMARY KEY);
+             CREATE TABLE trajectory_metadata_blob (id TEXT DEFAULT 'main' PRIMARY KEY, data BLOB);
+             INSERT INTO steps VALUES (0), (1);",
+        )
+        .expect("the conversation");
+    let trajectory = crate::logs::found::agy::Trajectory {
+        workspaces: vec![crate::logs::found::agy::Workspace {
+            uri: "file:///srv/app".to_owned(),
+        }],
+        created: None,
+    };
+    writer
+        .execute(
+            "INSERT INTO trajectory_metadata_blob (data) VALUES (?1)",
+            [prost::Message::encode_to_vec(&trajectory)],
+        )
+        .expect("the trajectory");
+    let agents = Agents::new(Parts {
+        occupancy: crate::occupancy::Occupancy::over(
+            Default::default(),
+            crate::logs::found::Stores::default().with_agy(&conversations),
+        ),
+        ..Parts::default()
+    });
+    let agents = Arc::new(agents);
+    agents.moves.keep_in(Folder::new(dir.path()));
+    let server = serving(&agents).await;
+    let copy = dir.path().join("copy.db");
+    let ask = |copy: PathBuf| {
+        let server = &server;
+        async move {
+            let client = endpoint().await;
+            let connection = client.connect(server.endpoint().addr(), ALPN).await?;
+            let (send, recv) = connection.open_bi().await?;
+            let (tx, rx) = link(send, recv);
+            pull(
+                tx,
+                rx,
+                super::read::Ask {
+                    agent: AgentSlug::from("agy"),
+                    id: &SessionId::from(ID),
+                    copy: &copy,
+                },
+            )
+            .await
+        }
+    };
+
+    // Sessions not read again yet count as running: nothing is sent.
+    let pulled = ask(copy.clone()).await.expect("answered");
+    assert_eq!((pulled.live, pulled.size), (true, 0));
+    assert_eq!(fs::metadata(&copy).expect("a copy").len(), 0);
+
+    agents.reopen.reopened.send_replace(true);
+    let pulled = ask(copy.clone()).await.expect("sent");
+    assert!(!pulled.live);
+    assert_eq!(pulled.file_name, format!("{ID}.db"));
+    assert_eq!(pulled.size, fs::metadata(&copy).expect("a copy").len());
+    let rows: i64 = Connection::open(&copy)
+        .expect("the copy opens")
+        .query_row("SELECT COUNT(*) FROM steps", [], |row| row.get(0))
+        .expect("rows");
+    assert_eq!(rows, 2);
+    assert!(
+        !dir.path()
+            .join("moves")
+            .join(ID)
+            .join("snapshot.db")
+            .exists()
+    );
     server.shutdown().await.expect("the test router shuts down");
 }

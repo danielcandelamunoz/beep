@@ -404,7 +404,10 @@ fn read_databases(ledger: &mut Ledger, roots: &Roots, since: u64, accounts: &mut
             Agent::OpenCode => {
                 databases::opencode(path, since, accounts).map_err(|e| e.to_string())
             }
-            Agent::Agy => agy::conversation(path, since, accounts).map_err(|e| e.to_string()),
+            Agent::Agy => {
+                let skipped = previous.map_or(0, |entry| entry.skipped);
+                agy::conversation(path, since, skipped, accounts).map_err(|e| e.to_string())
+            }
             _ if flsh_file => {
                 let counted = previous.and_then(|entry| entry.counted.as_ref());
                 databases::flsh_file(path, counted, accounts).map_err(|e| e.to_string())

@@ -12,6 +12,7 @@ use beep_proto::{SessionId, watched};
 use iroh::EndpointId;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
 };
 use tokio::{
@@ -439,6 +440,13 @@ impl Moves {
 
     pub(super) fn refusal(&self, id: &SessionId) -> Option<String> {
         lock(&self.state).refused.get(id).cloned()
+    }
+
+    /// Where a snapshot of session `id`'s conversation is made for a target.
+    pub(super) fn snapshot_file(&self, id: &SessionId) -> Option<PathBuf> {
+        valid_id(id.as_ref())
+            .then(|| self.kept.get().map(|folder| folder.snapshot(id)))
+            .flatten()
     }
 
     pub(super) fn keep_in(&self, folder: Folder) {

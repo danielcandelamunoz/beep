@@ -96,6 +96,7 @@ fn a_folder_that_only_shares_a_prefix_is_not_inside() {
 fn only_stores_in_files_have_a_harness() {
     assert_eq!(Harness::try_from(Agent::Pi).ok(), Some(Harness::Pi));
     assert_eq!(Harness::try_from(Agent::Flsh).ok(), Some(Harness::Flsh));
+    assert_eq!(Harness::try_from(Agent::Agy).ok(), Some(Harness::Agy));
     assert_eq!(Harness::try_from(Agent::OpenCode).ok(), None);
 }
 

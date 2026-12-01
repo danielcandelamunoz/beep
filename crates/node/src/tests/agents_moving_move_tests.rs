@@ -6,9 +6,10 @@ use super::{
     follow::{in_order, reconcile},
     harness::Stored,
     progress::{Target, show},
+    resume::store,
     saved::{Folder, Phase, Saved, valid_id},
     source,
-    store::{StoreRoots, write},
+    store::{Folders, StoreRoots, write},
 };
 use crate::agents::{AgentKind, Agents, Begin, Parts, session::Command};
 use beep_mesh::{Key, Mesh, transport_config};
@@ -107,6 +108,7 @@ async fn source_env() -> Source {
             codex: dir.path().join("codex"),
             pi: dir.path().join("pi"),
             flsh: dir.path().join("flsh"),
+            agy: dir.path().join("agy"),
         },
     };
     Source {
@@ -732,4 +734,67 @@ fn a_move_that_ended_is_remembered_by_the_record_it_answered() {
     assert!(valid_id("0b1c2d3e-0000-4000-8000-0123456789ab"));
     assert!(!valid_id("../etc"));
     assert!(!valid_id(""));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_lands_whole_in_the_conversations_folder() {
+    use crate::logs::found::agy::{Trajectory, Workspace};
+    use prost::Message;
+    use rusqlite::Connection;
+
+    let source = source_env().await;
+    let env = &source.env;
+    let id = SessionId::from("c1");
+    let copy = env.state.copy(&id).with_file_name("copy.db");
+    fs::create_dir_all(copy.parent().expect("a folder")).expect("folders");
+    let trajectory = |folder: &str| Trajectory {
+        workspaces: vec![Workspace {
+            uri: format!("file://{folder}"),
+        }],
+        created: None,
+    };
+    let conn = Connection::open(&copy).expect("a database");
+    conn.execute_batch(
+        "CREATE TABLE trajectory_metadata_blob (id TEXT DEFAULT 'main' PRIMARY KEY, data BLOB);
+         CREATE TABLE executor_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+         CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB);
+         CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+         INSERT INTO steps VALUES (0, 14, x'0a');",
+    )
+    .expect("the schema");
+    conn.execute(
+        "INSERT INTO trajectory_metadata_blob (data) VALUES (?1)",
+        [trajectory("/srv/laptop/app").encode_to_vec()],
+    )
+    .expect("the trajectory");
+    drop(conn);
+    let stale = env.roots.agy.join("c1.db-wal");
+    fs::create_dir_all(&env.roots.agy).expect("folders");
+    fs::write(&stale, b"left by an older conversation").expect("a log");
+    fs::write(env.roots.agy.join("c1.db-shm"), b"x").expect("an index");
+    let mut kind = kind();
+    kind.name = "agy".into();
+    let folders = Folders {
+        old: PathBuf::from("/srv/laptop/app"),
+        new: PathBuf::from("/work/app"),
+    };
+
+    store(env, &id, &kind, &folders, "c1.db".into(), copy)
+        .await
+        .expect("stored");
+
+    assert!(!stale.exists());
+    assert!(!env.roots.agy.join("c1.db-shm").exists());
+    let conn = Connection::open(env.roots.agy.join("c1.db")).expect("the conversation");
+    let data: Vec<u8> = conn
+        .query_row("SELECT data FROM trajectory_metadata_blob", [], |row| {
+            row.get(0)
+        })
+        .expect("the trajectory");
+    assert_eq!(data, trajectory("/work/app").encode_to_vec());
+    let steps: i64 = conn
+        .query_row("SELECT COUNT(*) FROM steps", [], |row| row.get(0))
+        .expect("steps");
+    assert_eq!(steps, 1);
+    source.agents.shutdown().await;
 }

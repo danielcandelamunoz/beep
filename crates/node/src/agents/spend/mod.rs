@@ -272,6 +272,19 @@ impl Spend {
             ledger.changed = true;
             return self.save(ledger);
         }
+        if agent == Agent::Agy {
+            // A database is read whole: what it holds now is left out of
+            // every read, and the next pass reads it.
+            let skipped = crate::logs::spend::agy::requests(path).map_err(std::io::Error::other)?;
+            let mut guard = lock(&self.ledger);
+            let ledger = self.loaded(&mut guard);
+            let entry = ledger.databases.entry(path.to_owned()).or_default();
+            entry.agent = Some(agent);
+            entry.stamp = Stamp::default();
+            entry.skipped = skipped;
+            ledger.changed = true;
+            return self.save(ledger);
+        }
         // What the header says (the folder, the provider, the model) is
         // read from the log, so later requests are billed and filed as the
         // log's own would be.

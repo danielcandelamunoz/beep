@@ -8,9 +8,10 @@ const record: MoveRecord = { session: "s1", agent: "codex", from: "laptop-id", t
 const names = (id: string) => id.replace("-id", "");
 const target = (over: Partial<MoveTarget> = {}): MoveTarget => ({ id: "studio-id", name: "studio", online: true, harnesses: ["codex", "claude"], checkout: true, ...over });
 
-test("only Claude Code, Codex, pi and flsh sessions move", () => {
+test("only Claude Code, Codex, pi, flsh and Antigravity sessions move", () => {
   assert.ok(canMove({ agent: "pi" }));
   assert.ok(canMove({ agent: "flsh" }));
+  assert.ok(canMove({ agent: "agy" }));
   assert.ok(!canMove({ agent: "opencode" }));
 });
 

@@ -23,6 +23,7 @@ pub(crate) enum Harness {
     Codex,
     Pi,
     Flsh,
+    Agy,
 }
 
 impl From<Harness> for Agent {
@@ -32,6 +33,7 @@ impl From<Harness> for Agent {
             Harness::Codex => Self::Codex,
             Harness::Pi => Self::Pi,
             Harness::Flsh => Self::Flsh,
+            Harness::Agy => Self::Agy,
         }
     }
 }
@@ -39,15 +41,16 @@ impl From<Harness> for Agent {
 impl TryFrom<Agent> for Harness {
     type Error = Agent;
 
-    /// The harness for `agent`; `None` for those that keep sessions in
-    /// databases.
+    /// The harness for `agent`; an error for one that keeps sessions in a
+    /// database shared by all of them.
     fn try_from(agent: Agent) -> std::result::Result<Self, Self::Error> {
         match agent {
             Agent::Claude => Ok(Self::Claude),
             Agent::Codex => Ok(Self::Codex),
             Agent::Pi => Ok(Self::Pi),
             Agent::Flsh => Ok(Self::Flsh),
-            Agent::OpenCode | Agent::Agy => Err(agent),
+            Agent::Agy => Ok(Self::Agy),
+            Agent::OpenCode => Err(agent),
         }
     }
 }
@@ -57,7 +60,8 @@ impl TryFrom<Agent> for Harness {
 pub(crate) struct Stored {
     pub(crate) bytes: Vec<u8>,
     /// Where it goes, relative to the harness's store: Claude's `projects`
-    /// folder, Codex's home, pi's or flsh's sessions folder.
+    /// folder, Codex's home, pi's or flsh's sessions folder, Antigravity's
+    /// conversations folder.
     pub(crate) path: PathBuf,
 }
 
@@ -170,6 +174,8 @@ pub(crate) struct StoreRoots {
     pub(crate) pi: PathBuf,
     /// flsh's sessions folder.
     pub(crate) flsh: PathBuf,
+    /// Antigravity's conversations folder.
+    pub(crate) agy: PathBuf,
 }
 
 impl StoreRoots {
@@ -180,11 +186,13 @@ impl StoreRoots {
         let codex = found::codex::configured()?;
         let pi = found::pi::configured()?;
         let flsh = found::flsh::sessions_dir()?;
+        let agy = found::agy::conversations_dir()?;
         Some(Self {
             claude,
             codex,
             pi,
             flsh,
+            agy,
         })
     }
 
@@ -194,6 +202,7 @@ impl StoreRoots {
             Harness::Codex => &self.codex,
             Harness::Pi => &self.pi,
             Harness::Flsh => &self.flsh,
+            Harness::Agy => &self.agy,
         }
     }
 
@@ -271,7 +280,7 @@ impl Delete {
         let _store = store.lock().await;
         let which: Agent = agent.parse().ok().context("unknown agent")?;
         ensure!(
-            matches!(which, Agent::Claude | Agent::Codex | Agent::Pi),
+            matches!(which, Agent::Claude | Agent::Codex | Agent::Pi | Agent::Agy),
             "this agent cannot move projects yet"
         );
         ensure!(super::saved::valid_id(id.as_ref()), "invalid session id");
@@ -324,6 +333,10 @@ impl Delete {
         let agent_id_for_record = agent_id.clone();
         let moved_cwd = destination.to_owned();
         spawn_blocking(move || -> anyhow::Result<()> {
+            if harness == Harness::Agy {
+                return agy::relocate(&file, &Folders { old, new });
+            }
+
             let bytes = std::fs::read(&file)?;
             let name = file
                 .file_name()
@@ -388,7 +401,9 @@ impl Delete {
 /// `transcript` of session `id`, written for a session that worked in
 /// `folders.old` and now works in `folders.new`. `file_name` is the name the source kept
 /// it under (Codex and pi put the start time in it). Only the folder
-/// fields change; every other byte stays.
+/// fields change; every other byte stays. An Antigravity conversation is a
+/// database: it is stored as it is and refiled with `agy::relocate` once
+/// written.
 pub(super) fn rewrite(
     harness: Harness,
     transcript: &[u8],
@@ -401,6 +416,7 @@ pub(super) fn rewrite(
         Harness::Codex => codex::rewrite(transcript, file_name, folders),
         Harness::Pi => pi::rewrite(transcript, file_name, folders),
         Harness::Flsh => flsh::rewrite(transcript, id, folders),
+        Harness::Agy => agy::rewrite(transcript, id),
     }
 }
 
@@ -590,6 +606,175 @@ pub(super) mod flsh {
 
     pub(in crate::agents::moving) fn outdated(machine: &str) -> String {
         format!("Update flsh on {machine} to {FIRST_JSONL} to move this session")
+    }
+}
+
+pub(super) mod agy {
+    use crate::agents::moving::store::{Folders, Stored};
+    use anyhow::{Context, Result};
+    use beep_proto::SessionId;
+    use prost::encoding::{WireType, decode_key, decode_varint, encode_key, encode_varint};
+    use rusqlite::{Connection, OpenFlags, params};
+    use std::{path::Path, time::Duration};
+
+    /// The tables that name the folder the conversation works in, as a
+    /// query for their rows, the update of one, and the fields (by their
+    /// numbers) that hold the folder as a `file://` URI.
+    struct Place {
+        select: &'static str,
+        update: &'static str,
+        fields: &'static [&'static [u32]],
+    }
+
+    const PLACES: [Place; 3] = [
+        Place {
+            select: "SELECT rowid, data FROM trajectory_metadata_blob",
+            update: "UPDATE trajectory_metadata_blob SET data = ?1 WHERE rowid = ?2",
+            fields: &[&[1, 1], &[1, 2], &[7]],
+        },
+        Place {
+            select: "SELECT idx, data FROM executor_metadata",
+            update: "UPDATE executor_metadata SET data = ?1 WHERE idx = ?2",
+            fields: &[&[10, 12], &[17, 12]],
+        },
+        Place {
+            select: "SELECT idx, step_payload FROM steps WHERE step_type = 14",
+            update: "UPDATE steps SET step_payload = ?1 WHERE idx = ?2",
+            fields: &[&[19, 12, 12]],
+        },
+    ];
+
+    pub(in crate::agents::moving) fn rewrite(transcript: &[u8], id: &SessionId) -> Stored {
+        Stored {
+            bytes: transcript.to_vec(),
+            path: format!("{id}.db").into(),
+        }
+    }
+
+    /// Refiles the conversation in database `db`, which no session has
+    /// open, from the folder `folders.old` to `folders.new`. Only fields
+    /// that name the folder change; text inside tool calls stays.
+    pub(in crate::agents::moving) fn relocate(db: &Path, folders: &Folders) -> Result<()> {
+        let mut conn = Connection::open_with_flags(
+            db,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let tx = conn.transaction()?;
+
+        for place in &PLACES {
+            let rows = tx
+                .prepare(place.select)?
+                .query_map([], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, Option<Vec<u8>>>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+
+            for (key, data) in rows {
+                let Some(data) = data else { continue };
+                let Some(moved) = refile(&data, place.fields, folders) else {
+                    continue;
+                };
+                tx.execute(place.update, params![moved, key])?;
+            }
+        }
+
+        tx.commit().context("saving the conversation's new folder")
+    }
+
+    /// `message` with each of `fields` that holds a folder of `folders.old`
+    /// naming `folders.new`; `None` when none does.
+    fn refile(message: &[u8], fields: &[&[u32]], folders: &Folders) -> Option<Vec<u8>> {
+        let mut current: Option<Vec<u8>> = None;
+
+        for field in fields {
+            let from = current.as_deref().unwrap_or(message);
+
+            if let Some(moved) = replace(from, field, folders) {
+                current = Some(moved);
+            }
+        }
+
+        current
+    }
+
+    /// `message` with the string at the path of field numbers `path`
+    /// swapped for what `folders` makes of it, the lengths around it
+    /// following and every other byte as it was. `None` for no change, or
+    /// for bytes that are not a message.
+    fn replace(message: &[u8], path: &[u32], folders: &Folders) -> Option<Vec<u8>> {
+        let (first, deeper) = path.split_first()?;
+        let mut out: Vec<u8> = Vec::new();
+        let mut copied = 0;
+        let mut cursor = message;
+
+        while !cursor.is_empty() {
+            let start = message.len() - cursor.len();
+            let (tag, wire) = decode_key(&mut cursor).ok()?;
+
+            match wire {
+                WireType::Varint => {
+                    decode_varint(&mut cursor).ok()?;
+                }
+                WireType::SixtyFourBit => cursor = cursor.get(8..)?,
+                WireType::ThirtyTwoBit => cursor = cursor.get(4..)?,
+                WireType::LengthDelimited => {
+                    let len = usize::try_from(decode_varint(&mut cursor).ok()?).ok()?;
+                    let content = cursor.get(..len)?;
+                    cursor = &cursor[len..];
+
+                    if tag == *first {
+                        let moved = if deeper.is_empty() {
+                            std::str::from_utf8(content)
+                                .ok()
+                                .and_then(|text| folders.remap(text))
+                                .map(String::into_bytes)
+                        } else {
+                            replace(content, deeper, folders)
+                        };
+
+                        if let Some(moved) = moved {
+                            out.extend_from_slice(&message[copied..start]);
+                            encode_key(tag, WireType::LengthDelimited, &mut out);
+                            encode_varint(moved.len() as u64, &mut out);
+                            out.extend_from_slice(&moved);
+                            copied = message.len() - cursor.len();
+                        }
+                    }
+                }
+                WireType::StartGroup | WireType::EndGroup => return None,
+            }
+        }
+
+        if copied == 0 {
+            return None;
+        }
+
+        out.extend_from_slice(&message[copied..]);
+        Some(out)
+    }
+
+    /// A consistent copy of the conversation in `db` at `into`, which is
+    /// replaced: what its write-ahead log holds is in it, and the log is not.
+    /// The session that writes `db` may still run.
+    pub(in crate::agents::moving) fn snapshot(db: &Path, into: &Path) -> Result<()> {
+        if let Some(dir) = into.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+
+        match std::fs::remove_file(into) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+
+        let conn = Connection::open_with_flags(
+            db,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute("VACUUM INTO ?1", [into.to_string_lossy()])
+            .context("copying the conversation")?;
+        Ok(())
     }
 }
 

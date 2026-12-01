@@ -95,6 +95,8 @@ export interface AgentHost {
   assistant: boolean;
   /// Its node takes part in moving a chat.
   moves_chats: boolean;
+  /// Its node moves an Antigravity session.
+  moves_agy: boolean;
 }
 
 /// One line of a session's log. Only the agent's own and its thoughts

@@ -133,7 +133,7 @@ async function toggle(s: AgentRow) {
   UI.targets = []; UI.agents = chat?.agents ?? [s.agent]; UI.loading = true;
   document.addEventListener("click", outside);
   drawMove();
-  const found = await menuRead.run(chat ? chatTargets(s) : targets(s));
+  const found = await menuRead.run(chat ? chatTargets(s, chat.agents) : targets(s));
   if (found === STALE || !UI.open || AG.page?.session.id !== s.id || AG.page.session.machine_id !== s.machine_id) return;
   UI.loading = false; UI.targets = found;
   drawMove();
@@ -152,21 +152,25 @@ async function targets(s: AgentRow): Promise<MoveTarget[]> {
   // that cannot be asked (offline) is offered: it answers when it returns.
   // An offline one is not asked: the dial would only time out.
   const takes = await Promise.all(others.map(m => m.online ? probe(invoke<boolean>("session_move_probe", { machineId: m.id }), true) : Promise.resolve(true)));
+  // An Antigravity session moves only between nodes that know how.
+  const needsAgy = s.agent === "agy";
+  const sourceOld = needsAgy && !hosts.find(h => h.machine_id === s.machine_id)?.moves_agy;
   return others.map((m, i) => ({
     id: m.id,
     name: m.name,
     online: m.online,
     harnesses: hosts.find(h => h.machine_id === m.id)?.agents ?? [],
     checkout: !!m.folder,
-    old: !takes[i],
+    old: !takes[i] || sourceOld || (needsAgy && !hosts.find(h => h.machine_id === m.id)?.moves_agy),
   }));
 }
 
 /// The machines a chat could go to: those online whose node moves chats.
-async function chatTargets(s: AgentRow): Promise<MoveTarget[]> {
+async function chatTargets(s: AgentRow, agents: readonly string[]): Promise<MoveTarget[]> {
   const hosts = await ensureAgentHosts().catch(() => [] as AgentHost[]);
+  const agyOld = agents.includes("agy") && !hosts.find(h => h.machine_id === s.machine_id)?.moves_agy;
   return hosts.filter(h => h.machine_id !== s.machine_id).map(h => ({
-    id: h.machine_id, name: h.machine_name, online: true, harnesses: h.agents, checkout: true, old: !h.moves_chats,
+    id: h.machine_id, name: h.machine_name, online: true, harnesses: h.agents, checkout: true, old: !h.moves_chats || agyOld || (agents.includes("agy") && !h.moves_agy),
   }));
 }
 

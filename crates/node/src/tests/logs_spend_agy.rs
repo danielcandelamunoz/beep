@@ -164,3 +164,42 @@ fn a_subagents_requests_count_toward_the_session_that_started_it() {
         ]
     );
 }
+
+#[test]
+fn a_conversation_that_moved_here_counts_only_what_it_spends_after() {
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let conversations = dir.path().join("conversations");
+    std::fs::create_dir_all(&conversations).expect("folders");
+    let path = conversations.join("c1.db");
+    let hour = NOW - 2 * HOUR;
+    let call = |step, input| Call {
+        step,
+        at: hour + 60,
+        root: "c1",
+        input,
+        output: 1,
+        cache_read: 0,
+    };
+    conversation(&path, &[call(0, 100), call(1, 200)]);
+    let roots = Roots {
+        agy: Some(conversations),
+        ..Roots::default()
+    };
+    let spend = Spend::at(roots, dir.path().join("agent-spend.json"));
+    spend
+        .mark_counted(Agent::Agy, &SessionId::from("c1"), &path)
+        .expect("noted");
+
+    assert!(spend.pass(NOW, &mut Heard::default()).is_empty());
+
+    std::fs::remove_file(&path).expect("removed");
+    conversation(&path, &[call(0, 100), call(1, 200), call(2, 7)]);
+    let reports = spend.pass(NOW, &mut Heard::default());
+
+    let input: u64 = reports
+        .iter()
+        .flat_map(|report| &report.hours)
+        .map(|spent| spent.input_tokens)
+        .sum();
+    assert_eq!(input, 7);
+}

@@ -222,6 +222,10 @@ pub(crate) struct Database {
     /// machine it came from.
     #[serde(default)]
     pub(crate) counted: Option<Counted>,
+    /// For an Antigravity conversation that moved here: how many of its
+    /// model requests were counted on the machine it came from.
+    #[serde(default)]
+    pub(crate) skipped: u64,
 }
 
 /// What a flsh session spent until it moved here, counted on the machine

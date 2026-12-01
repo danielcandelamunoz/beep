@@ -140,6 +140,11 @@ impl Folder {
         self.dir.join(id.as_ref()).join("copy.jsonl")
     }
 
+    /// Where a snapshot of the conversation is made for a target.
+    pub(super) fn snapshot(&self, id: &SessionId) -> PathBuf {
+        self.dir.join(id.as_ref()).join("snapshot.db")
+    }
+
     pub(super) fn load(&self, id: &SessionId) -> Option<Saved> {
         serde_json::from_slice(&fs::read(self.file(id)).ok()?).ok()
     }

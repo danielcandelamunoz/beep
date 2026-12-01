@@ -11,7 +11,7 @@ use super::{
     files,
     progress::{Landing, Moves, Target},
     saved::{MOVED_AWAY, Outgoing, Previous, SentTree},
-    store::{Harness, flsh},
+    store::{Harness, agy, flsh},
     worktree::{self, MovingWorktree, Work},
 };
 use crate::agents::SavedSession;
@@ -277,16 +277,18 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// A bare transcript name: no folder, and the `.jsonl` every harness's
-/// transcript has. The name comes from another machine, so it must not
-/// lead out of the store.
+/// A bare transcript name: no folder, and the `.jsonl` of a harness's
+/// transcript or the `.db` of an Antigravity conversation. The name comes
+/// from another machine, so it must not lead out of the store.
 pub(super) fn valid_file_name(name: &str) -> bool {
     let bare = Path::new(name)
         .file_name()
         .is_some_and(|only| only == std::ffi::OsStr::new(name));
+    let stem = name
+        .strip_suffix(".jsonl")
+        .or_else(|| name.strip_suffix(".db"));
     bare && name.len() <= 255
-        && name.len() > ".jsonl".len()
-        && name.ends_with(".jsonl")
+        && stem.is_some_and(|stem| !stem.is_empty())
         && !name.starts_with('.')
         && !name.contains(['/', '\\', '\0'])
 }
@@ -380,7 +382,13 @@ pub(super) async fn serve(
                 }
             }
 
-            match send_after(&mut tx, &found, from, &prefix_hash, live).await {
+            let sent = if found.harness == Harness::Agy {
+                send_database(&mut tx, moves, &found, &id, live).await
+            } else {
+                send_after(&mut tx, &found, from, &prefix_hash, live).await
+            };
+
+            match sent {
                 Ok(()) => {
                     if follow && live && !settling {
                         until_done(moves, &id).await;
@@ -628,6 +636,7 @@ impl std::io::Write for Pieces {
 
 /// A transcript to serve.
 struct Found {
+    harness: Harness,
     path: PathBuf,
     file_name: String,
 }
@@ -656,7 +665,47 @@ async fn locate(
         .and_then(|name| name.to_str())
         .map(str::to_owned)
         .ok_or_else(|| "the transcript has no file name".to_owned())?;
-    Ok(Found { path, file_name })
+    Ok(Found {
+        harness: movable,
+        path,
+        file_name,
+    })
+}
+
+/// Sends the Antigravity conversation `found` whole, as a snapshot made once
+/// the session ended: a database is not appended to, so a session that still
+/// runs is told so and sent nothing.
+async fn send_database(
+    tx: &mut LinkTx,
+    moves: &Moves,
+    found: &Found,
+    id: &SessionId,
+    live: bool,
+) -> Result<()> {
+    if live {
+        tx.send(&Reply::Head {
+            from: 0,
+            file_name: found.file_name.clone(),
+        })
+        .await?;
+        return tx.send(&Reply::End { size: 0, live }).await;
+    }
+
+    let into = moves
+        .snapshot_file(id)
+        .context("the moves are not kept yet")?;
+    let from = found.path.clone();
+    let copy = into.clone();
+    spawn_blocking(move || agy::snapshot(&from, &copy)).await??;
+    let snapshot = Found {
+        harness: found.harness,
+        path: into.clone(),
+        file_name: found.file_name.clone(),
+    };
+    let sent = send_after(tx, &snapshot, 0, &[], false).await;
+    // A leftover is replaced by the next read.
+    let _ = fs::remove_file(&into).await;
+    sent
 }
 
 async fn send_after(
