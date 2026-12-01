@@ -4,6 +4,7 @@
 
 use crate::store::lock;
 use crate::{
+    chat::dictation::decode_chunk,
     error::{DesktopError, Result},
     fleet::projects::{FleetState, desk},
 };
@@ -12,7 +13,6 @@ use beep_proto::{
     ApiKey,
     node::mesh_state::{VoiceProvider, VoiceSettings},
 };
-use bytes::Bytes;
 use flashmind_llm::{
     openai_realtime::openai_realtime,
     voice::{VoiceEvent, VoiceSessionConfig, VoiceSink, VoiceTool},
@@ -25,7 +25,6 @@ use tauri::{Manager as _, State, Window, ipc::Channel};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-const MAX_CHUNK_BYTES: usize = 262_144;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 
 const VOICE_INSTRUCTIONS: &str = "You are the voice of Beep, a tool for running coding agents across the user's machines and projects. Speak in short, plain sentences. Never read out code, paths, markdown or lists longer than three items.
@@ -214,8 +213,15 @@ pub async fn voice_start(
     };
     let session = timeout(HANDSHAKE_TIMEOUT, openai_realtime(&secret, config))
         .await
-        .map_err(|_| DesktopError::BadRequest("Timed out waiting for OpenAI.".into()))?
-        .map_err(|e| DesktopError::BadRequest(format!("Could not start voice: {e:#}")))?;
+        .map_err(|_| DesktopError::TimedOut("Timed out waiting for OpenAI.".into()))?
+        .map_err(|e| DesktopError::Other(e.context("Could not start voice")))?;
+
+    let app = window.app_handle().clone();
+    if app.get_webview_window(window.label()).is_none() {
+        let (sink, _events) = session.split();
+        let _ = sink.close().await;
+        return Err(DesktopError::BadRequest("The window was closed.".into()));
+    }
 
     let id = Uuid::new_v4();
     let started = VoiceStarted {
@@ -225,7 +231,6 @@ pub async fn voice_start(
     };
     let (sink, mut events) = session.split();
     let label = window.label().to_owned();
-    let app = window.app_handle().clone();
     log::info!("voice started id={id} window={label} provider={provider}");
 
     voices.start(id, label, sink, || {
@@ -234,8 +239,12 @@ pub async fn voice_start(
             while let Some(event) = events.next().await {
                 match event {
                     Ok(event) => {
-                        if let Some(update) = VoiceUpdate::from_event(event) {
-                            let _ = on_event.send(update);
+                        let Some(update) = VoiceUpdate::from_event(event) else {
+                            continue;
+                        };
+                        if on_event.send(update).is_err() {
+                            log::info!("voice window gone id={id}");
+                            break;
                         }
                     }
                     Err(e) => {
@@ -261,22 +270,12 @@ pub async fn voice_start(
 
 #[tauri::command]
 pub async fn voice_audio(voices: State<'_, Voices>, id: Uuid, pcm_base64: String) -> Result<()> {
-    let bytes = STANDARD
-        .decode(pcm_base64.trim())
-        .map_err(|_| DesktopError::BadRequest("Invalid audio chunk.".into()))?;
-
-    if bytes.is_empty() {
+    let Some(bytes) = decode_chunk(&pcm_base64)? else {
         return Ok(());
-    }
-
-    if bytes.len() > MAX_CHUNK_BYTES || bytes.len() % 2 != 0 {
-        return Err(DesktopError::BadRequest(
-            "Audio chunk must be 16-bit PCM within 256 KB.".into(),
-        ));
-    }
+    };
 
     if let Some(sink) = voices.sink(id) {
-        let _ = sink.send_audio(Bytes::from(bytes)).await;
+        let _ = sink.send_audio(bytes).await;
     }
 
     Ok(())
@@ -341,12 +340,12 @@ pub(crate) fn resolve_provider(
 }
 
 pub(crate) fn voice_tools() -> Vec<VoiceTool> {
-    let text = |name: &str, description: &str, field: &str| VoiceTool {
+    let text = |name: &str, description: &str, field: &str, field_description: &str| VoiceTool {
         name: name.to_owned(),
         description: description.to_owned(),
         parameters: json!({
             "type": "object",
-            "properties": { field: { "type": "string" } },
+            "properties": { field: { "type": "string", "description": field_description } },
             "required": [field],
         }),
     };
@@ -356,11 +355,13 @@ pub(crate) fn voice_tools() -> Vec<VoiceTool> {
             "ask_assistant",
             "Send the user's request to the Beep assistant, which can see their machines, projects and sessions.",
             "request",
+            "What the user asked, in their words.",
         ),
         text(
             "answer_assistant",
             "Send the user's answer to a question the assistant asked.",
             "answer",
+            "What the user answered, in their words.",
         ),
         VoiceTool {
             name: "cancel_assistant".to_owned(),

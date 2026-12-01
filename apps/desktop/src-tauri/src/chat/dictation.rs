@@ -241,12 +241,25 @@ pub async fn dictation_audio(
     id: Uuid,
     pcm_base64: String,
 ) -> Result<()> {
+    let Some(bytes) = decode_chunk(&pcm_base64)? else {
+        return Ok(());
+    };
+
+    let Some(sender) = dictations.sender(id) else {
+        return Ok(());
+    };
+    let _ = sender.send(AudioCommand::Append(bytes)).await;
+    Ok(())
+}
+
+/// A window's base64 audio chunk as 16-bit PCM; `None` when it is empty.
+pub(crate) fn decode_chunk(pcm_base64: &str) -> Result<Option<Bytes>> {
     let bytes = STANDARD
         .decode(pcm_base64.trim())
         .map_err(|_| DesktopError::BadRequest("Invalid audio chunk.".into()))?;
 
     if bytes.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
 
     if bytes.len() > MAX_CHUNK_BYTES || bytes.len() % 2 != 0 {
@@ -255,11 +268,7 @@ pub async fn dictation_audio(
         ));
     }
 
-    let Some(sender) = dictations.sender(id) else {
-        return Ok(());
-    };
-    let _ = sender.send(AudioCommand::Append(Bytes::from(bytes))).await;
-    Ok(())
+    Ok(Some(Bytes::from(bytes)))
 }
 
 #[tauri::command]

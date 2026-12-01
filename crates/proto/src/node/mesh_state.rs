@@ -79,6 +79,7 @@ wire_structs! {
     #[derive(Default)]
     #[serde(default)]
     pub struct VoiceSettings {
+        #[serde(deserialize_with = "lenient_provider")]
         pub provider: Option<VoiceProvider>,
         pub openai_voice: Option<String>,
         pub gemini_model: Option<String>,
@@ -86,6 +87,16 @@ wire_structs! {
         pub elevenlabs_agent: Option<String>,
         pub elevenlabs_voice: Option<String>,
     }
+}
+
+/// Reads a provider name, treating one this build does not know as unset so a newer
+/// desktop's choice does not reset the other voice settings.
+fn lenient_provider<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<VoiceProvider>, D::Error> {
+    let name = Option::<String>::deserialize(deserializer)?;
+
+    Ok(name.and_then(|name| name.parse().ok()))
 }
 
 /// A live voice mode provider. Serializes as `openai`, `gemini` and `elevenlabs`, like the

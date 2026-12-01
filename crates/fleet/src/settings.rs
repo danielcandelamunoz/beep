@@ -429,6 +429,17 @@ impl Desk {
     }
 
     pub async fn save_voice(&self, settings: &VoiceSettings) -> Result<()> {
+        let names = [
+            &settings.openai_voice,
+            &settings.gemini_model,
+            &settings.gemini_voice,
+            &settings.elevenlabs_agent,
+            &settings.elevenlabs_voice,
+        ];
+        if names.into_iter().flatten().any(|name| !valid_model(name)) {
+            return Err(FleetError::refused("Enter a valid voice setting."));
+        }
+
         write(&self.mesh, Key::Voice, Some(settings)).await
     }
 

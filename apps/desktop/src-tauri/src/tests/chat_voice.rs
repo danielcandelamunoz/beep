@@ -110,6 +110,19 @@ fn tools_are_the_assistant_trio() {
         names,
         ["ask_assistant", "answer_assistant", "cancel_assistant"]
     );
+
+    for tool in voice_tools() {
+        let properties = tool.parameters["properties"].as_object().unwrap();
+        for (name, schema) in properties {
+            assert!(
+                schema["description"]
+                    .as_str()
+                    .is_some_and(|d| !d.is_empty()),
+                "{}.{name} has no description",
+                tool.name
+            );
+        }
+    }
 }
 
 #[test]
@@ -129,6 +142,18 @@ fn first_provider_with_a_key_is_the_default() {
         Some(VoiceProvider::OpenAi)
     );
     assert_eq!(resolve_provider(&saved(None), |_| false), None);
+}
+
+#[test]
+fn an_unknown_provider_reads_as_none_not_a_failure() {
+    let settings: VoiceSettings = serde_json::from_value(json!({
+        "provider": "future"
+    }))
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(settings.provider, None);
+
+    let known: VoiceSettings = serde_json::from_value(json!({"provider": "gemini"})).unwrap();
+    assert_eq!(known.provider, Some(VoiceProvider::Gemini));
 }
 
 #[test]
