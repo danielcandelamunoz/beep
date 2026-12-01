@@ -131,3 +131,47 @@ for (const width of [1280, 390]) {
     await card.screenshot({ path: `test-results/session-message-${width}.png` });
   });
 }
+
+test("subagent inline summary renders formatted Markdown and keeps empty fallback", async ({ page }) => {
+  await openDesktop(page, false, {
+    agent_view: {
+      entries: [
+        { kind: "user", text: "Investigate" },
+        {
+          kind: "tool",
+          text: "Read-only investigation [completed]\n[steps] 4\n[agent] explorer\n## Cause\n\nFound **OOM** in `src/main.rs:42`.\n\n```sh\ncargo test\n```",
+          html: "<h2>Cause</h2>\n<p>Found <strong>OOM</strong> in <code>src/main.rs:42</code>.</p>\n<pre><code class=\"language-sh\">cargo test\n</code></pre>\n",
+        },
+        {
+          kind: "tool",
+          text: "Silent worker [completed]\n[steps] 1\n[agent] explorer",
+        },
+      ],
+    },
+  });
+  await page.evaluate(() => {
+    window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example session", cwd: "/srv/project", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } });
+  });
+
+  const group = page.locator(".dsubgrp");
+  await group.getByRole("button", { name: /Read-only investigation/ }).click();
+  const res = group.locator(".res.md");
+  await expect(res.locator("h2")).toHaveText("Cause");
+  await expect(res.locator("strong")).toHaveText("OOM");
+  await expect(res.locator('code.fref[data-file="src/main.rs:42"]')).toBeVisible();
+  await expect(res.locator("pre.dcode .dcopy")).toBeAttached();
+  const styles = await res.evaluate(el => ({
+    display: getComputedStyle(el).display,
+    whiteSpace: getComputedStyle(el).whiteSpace,
+    fits: el.scrollWidth <= el.clientWidth + 1,
+  }));
+  expect(styles).toEqual({ display: "block", whiteSpace: "normal", fits: true });
+
+  await group.getByRole("button", { name: /Silent worker/ }).click();
+  await expect(group.locator(".res:not(.md)")).toHaveText("The agent has not provided a readable conversation yet.");
+
+  await page.getByRole("tab", { name: /Subagents/ }).click();
+  const paneRes = page.locator(".agpview.subs .res.md");
+  await expect(paneRes.locator("h2")).toHaveText("Cause");
+  await expect(paneRes.locator("strong")).toHaveText("OOM");
+});

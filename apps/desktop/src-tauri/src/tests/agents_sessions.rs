@@ -89,6 +89,44 @@ fn child_replies_have_their_own_html_without_changing_the_agents_prompt() {
 }
 
 #[test]
+fn subagent_summary_output_comes_as_clean_markdown_html() {
+    let summary = EntryRow::from(AgentEntry {
+        tool: None,
+        sent_at: None,
+        kind: AgentEntryKind::Tool {},
+        text: "Investigate timeout [completed]\n\
+               [steps] 3\n\
+               [step completed] Read src/main.rs\n\
+               [agent] explorer\n\
+               [model] example-flash\n\
+               ## Cause\n\n\
+               The worker **timed out** in `src/main.rs:42`.<script>x()</script>\n\
+               [image: image-0123456789abcdef]"
+            .into(),
+    });
+    let html = summary.html.expect("summary subagent carries its HTML");
+    assert!(html.contains("<h2>Cause</h2>"), "{html}");
+    assert!(html.contains("<strong>timed out</strong>"), "{html}");
+    assert!(html.contains("<code>src/main.rs:42</code>"), "{html}");
+    assert!(!html.contains("<script"), "{html}");
+    assert!(!html.contains("image-0123"), "{html}");
+
+    for skipped in [
+        "Empty subagent [completed]\n[steps] 2\n[agent] explorer",
+        "Native subagent [completed]\n[steps] 2\n[agent] explorer\n[session] subagent:codex:child\n## Done",
+        "Child subagent [completed]\n[steps] 1\n[agent] codex on build-box\n[child] s1@build-box idle k1\n[spend] 100 0.01\n## Done",
+    ] {
+        let row = EntryRow::from(AgentEntry {
+            tool: None,
+            sent_at: None,
+            kind: AgentEntryKind::Tool {},
+            text: skipped.into(),
+        });
+        assert_eq!(row.html, None, "{skipped}");
+    }
+}
+
+#[test]
 fn a_dropped_link_reads_as_lost_and_a_missing_session_as_gone() {
     let stopped = io::Error::from(WriteError::Stopped(0u32.into()));
     let dropped = DesktopError::Mesh(MeshError::Link(stopped.into()));

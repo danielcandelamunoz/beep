@@ -44,7 +44,9 @@ struct EntryRow {
     text: String,
     /// What the agent said or thought, as the chat shows Beep's replies:
     /// its Markdown as cleaned HTML. On a user entry, the user's own words
-    /// as Markdown with raw HTML left as text. Not on tools and plans.
+    /// as Markdown with raw HTML left as text. On a subagent tool entry
+    /// whose summary expands inline, that result as cleaned Markdown HTML.
+    /// Not on other tools or plans.
     #[serde(skip_serializing_if = "Option::is_none")]
     html: Option<String>,
     /// Cleaned Markdown for child parts of a user entry, in source order.
@@ -78,6 +80,10 @@ impl From<AgentEntry> for EntryRow {
                 )))),
                 None,
             ),
+            AgentEntryKind::Tool {} => (
+                subagent_result(&entry.text).map(|result| markdown::to_html(&result)),
+                None,
+            ),
             _ => (None, None),
         };
         Self {
@@ -101,6 +107,87 @@ fn without_image_lines(text: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The summary text of a subagent tool entry that expands inline (neither a
+/// native subagent session nor a linked child), or `None`.
+fn subagent_result(text: &str) -> Option<String> {
+    let clean = without_image_lines(text);
+    let mut lines = clean.split('\n');
+    // Match the frontend's `parseTool`: the first line ending in a tool
+    // status separates the title from its output.
+    lines.find(|line| {
+        [" [pending]", " [in_progress]", " [completed]", " [failed]"]
+            .iter()
+            .any(|status| line.ends_with(status))
+    })?;
+
+    let mut lines = lines.peekable();
+    let count = lines.next()?.strip_prefix("[steps] ")?;
+    if count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+
+    while lines.peek().is_some_and(|line| {
+        [
+            "[step pending] ",
+            "[step in_progress] ",
+            "[step completed] ",
+            "[step failed] ",
+        ]
+        .iter()
+        .any(|prefix| line.starts_with(prefix))
+    }) {
+        lines.next();
+    }
+
+    if lines
+        .peek()
+        .and_then(|line| line.strip_prefix("[agent] "))
+        .is_some_and(|name| !name.is_empty())
+    {
+        lines.next();
+    }
+
+    // Native and linked child subagents open their own session instead of
+    // expanding an inline summary.
+    if lines.peek().is_some_and(|line| {
+        line.strip_prefix("[session] subagent:")
+            .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(char::is_whitespace))
+    }) {
+        return None;
+    }
+
+    if lines.peek().is_some_and(|line| {
+        line.strip_prefix("[child] ").is_some_and(|rest| {
+            let mut parts = rest.split(' ');
+            let first = parts
+                .next()
+                .is_some_and(|p| !p.is_empty() && !p.chars().any(char::is_whitespace));
+            let second = parts
+                .next()
+                .is_some_and(|p| !p.is_empty() && !p.chars().any(char::is_whitespace));
+            let third = match parts.next() {
+                None => true,
+                Some(p) => !p.is_empty() && !p.chars().any(char::is_whitespace),
+            };
+            first && second && third && parts.next().is_none()
+        })
+    }) {
+        return None;
+    }
+
+    if lines
+        .peek()
+        .and_then(|line| line.strip_prefix("[model] "))
+        .is_some_and(|model| !model.is_empty())
+    {
+        lines.next();
+    }
+
+    let result = lines.collect::<Vec<_>>().join("\n");
+    let result = result.trim();
+    (!result.is_empty()).then(|| result.to_owned())
 }
 
 /// One session in full.

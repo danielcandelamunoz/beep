@@ -57,6 +57,7 @@ export function agentClick(e: MouseEvent) {
   const target = e.target as HTMLElement, body = sessionBody();
   /// The element `selector` finds from the click when it is in the log, or also in the pane.
   const inLog = <T extends HTMLElement = HTMLElement>(selector: string) => { const el = target.closest<T>(selector); return el && body?.contains(el) ? el : null; };
+  const inLogOrSub = <T extends HTMLElement = HTMLElement>(selector: string) => { const el = target.closest<T>(selector); return el && (body?.contains(el) || el.closest(".agpview.subs .res, .ag-steps .subs .res")) ? el : null; };
   const inLogOrPane = <T extends HTMLElement = HTMLElement>(selector: string) => { const el = target.closest<T>(selector); return el && (body?.contains(el) || el.closest(".agpane, .ag-steps")) ? el : null; };
   const opt = target.closest<HTMLElement>("[data-agopt]");
   if (opt) return answerAgentQuestion(Number(opt.dataset.agopt), opt.dataset.agquestion ?? "");
@@ -123,7 +124,7 @@ export function agentClick(e: MouseEvent) {
     return;
   }
 
-  const copy = inLog<HTMLElement>("[data-copy]");
+  const copy = inLogOrSub<HTMLElement>("[data-copy]");
   if (copy) return copyCode(copy);
   if (target.closest("#agjump")) { jumpToLatest(); return; }
   // A thought opens and folds where it is; only its row draws again.
@@ -162,21 +163,21 @@ export function agentClick(e: MouseEvent) {
   const linkedSess = sessionAnchor && linkedSession(sessionAnchor.getAttribute("href") ?? "");
   if (linkedSess) { void openSessionLink(linkedSess, primaryModifier(e)); return; }
   // Inline code that names a known session opens it the same way.
-  const sessionCode = inLog("code.fref[data-session]");
+  const sessionCode = inLogOrSub("code.fref[data-session]");
   const codeSess = sessionCode && parseSessionRef(sessionCode.dataset.session ?? "");
   if (codeSess) { void openSessionLink(codeSess, primaryModifier(e)); return; }
 
   // A markdown link to a file opens it in the pane; bar/events.ts sends web links out.
-  const fileLink = inLog<HTMLAnchorElement>("a[href]");
+  const fileLink = inLogOrSub<HTMLAnchorElement>("a[href]");
   const linkedFile = fileLink && linkedPath(fileLink.getAttribute("href")!);
   if (linkedFile) { if (!openOver(linkedFile.path)) openLinked(linkedFile); return; }
   // Inline code that names a file opens it the same way.
-  const codeRef = inLog("code.fref[data-file]");
+  const codeRef = inLogOrSub("code.fref[data-file]");
   const codeFile = codeRef && linkedPath(codeRef.dataset.file ?? "");
   if (codeFile) { if (!openOver(codeFile.path)) openLinked(codeFile); return; }
   // A file the reply names opens its picture, as its thumbnail does, or
   // else the file itself from the machine, in the media pane.
-  const link = inLog<HTMLElement>("a.imgl");
+  const link = inLogOrSub<HTMLElement>("a.imgl");
   const linked = link?.dataset.img != null ? link.closest(".dcoderen")?.querySelectorAll<HTMLImageElement>(":scope > .pics img.pic, :scope > [data-tool-content] > .pics img.pic")[Number(link.dataset.img)] : null;
   if (link && !linked?.getAttribute("src")) { if (link.dataset.path && !openOver(link.dataset.path)) openPath(link.dataset.path); return; }
   // The agent's pictures open in the media pane, the user's own full size.
@@ -338,7 +339,7 @@ export function openParent() {
 /// Tool rows also open from the keyboard; details stay selectable.
 export function toolKey(event: KeyboardEvent) {
   const target = event.target;
-  if (!(target instanceof HTMLElement) || !target.matches('.dcoderen.tool[data-at][role="button"], code.fref[data-file], code.fref[data-session]') || !sessionBody()?.contains(target) || !["Enter", " "].includes(event.key)) return;
+  if (!(target instanceof HTMLElement) || !target.matches('.dcoderen.tool[data-at][role="button"], code.fref[data-file], code.fref[data-session]') || !(sessionBody()?.contains(target) || target.closest(".agpview.subs .res, .ag-steps .subs .res")) || !["Enter", " "].includes(event.key)) return;
   event.preventDefault();
   target.click();
 }

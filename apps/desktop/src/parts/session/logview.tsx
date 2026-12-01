@@ -329,7 +329,7 @@ function subOf(at: number) {
   if (!working && seen.live && seen.end == null) seen.end = now;
   const ms = !seen.live ? null : working ? now - seen.start : (seen.end ?? now) - seen.start;
   const [name, ...prompt] = title.split("\n");
-  return { title: name, prompt: sub.child ? prompt.join("\n") : "", agent: sub.agent ?? "", status, working, failed: status === "failed", sub, ms, start: seen.start };
+  return { title: name, prompt: sub.child ? prompt.join("\n") : "", agent: sub.agent ?? "", status, working, failed: status === "failed", sub, html: en.html ?? null, ms, start: seen.start };
 }
 
 /// Subagents closed in the pane, by session and the call's place. The log keeps them.
@@ -346,10 +346,14 @@ function subData(at: number, inPane: boolean): SubagentRow {
     const s = AG.page?.session;
     const model = x.sub.model && s ? modelLabel(knownModels(s.machine_id, s.agent), x.sub.model) : null;
     const meta = [model, st, x.ms != null ? duration(x.ms) : "", kid ? "" : plural(x.sub.count, "step", "steps"), ...spent].filter(Boolean).join(" · ");
+    const expanded = !kid && !x.sub.session && !!AG.steps.get(at);
+    const result = !expanded ? null
+      : x.html ? { kind: "html" as const, html: prepareInlineImages(answerHtml(linkedReply(x.html))) }
+      : { kind: "text" as const, text: x.sub.result || "The agent has not provided a readable conversation yet." };
     return { at, title: x.title, agent: x.agent, meta, mark: stepMark(x.working ? "in_progress" : x.status, x.working),
       target: kid ? { kind: "child", id: kid.id, key: kid.key } : x.sub.session ? { kind: "native" } : { kind: "summary" },
       dismiss: inPane && st !== "working" && st !== "needs you", stoppable: !!kid && (st === "working" || st === "needs you"),
-      result: !kid && !x.sub.session && AG.steps.get(at) ? x.sub.result || "The agent has not provided a readable conversation yet." : null,
+      result,
       prompt: !inPane && x.prompt ? { text: x.prompt, open: AG.steps.get(at) ?? false } : null };
 }
 
@@ -644,14 +648,17 @@ function rowsOf(p: AgentPage, ats: number[]) {
   return out;
 }
 
+function linkedReply(html: string) {
+  return markWarnings(linkCodeSessions(linkCodeFiles(linkImagePaths(html).html), sessions, AG.page?.session));
+}
+
 function agentReply(en: AgentEntry, at: number): (ReplyRow | BlockedRow)[] {
   const { text, names } = imageLines(en.text);
   const pics = names.length ? `<span class="pics">${names.map(n => entryPic(n)).join("")}</span>` : "";
-  const linked = (html: string) => markWarnings(linkCodeSessions(linkCodeFiles(linkImagePaths(html).html), sessions, AG.page?.session));
   const html = en.html ?? esc(text);
   const block = blockedReply(text, html);
   const body = block?.html ?? html;
-  const replies: (ReplyRow | BlockedRow)[] = body || pics ? [{ kind: "reply", sentAt: en.sent_at ?? null, row: String(at), markdown: !!en.html, html: (en.html ? answerHtml(linked(body)) : linked(body)) + pics, text: (block ? text.slice(0, text.lastIndexOf(block.error)) : text).trim(), copy: false }] : [];
+  const replies: (ReplyRow | BlockedRow)[] = body || pics ? [{ kind: "reply", sentAt: en.sent_at ?? null, row: String(at), markdown: !!en.html, html: (en.html ? answerHtml(linkedReply(body)) : linkedReply(body)) + pics, text: (block ? text.slice(0, text.lastIndexOf(block.error)) : text).trim(), copy: false }] : [];
   if (block) replies.push({ kind: "blocked", id: `${at}:blocked`, message: block.error });
   return replies;
 }
