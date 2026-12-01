@@ -7,6 +7,21 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.53] - 2026-12-01
+
+### Added
+
+- Antigravity sessions can move to another machine that has the project, like Claude Code, Codex, pi and flsh sessions. Both machines need a beep-node that supports it.
+- Desktop: machine cards show vork when the machine has the vork CLI.
+- Desktop: with an ElevenLabs API key saved in Credentials, the usage pill shows the account's remaining characters, and its popover shows the limit, the reset time and how long you dictated today and this month.
+- Desktop: added keyboard shortcut hints on `Cmd+K` project rows (Right arrow for sessions, plus Right and Left arrow entries in `Cmd+/`), the Projects search input (`/`), Timeline navigation footer, side pane tabs (`Cmd+2` through `Cmd+9`), the Assistant sidebar link (`Cmd+L`), and the model picker footer.
+
+### Fixed
+
+- On Desktop, long coding agent installation errors on a machine's page and in Add a machine now keep the row on one line, show a full-width error summary below, and collapse the full command output under Details.
+- Desktop: opening a project that already has its own window brings that window up instead of opening it again in the main window.
+- Windows: opening Settings no longer flashes a stream of console windows. Beep now runs `gh` and `git` in the background without a window, as the node already did.
+
 ## [0.10.52] - 2026-12-01
 
 ### Added

@@ -2,6 +2,22 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.40] - 2026-12-01
+
+### Added
+
+- Antigravity conversations move between machines and keep their history and working folder. A conversation that is still running moves once it ends.
+- Machines with the vork CLI now show a vork badge, and Auto picks one of them when a prompt mentions vork.
+
+### Changed
+
+- Coding agents now prefer a short mermaid diagram over long text when explaining flows, plans or status.
+
+### Fixed
+
+- Git LFS files in commits made after a machine joins a project now come from the other machines, so they no longer need an LFS server that has them.
+- Adding a machine to a project that uses Git LFS now finishes: LFS files are copied from the other machine instead of fetched from a server that may not have them.
+
 ## [0.8.39] - 2026-12-01
 
 ### Fixed
