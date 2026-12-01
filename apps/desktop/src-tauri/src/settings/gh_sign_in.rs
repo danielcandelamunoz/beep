@@ -102,7 +102,7 @@ async fn run_gh(
     on_code: &Channel<DeviceCode>,
     cancelled: &mut watch::Receiver<bool>,
 ) -> Result<()> {
-    let mut child = Command::new(gh)
+    let mut child = crate::platform::no_console(&mut Command::new(gh))
         .args([
             "auth",
             "login",
