@@ -1,3 +1,3 @@
 ### Changed
 
-- Desktop: Cmd+K opens with your sessions under Recent, newest first, and every match lists, sessions newest first.
+- Desktop: Cmd+K opens on all your sessions, newest first, and a search lists every match instead of the first eight per group.
