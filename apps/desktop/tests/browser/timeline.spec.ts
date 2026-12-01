@@ -206,6 +206,9 @@ test("horizontal timeline keeps left session column fixed, jumps to old turns vi
   await expect(tl.locator(".htl-left").getByText("Fix flaky test")).toBeVisible();
 
   // Keyboard navigation moves between sessions and Enter opens
+  await expect(tl.locator(".htl-foot")).toContainText("sessions");
+  await expect(tl.locator(".htl-foot")).toContainText("turns");
+  await expect(tl.locator(".htl-foot")).toContainText("open");
   await tl.locator(".htl-card").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");

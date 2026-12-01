@@ -118,7 +118,7 @@ export function drawSide() {
   const links: SideLink[] = [
     { svg: IC.find, label: "Search", count: 0, className: "cc-search", open: openPalette, shortcut: shortcut("Ctrl+K", "⌘K") },
     { svg: IC.home, label: "Home", count: home?.needs_you.length ?? 0, current: location === "home", hot: true, open: () => go("home") },
-    { svg: IC.chat, label: "Assistant", count: chatsWaiting, hot: true, current: !!shell.getState().assistant, open: () => go("pane", { assistant: "chats" }) },
+    { svg: IC.chat, label: "Assistant", count: chatsWaiting, hot: true, current: !!shell.getState().assistant, open: () => go("pane", { assistant: "chats" }), shortcut: shortcut("Ctrl+L", "⌘L") },
   ];
   const terms = allTerms.list(ALL);
   if (home?.machines && terms) links.push({ svg: IC.term, label: "Terminals", count: terms.length, current: location === "terminals", open: () => go("terminals") });

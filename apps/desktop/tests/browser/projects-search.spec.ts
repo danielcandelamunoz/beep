@@ -60,10 +60,16 @@ test("search filters across groups and keeps its text across pages", async ({ pa
 test("slash and the find shortcut focus the search", { tag: "@windows" }, async ({ page }, info) => {
   await openOverview(page);
   const field = page.getByRole("searchbox", { name: "Search projects" });
+  const key = page.locator(".pj-find-key");
+  await expect(key).toHaveText("/");
   await page.locator(".pj-card").first().focus();
   await page.keyboard.press("/");
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("");
+  await field.fill("beta");
+  await expect(key).toHaveCount(0);
+  await field.fill("");
+  await expect(key).toBeVisible();
 
   await page.locator(".pj-card").first().focus();
   await page.keyboard.press(info.project.name === "Windows" ? "Control+f" : "Meta+f");

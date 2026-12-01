@@ -12,6 +12,7 @@ import { drag } from "./drag.ts";
 import { runningCount } from "./running.ts";
 import { followFiles } from "./reload.ts";
 import { onShownChange } from "../../ui/active.ts";
+import { WINDOWS } from "../../ui/platform.ts";
 import { refreshTopicSubscriptions } from "../../ui/mesh-events.ts";
 import { sessionsRead } from "../../stores/agents/sessions.ts";
 import { P, paneAsks, type MediaTab } from "../../stores/agentpane/pane-state.ts";
@@ -127,7 +128,8 @@ export function dockModel(s: PaneModel, d: Dock): DockModel | null {
   if (!s.split) return null;
   const ids = s.split[d], on = s.on[d];
   const folded = s.layout.hidden[d] || (d === "rightBottom" && s.layout.hidden.right);
-  const from = [s.tabs, s.subCount, s.counts, ids, on, folded, s.changes, s.worktrees];
+  const offset = d === "right" ? 0 : d === "rightBottom" ? s.split.right.length : s.split.right.length + s.split.rightBottom.length;
+  const from = [s.tabs, s.subCount, s.counts, ids, on, folded, s.changes, s.worktrees, offset];
   const had = docks[d];
   if (had.from.length === from.length && from.every((x, i) => Object.is(x, had.from[i]))) return had.model;
 
@@ -143,7 +145,8 @@ export function dockModel(s: PaneModel, d: Dock): DockModel | null {
     ...(has(DEVICE) ? [{ kind: "device" as const, hidden: on !== DEVICE || folded }] : []),
     ...s.tabs.filter(t => has(t.id)).map(t => ({ kind: "tab" as const, tab: t, rev: t.rev, hidden: t.id !== on })),
   ];
-  const model = { tabs: ids.map(id => paneTabItem(id, s)), views, worktrees: on === FILES || on === CHANGES ? s.worktrees : null };
+  const tabKey = (index: number) => (index < 8 ? `${WINDOWS ? "Ctrl+" : "⌘"}${index + 2}` : null);
+  const model = { tabs: ids.map((id, index) => ({ ...paneTabItem(id, s), shortcut: tabKey(offset + index) })), views, worktrees: on === FILES || on === CHANGES ? s.worktrees : null };
   docks[d] = { from, model };
 
   return model;

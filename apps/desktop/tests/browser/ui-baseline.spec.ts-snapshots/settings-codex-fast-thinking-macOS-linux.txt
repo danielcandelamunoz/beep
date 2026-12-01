@@ -23,6 +23,7 @@ body.cbody
             span.sidebar-icon style(display)
               svg [fill="none" height="14" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
             span.tt "Assistant"
+            kbd [data-key="⌘L"]
           button.cc-si [aria-label="Terminals" title="Terminals" type="button"]
             span.sidebar-icon style(display)
               svg [fill="none" height="14" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
@@ -267,3 +268,10 @@ body.cbody
                       button [data-age="max" type="button"] "Max"
                       button.on [data-age="ultra" type="button"] "Ultra"
                         svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                    div.agc-foot [aria-hidden="true"]
+                      span "move"
+                        kbd "↑↓"
+                      span "choose"
+                        kbd "↵"
+                      span "close"
+                        kbd "esc"

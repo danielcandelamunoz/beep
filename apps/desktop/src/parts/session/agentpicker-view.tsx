@@ -162,6 +162,7 @@ export function AgentPicker({ picked, model, offered, everywhere, allowed, machi
       {levels.map(level => <button key={level.value} type="button" data-age={level.value} className={picked.effort === level.value ? "on" : effort === level.value ? "hi" : ""}
         onClick={() => onEffort(level.value)}>{level.label}{picked.effort === level.value && <Check/>}</button>)}
     </> : <p className="none">{effortNote(name)}</p>}</div>
+    <div className="agc-foot" aria-hidden="true"><span><kbd>↑↓</kbd>move</span><span><kbd>↵</kbd>choose</span><span><kbd>esc</kbd>close</span></div>
   </div>;
 }
 

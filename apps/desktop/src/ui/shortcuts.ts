@@ -100,6 +100,8 @@ export const SHORTCUTS: readonly ShortcutSection[] = [
   { title: "Search", rows: [
     { keys: "↑ ↓", does: "Move" },
     { keys: "↩", does: "Open" },
+    { keys: "→", does: "Open a project's sessions" },
+    { keys: "←", does: "Back to search results" },
     { keys: "tab", does: "Back to the input" },
     { keys: "esc", does: "Close" },
   ] },

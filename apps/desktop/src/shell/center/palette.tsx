@@ -42,10 +42,10 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 const DEFAULT_PLACEHOLDER = "Search anything: projects, coding agents, machines, settings, PRs…";
 
-function PaletteView({ input, hits, selected, query, placeholder = DEFAULT_PLACEHOLDER, searchIcon, keys, group, icon, search, choose, hover, windowProps }: {
+function PaletteView({ input, hits, selected, query, placeholder = DEFAULT_PLACEHOLDER, searchIcon, keys, group, icon, hint, search, choose, hover, windowProps }: {
   input: RefObject<HTMLInputElement | null>; hits: Hit[]; selected: number; query: string;
   placeholder?: string; searchIcon: string; keys: string[][];
-  group(hit: Hit): string; icon(hit: Hit): ReactNode; windowProps(hit: Hit): ProjectWindowProps | null;
+  group(hit: Hit): string; icon(hit: Hit): ReactNode; hint(hit: Hit): readonly [string, string] | null; windowProps(hit: Hit): ProjectWindowProps | null;
   search(value: string): void; choose(hit: Hit): void; hover(index: number): void;
 }) {
   const active = useRef<HTMLButtonElement>(null), dialog = useDialogRef();
@@ -56,9 +56,10 @@ function PaletteView({ input, hits, selected, query, placeholder = DEFAULT_PLACE
       const title = group(hit), previous = i ? group(hits[i - 1]) : null;
       const detail = hit.detail && hit.kind !== "action" && hit.kind !== "machine" ? hit.detail : null;
       const side = hit.detail && hit.kind === "machine" ? hit.detail : null;
+      const rowHint = hint(hit);
       return <Fragment key={`${hit.kind}:${hit.id}`}>{title !== previous && <h5>{title}</h5>}<Button look="plain" {...windowProps(hit)?.clicks} {...windowProps(hit)?.menu} ref={i === selected ? active : null} type="button" className="it" tabIndex={-1} role="option" aria-selected={i === selected} id={`pal-opt-${i}`} onMouseMove={e => { if (e.movementX || e.movementY) hover(i); }} onClick={() => choose(hit)}>
         {hit.kind === "machine" ? <span className={`ddot${hit.detail === "online" ? "" : " off"}`} /> : icon(hit)}
-        <span className="t"><span><Marked text={hit.title} query={query} /></span>{detail && <small><Marked text={detail} query={query} /></small>}{hit.snippet && <small className="s"><Marked text={hit.snippet} query={query} /></small>}</span>{side && <span className="w">{side}</span>}
+        <span className="t"><span><Marked text={hit.title} query={query} /></span>{detail && <small><Marked text={detail} query={query} /></small>}{hit.snippet && <small className="s"><Marked text={hit.snippet} query={query} /></small>}</span>{side && <span className="w">{side}</span>}{rowHint && <span className="pal-hint" aria-hidden="true"><kbd>{rowHint[0]}</kbd>{rowHint[1]}</span>}
       </Button></Fragment>;
     })}{!hits.length && <div className="none">Nothing matches “{query}”.</div>}</div>
     <div className="foot">{keys.map(([key, label]) => <span key={key}><kbd>{key}</kbd>{label}</span>)}</div>
@@ -289,6 +290,7 @@ function draw(q: string) {
         const name = hitIcon(hit);
         return <span style={{ display: "contents" }} dangerouslySetInnerHTML={{ __html: name in ICONS ? ICONS[name as keyof typeof ICONS] : IC[name as keyof typeof IC] }} />;
       }}
+      hint={(hit: Hit) => (!scoped && !inside && sessionsOf(hit).length > 0 ? ["→", "sessions"] as const : null)}
       windowProps={hit => {
         if (hit.kind !== "project") return null;
         const props = projectWindowProps(hit.id);

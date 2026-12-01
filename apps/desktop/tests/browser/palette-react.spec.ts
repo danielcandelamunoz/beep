@@ -35,7 +35,10 @@ test("the right arrow on a project lists its sessions and Enter opens one", asyn
   });
   const index = {
     actions: [], settings: [], code: [], machines: [],
-    projects: [{ kind: "project", id: "example/widget", title: "example/widget", detail: "build-box", keys: ["example/widget"] }],
+    projects: [
+      { kind: "project", id: "example/widget", title: "example/widget", detail: "build-box", keys: ["example/widget"] },
+      { kind: "project", id: "example/widget-empty", title: "example/widget-empty", detail: "build-box", keys: ["example/widget-empty"] },
+    ],
     sessions: [session("one", "Fix the redirect", "example/widget"), session("two", "Tidy the docs", "example/widget"), session("three", "Another widget", "example/relay")],
   };
   await openDesktop(page, false, { center_palette_index: index, center_find_prompts: [] });
@@ -43,15 +46,19 @@ test("the right arrow on a project lists its sessions and Enter opens one", asyn
   const dialog = page.getByRole("dialog", { name: "Search" }), options = dialog.getByRole("option");
   await dialog.getByRole("combobox").fill("widget");
   await expect(options.first()).toHaveText(/example\/widget/);
+  await expect(options.first().locator(".pal-hint")).toHaveText("→sessions");
+  await expect(options.nth(1).locator(".pal-hint")).toHaveCount(0);
   await expect(dialog.locator(".foot")).toContainText("sessions");
 
   await page.keyboard.press("ArrowRight");
   await expect(options).toHaveText([/Fix the redirect/, /Tidy the docs/]);
+  await expect(dialog.locator(".pal-hint")).toHaveCount(0);
   await expect(dialog.locator(".foot")).toContainText("back");
 
   await page.keyboard.press("ArrowLeft");
-  await expect(options).toHaveCount(4);
+  await expect(options).toHaveCount(5);
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await expect(options.first().locator(".pal-hint")).toHaveText("→sessions");
 
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowDown");

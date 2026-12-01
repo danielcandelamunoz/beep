@@ -405,6 +405,14 @@ export function HorizontalTimeline() {
         </div>
       )}
 
+      {layout.rows.length > 0 && (
+        <div className="htl-foot" aria-hidden="true">
+          <span><kbd>↑↓</kbd>sessions</span>
+          <span><kbd>←→</kbd>turns</span>
+          <span><kbd>↵</kbd>open</span>
+        </div>
+      )}
+
       {hover && (
         <div className="htl-pop" style={{ left: hover.x, top: hover.y }} role="tooltip">
           <b>{hover.bar.label}</b>

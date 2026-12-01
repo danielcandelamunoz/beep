@@ -96,6 +96,8 @@ test("header split/merge buttons, fixed-tab context menu, Escape cancel, and tab
   // Reorder Changes before Files inside #agpane-right's tab strip.
   const filesTab = rightPane.getByRole("tab", { name: "Files", exact: true });
   const changesTab = rightPane.getByRole("tab", { name: "Changes", exact: true });
+  await expect(filesTab.locator(".agtab-key")).toHaveAttribute("data-key", "⌘2");
+  await expect(changesTab.locator(".agtab-key")).toHaveAttribute("data-key", "⌘3");
   const filesBox = await filesTab.boundingBox();
   const changesBox = await changesTab.boundingBox();
   expect(filesBox).not.toBeNull();
@@ -110,6 +112,8 @@ test("header split/merge buttons, fixed-tab context menu, Escape cancel, and tab
 
   const order = await rightPane.locator('[role="tab"]').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.mtab));
   expect(order.slice(0, 2)).toEqual(["changes", "files"]);
+  await expect(changesTab.locator(".agtab-key")).toHaveAttribute("data-key", "⌘2");
+  await expect(filesTab.locator(".agtab-key")).toHaveAttribute("data-key", "⌘3");
 
   // Escape cancels an active drag without moving the tab.
   const reorderedChangesBox = await changesTab.boundingBox();

@@ -43,6 +43,7 @@ test("session model picker filters and closes after selection", async ({ page })
   await pill.evaluate(el => { el.dataset.identity = "kept"; });
   await pill.click();
   await expect(pill).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".agc-pick .agc-foot")).toContainText("choose");
   await selectBeta(page);
   await expect(pill).toHaveAttribute("data-identity", "kept");
   await expect(pill).toHaveAttribute("aria-expanded", "false");
