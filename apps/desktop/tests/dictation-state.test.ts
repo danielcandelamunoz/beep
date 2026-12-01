@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeModel, activeProvider, addedWords, anchorOf, applyTranscript, classifyMicError, createDictationSettings, dictationNote, IDLE, isBareOptionDown, keysFrom, micButtonNote, nextTurn, parseEvent, parseMicStatus, parseSettings, pausePlayingMedia, pcmChunks, providerOf, reanchorDraft, Resampler, resumePausedMedia, spliceTranscript, startDraft, MAX_CHUNK_BYTES, type DownloadChannel, type PlayableMedia } from "../src/stores/chat/dictation-state.ts";
+import { activeModel, activeProvider, addedWords, anchorOf, applyTranscript, classifyMicError, createDictationSettings, dictationNote, IDLE, isBareOptionDown, keysFrom, micButtonNote, nextTurn, parseEvent, parseMicStatus, parseSettings, pausePlayingMedia, providerOf, reanchorDraft, resumePausedMedia, spliceTranscript, startDraft, type DownloadChannel, type PlayableMedia } from "../src/stores/chat/dictation-state.ts";
+import { MAX_CHUNK_BYTES, pcmChunks, Resampler } from "../src/stores/chat/mic.ts";
 
 test("only live local and cloud models resolve to a provider; legacy OpenRouter settings reset to Automatic", () => {
   assert.equal(providerOf("local:parakeet-unified"), "local");

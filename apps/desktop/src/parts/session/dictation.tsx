@@ -6,12 +6,13 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
-import { Channel, invoke, listen, logError, logInfo } from "../../ui/tauri.ts";
+import { Channel, invoke, listen, logError } from "../../ui/tauri.ts";
 import { reason } from "../../ui/format.ts";
 import { APPLE, onPhone } from "../../ui/platform.ts";
 import { motionAllowed } from "../../ui/motion.ts";
 import { Icon } from "../../ui/icons.tsx";
-import { applyTranscript, classifyMicError, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, MIC_AVAILABLE, micButtonNote, nextTurn, parseEvent, parseMicStatus, pausePlayingMedia, pcmChunks, reanchorDraft, Resampler, resumePausedMedia, startDraft, type DictationDraft, type MicStatus, type Turn } from "../../stores/chat/dictation-state.ts";
+import { applyTranscript, classifyMicError, createDictationSettings, elapsed, HOLD_OPTION_MS, IDLE, isBareOptionDown, MIC_AVAILABLE, micButtonNote, nextTurn, parseEvent, parseMicStatus, pausePlayingMedia, reanchorDraft, resumePausedMedia, startDraft, type DictationDraft, type MicStatus, type Turn } from "../../stores/chat/dictation-state.ts";
+import { openMic, pcmChunks, type Mic } from "../../stores/chat/mic.ts";
 
 /// The shared setting, read once per window.
 export const dictationSettings = createDictationSettings(invoke, () => new Channel<unknown>());
@@ -48,15 +49,6 @@ export function DictateButton({ field, host }: Props) {
 
   if (onPhone() || !settings?.enabled) return null;
   return <Dictation field={field} host={host} />;
-}
-
-/// The microphone while it records.
-interface Mic {
-  stream: MediaStream;
-  context: AudioContext;
-  analyser: AnalyserNode;
-  levels: Uint8Array<ArrayBuffer>;
-  detach: () => void;
 }
 
 /// One dictation, from the press to its last transcript.
@@ -105,15 +97,15 @@ function Dictation({ field, host }: Props) {
     r.mic = null;
     r.micTask = null;
     if (r.micReleased) {
-      if (mic) void closeMic(mic);
+      if (mic) void mic.close();
       return;
     }
     r.micReleased = true;
 
     const closed = mic
-      ? closeMic(mic)
+      ? mic.close()
       : micTask
-        ? micTask.then(opened => (opened ? closeMic(opened) : undefined))
+        ? micTask.then(opened => (opened ? opened.close() : undefined))
         : Promise.resolve();
     const lease = r.micLease;
     r.micLease = null;
@@ -224,7 +216,7 @@ function Dictation({ field, host }: Props) {
     r.micLease = lease;
 
     let micFailure: { message: string; status: MicStatus | null } | null = null;
-    const micTask = openMic(pcm => send(r, pcm), () => fail(r, "Microphone disconnected.")).then(
+    const micTask = openMic(16_000, pcm => send(r, pcm), () => fail(r, "Microphone disconnected.")).then(
       opened => opened,
       (error: unknown) => {
         micFailure = classifyMicError(error);
@@ -243,7 +235,7 @@ function Dictation({ field, host }: Props) {
       dictationSettings.setMicStatus(MIC_AVAILABLE);
     }
     if (run.current !== r) {
-      if (!r.micReleased) void closeMic(mic);
+      if (!r.micReleased) void mic.close();
       return;
     }
     r.micTask = null;
@@ -450,97 +442,6 @@ function canHoldTarget(field: HTMLTextAreaElement | null, box: HTMLElement | nul
   return visible.at(-1) === button;
 }
 
-async function audioInputLabels(): Promise<string[]> {
-  if (typeof navigator.mediaDevices?.enumerateDevices !== "function") return [];
-  try {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    return devices.filter(device => device.kind === "audioinput").map(device => device.label || device.deviceId || "unnamed");
-  } catch {
-    return [];
-  }
-}
-
-async function openMic(take: (pcm: Int16Array) => void, lost: () => void): Promise<Mic> {
-  if (typeof navigator.mediaDevices?.getUserMedia !== "function") {
-    const err = new DOMException("No audio capture API", "NotFoundError");
-    logError(`dictation mic failed: ${JSON.stringify({ error: `${err.name}: ${err.message}`, inputs: [] })}`);
-    throw err;
-  }
-
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-  } catch (error: unknown) {
-    const inputs = await audioInputLabels();
-    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    logError(`dictation mic failed: ${JSON.stringify({ error: detail, inputs })}`);
-    throw error;
-  }
-
-  const tracks = stream.getAudioTracks();
-  const primary = tracks[0];
-  if (!primary || primary.readyState === "ended") {
-    for (const track of stream.getTracks()) track.stop();
-    const inputs = await audioInputLabels();
-    const err = new DOMException("No live audio track", "NotFoundError");
-    logError(`dictation mic failed: ${JSON.stringify({ error: `${err.name}: ${err.message}`, inputs })}`);
-    throw err;
-  }
-
-  const context = new AudioContext();
-  if (context.state === "suspended") await context.resume().catch(() => {});
-  void audioInputLabels().then(inputs => {
-    logInfo(`dictation mic opened: ${JSON.stringify({
-      label: primary?.label ?? "",
-      muted: primary?.muted ?? false,
-      state: primary?.readyState ?? "none",
-      sampleRate: context.sampleRate,
-      contextState: context.state,
-      inputs,
-    })}`);
-  });
-
-  const source = context.createMediaStreamSource(stream);
-  const analyser = context.createAnalyser();
-  analyser.fftSize = 256;
-  // ScriptProcessor runs in every webview Beep ships in, without a worklet module to load.
-  const processor = context.createScriptProcessor(4096, 1, 1);
-  const resampler = new Resampler(context.sampleRate);
-  const mute = context.createGain();
-  mute.gain.value = 0;
-  processor.onaudioprocess = event => {
-    const pcm = resampler.push(event.inputBuffer.getChannelData(0));
-    if (pcm.length) take(pcm);
-  };
-  source.connect(analyser);
-  source.connect(processor);
-  processor.connect(mute);
-  mute.connect(context.destination);
-
-  const listeners = tracks.map(track => {
-    const onEnded = () => {
-      logError(`dictation mic disconnected: ${JSON.stringify({ label: track.label, muted: track.muted, state: track.readyState })}`);
-      lost();
-    };
-    track.addEventListener("ended", onEnded);
-    return () => track.removeEventListener("ended", onEnded);
-  });
-
-  return {
-    stream,
-    context,
-    analyser,
-    levels: new Uint8Array(analyser.frequencyBinCount),
-    detach: () => { for (const off of listeners) off(); },
-  };
-}
-
-async function closeMic(mic: Mic): Promise<void> {
-  mic.detach();
-  for (const track of mic.stream.getTracks()) track.stop();
-  await mic.context.close().catch(() => {});
-}
-
 function resumeWeakMedia(paused: readonly WeakRef<HTMLMediaElement>[]): void {
   const live: HTMLMediaElement[] = [];
   for (const ref of paused) {
@@ -723,13 +624,16 @@ function measureFloor(box: HTMLElement, rect: DOMRect, w: number, h: number): Fl
   return { w, h, centerX: w * 0.5, cols: Math.min(54, Math.max(20, Math.floor((w - 32) / cellW))), baseY: Math.max(24, controlsTop - 4) };
 }
 
+let levels = new Uint8Array(0);
+
 /// The microphone's loudness, 0 to 1, from its low frequencies.
 function micEnergy(mic: Mic | null) {
   if (!mic) return 0.15;
-  mic.analyser.getByteFrequencyData(mic.levels);
-  const bins = Math.min(48, mic.levels.length);
+  if (levels.length !== mic.level.frequencyBinCount) levels = new Uint8Array(mic.level.frequencyBinCount);
+  mic.level.getByteFrequencyData(levels);
+  const bins = Math.min(48, levels.length);
   let sum = 0;
-  for (let i = 1; i < bins; i++) sum += mic.levels[i] ?? 0;
+  for (let i = 1; i < bins; i++) sum += levels[i] ?? 0;
   return Math.min(1, Math.max(0.14, (sum / (bins * 255)) * 2.9));
 }
 

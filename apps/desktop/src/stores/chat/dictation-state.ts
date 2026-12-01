@@ -597,61 +597,6 @@ export function addedWords(prev: string, next: string): { before: string; word: 
 
 // ----- Microphone audio -----
 
-const SAMPLE_RATE = 16_000;
-/// The app takes chunks of at most 256 KB.
-export const MAX_CHUNK_BYTES = 262_144;
-
-/// Turns float samples at the microphone's rate into 16 kHz 16-bit PCM,
-/// averaging each output sample's span. Keeps its place across buffers.
-export class Resampler {
-  private readonly step: number;
-  private pos = 0;
-  private sum = 0;
-  private count = 0;
-
-  constructor(inputRate: number) {
-    this.step = inputRate / SAMPLE_RATE;
-  }
-
-  push(input: Float32Array): Int16Array {
-    const out: number[] = [];
-
-    for (const sample of input) {
-      this.sum += sample;
-      this.count++;
-      this.pos++;
-      if (this.pos < this.step) continue;
-
-      this.pos -= this.step;
-      const mean = this.sum / this.count;
-      const clamped = Math.max(-1, Math.min(1, mean));
-      out.push(clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff));
-      this.sum = 0;
-      this.count = 0;
-    }
-
-    return Int16Array.from(out);
-  }
-}
-
-/// Little-endian bytes of `pcm`, base64-encoded, split to the app's chunk limit.
-export function pcmChunks(pcm: Int16Array): string[] {
-  const bytes = new Uint8Array(pcm.length * 2);
-  const view = new DataView(bytes.buffer);
-  pcm.forEach((sample, i) => view.setInt16(i * 2, sample, true));
-  const chunks: string[] = [];
-
-  for (let at = 0; at < bytes.length; at += MAX_CHUNK_BYTES) chunks.push(base64(bytes.subarray(at, at + MAX_CHUNK_BYTES)));
-
-  return chunks;
-}
-
-function base64(bytes: Uint8Array) {
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text);
-}
-
 /// `m:ss` for the elapsed time beside the field.
 export function elapsed(ms: number): string {
   const secs = Math.max(0, Math.floor(ms / 1000));
