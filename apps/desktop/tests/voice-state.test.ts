@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantProgress, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
+import { assistantProgress, hideStyleTags, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
 import type { AgentEntry, AgentPage, AgentSession } from "../src/stores/agents/agents-state.ts";
 
 const connecting: VoiceView = { ...VOICE_IDLE, phase: { kind: "connecting" } };
@@ -131,4 +131,14 @@ test("a late user transcript while speaking does not start a new exchange", () =
   assert.equal(resetsResponse(speaking, { kind: "user_speech_started" }), true);
   assert.equal(resetsResponse(speaking, { kind: "tool_call", callId: "1", name: "x", arguments: {} }), true);
   assert.equal(resetsResponse(speaking, { kind: "agent_audio", pcmBase64: "AA==" }), false);
+});
+
+test("agent lines drop expressive tags, user lines keep them", () => {
+  assert.equal(hideStyleTags("[happy] Hey there!"), "Hey there!");
+  assert.equal(hideStyleTags("Ok. [laughs] Sure [whispers] now"), "Ok. Sure now");
+  assert.equal(hideStyleTags("use a[0] index and [1] item"), "use a[0] index and [1] item");
+  const agent = step(connecting, { kind: "agent_text", text: "[hap", done: false }, { kind: "agent_text", text: "py] Hey", done: false });
+  assert.equal(agent.lines[0]?.text, "Hey");
+  const user = step(connecting, { kind: "user_text", text: "[happy] hi", done: true });
+  assert.equal(user.lines[0]?.text, "[happy] hi");
 });

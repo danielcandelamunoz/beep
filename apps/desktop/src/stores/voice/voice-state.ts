@@ -96,8 +96,14 @@ export function parseVoiceStarted(raw: unknown): VoiceStarted | null {
   return typeof id === "string" && typeof inputRate === "number" && typeof outputRate === "number" ? { id, inputRate, outputRate } : null;
 }
 
+/// An agent transcript without the expressive tags a voice model speaks in, such as "[happy]" or "[laughs]".
+export function hideStyleTags(text: string): string {
+  return text.replace(/(^|\s)\[[A-Za-z][A-Za-z ,'-]{0,30}\]\s*/g, "$1");
+}
+
 function withText(lines: readonly VoiceLine[], role: VoiceLine["role"], text: string, done: boolean): VoiceLine[] {
   const last = lines[lines.length - 1];
+  const shown = (value: string) => (role === "agent" ? hideStyleTags(value) : value);
 
   // A transcript grows by deltas and ends with the whole text. It may end after the other
   // side's line began, so it joins the last open line of its own role.
@@ -105,10 +111,10 @@ function withText(lines: readonly VoiceLine[], role: VoiceLine["role"], text: st
   const open = at >= 0 ? lines[at] : undefined;
   if (open) {
     const joined = done ? text : open.text + text;
-    return lines.map((line, i) => (i === at ? { id: open.id, role, text: joined, done } : line)).slice(-MAX_LINES);
+    return lines.map((line, i) => (i === at ? { id: open.id, role, text: shown(joined), done } : line)).slice(-MAX_LINES);
   }
 
-  return [...lines, { id: last ? last.id + 1 : 0, role, text, done }].slice(-MAX_LINES);
+  return [...lines, { id: last ? last.id + 1 : 0, role, text: shown(text), done }].slice(-MAX_LINES);
 }
 
 /// The view after `update`.
