@@ -320,7 +320,10 @@ async function ask(r: Run, text: string, answer: boolean): Promise<string> {
 /// waits on (steered), or a new one.
 async function serve(r: Run, text: string, answer: boolean): Promise<AssistantProgress> {
   // A first ask still setting up decides the chat; this one joins its turn.
+  const epoch = r.chats;
   while (r.setup) await r.setup.catch(() => {});
+  // The user switched chats while this call waited: its words were for the old one.
+  if (r.chats !== epoch) throw new Error(SWITCHED);
 
   const late = r.late;
   if (late) {
