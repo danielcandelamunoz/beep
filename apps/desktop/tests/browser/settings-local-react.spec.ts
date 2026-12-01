@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openDesktop } from "./harness.ts";
+import { openDesktop, projectName } from "./harness.ts";
 
 const responses = { settings: { name: "build-box", version: "0.1", autostart: false, agent_notices: false }, mac_control: { id: "one", name: "build-box", enabled: true, status: "connected", error: null, permissions: { screen_recording: false, accessibility: false } }, list_machines: [] };
 test("Appearance keeps the chosen control focused across refresh", async ({ page }) => {
@@ -94,4 +94,32 @@ test("computer controls call the existing native commands", { tag: "@windows" },
   await expect(toggle).toBeDisabled();
   await page.evaluate(() => window.__navigation.release("set_mac_control"));
   await expect(toggle).toBeEnabled();
+});
+
+test("Studio skin applies rounded shapes and airier spacing on desktop", async ({ page }) => {
+  await openDesktop(page, false, responses);
+  await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  const studio = settings.locator('[data-skin-pick="studio"]');
+  await studio.click();
+  await expect(studio).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => document.documentElement.dataset.skin)).toBe("studio");
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(project => window.__navigation.open({ projects: { project } }), projectName);
+  await expect(page.locator(".pj-board .bd-card").first()).toBeVisible();
+  const radii = await page.evaluate(() => {
+    const lane = document.querySelector(".pj-board .bd-lanes > .bd-lane:not(.empty)");
+    const cell = document.querySelector(".pj-board .bd-lane.cell");
+    const card = document.querySelector(".pj-board .bd-card");
+    const box = document.querySelector(".cc-pjc .box");
+    return {
+      lane: lane ? getComputedStyle(lane).borderTopLeftRadius : null,
+      cellBorder: cell ? getComputedStyle(cell).borderTopStyle : null,
+      card: card ? getComputedStyle(card).borderTopLeftRadius : null,
+      composer: box ? getComputedStyle(box).borderTopLeftRadius : null,
+    };
+  });
+  expect(radii).toEqual({ lane: "14px", cellBorder: "none", card: "12px", composer: "14px" });
 });

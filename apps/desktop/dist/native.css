@@ -680,3 +680,25 @@ body:not(.mobile) .dict-opt .meta { font-size: 11.5px; color: var(--muted); whit
 body:not(.mobile) .dict-opt .tag { font: 500 10.5px/16px var(--mono); padding: 0 6px; border-radius: calc(var(--radius-sm) * .8); background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
 body:not(.mobile) .dict-opt .tag.ready { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent) }
 body:not(.mobile) .dict-opt .tag.dim { background: transparent; color: var(--dim); padding-right: 2px }
+
+/* ----- Studio skin: softer concentric radii, tonal board lanes, pill user bubbles and airier spacing,
+   while keeping tight monospace density in diffs, code and terminals ----- */
+:root[data-skin="studio"] body:not(.mobile) { --radius: 10px; --radius-sm: 8px; --label-case: none; --label-track: 0; --label-size: 12px }
+:root[data-skin="studio"] body:not(.mobile) :is(.cc-grp h3, .pj-list h4, .cc-sec h4, .cc-pal h5, :is(.cc-set, .dformcol) .dset-h, .agc-think h5, .bd-log > h5, .bd-lane > h4) { font-family: var(--body); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted) }
+:root[data-skin="studio"] body:not(.mobile) :is(.dbtn, .dv-btn, .dchip, .cc-tabs button, .agtab, .hv-seg button, .us-pill, .mvb, .agc-pill) { font-family: var(--body); font-size: 12.5px; letter-spacing: 0; text-transform: none }
+:root[data-skin="studio"] body:not(.mobile) .cc-brand b { font-family: var(--body); font-weight: 600; letter-spacing: -.01em }
+:root[data-skin="studio"] body:not(.mobile) .cc-box:not(:has(> .dbar[data-view="agent"])) { border-radius: 12px }
+:root[data-skin="studio"] body:not(.mobile) .cc-si { padding: 7px 10px; border-radius: var(--radius-sm) }
+:root[data-skin="studio"] body:not(.mobile) :is(.cc-si[aria-current="true"], .cc-org[aria-current="true"], .cc-chat:has(.open[aria-current="true"])) { box-shadow: none }
+:root[data-skin="studio"] body:not(.mobile) :is(.dchip, .chip) { border-radius: 999px }
+:root[data-skin="studio"] body:not(.mobile) .cc-mstrip { border-radius: 12px }
+:root[data-skin="studio"] body:not(.mobile) .pj-board { padding: 4px 20px 136px; gap: 16px }
+:root[data-skin="studio"] body:not(.mobile) .pj-board .bd-lanes { gap: 14px }
+:root[data-skin="studio"] body:not(.mobile) .pj-board .bd-lanes > .bd-lane { padding: 12px; gap: 10px; border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--surface) max(58%, var(--glass-solid)), transparent) }
+:root[data-skin="studio"] body:not(.mobile) .bd-card { padding: 13px 15px; gap: 8px; border-radius: 12px }
+:root[data-skin="studio"] body:not(.mobile) .pj-board .bd-log .cc-row { padding: 8px 10px; border-radius: var(--radius-sm) }
+:root[data-skin="studio"] body:not(.mobile) .pj-board .tm-filter .dchip { min-height: 26px; padding: 0 11px; border-radius: 999px }
+:root[data-skin="studio"] body:not(.mobile) .agturn { gap: 18px }
+:root[data-skin="studio"] body:not(.mobile) .dcoderen.user { margin-left: auto; width: fit-content; max-width: 82%; padding: 9px 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--elev) }
+:root[data-skin="studio"] body:not(.mobile) .dcoderen.agent { font-size: 14px; line-height: 22px }
+:root[data-skin="studio"] body:not(.mobile) :is(#agfield#agfield.dinput.small, .cc-pjc .box, .cc-pjc.centered .box) { border-radius: 14px; padding: 10px 12px 8px 14px }

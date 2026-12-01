@@ -38,6 +38,15 @@
   --body: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   --radius: 8px;
 }
+/* Rounded, airier dark studio look: deep blue-black slate, softer corners, calm sans chrome. */
+:root[data-skin="studio"] {
+  --ink: #0e1116; --surface: #151922; --elev: #1b202b; --border: #232836; --border-hi: #343b4e;
+  --fg: #e7eaf0; --muted: #8b92a1; --dim: #626979; --accent: #6c79e0; --on-accent: #fff; --hot: #e89b54;
+  --ok: #4cb782; --err: #e06c75; --warn: #e8b85c; --link: #8f9bf0; --deep: #0b0d12;
+  --body: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --radius: 10px; --radius-sm: 8px; --ctl-h: 28px;
+  --label-case: none; --label-track: 0; --label-size: 12px;
+}
 /* Beep's look before skins: green-tinted, rounded, Rubik and Bricolage. */
 :root[data-skin="classic"] {
   --ink: #0A0E0C; --surface: #121916; --elev: #1A231E; --border: #243028;
