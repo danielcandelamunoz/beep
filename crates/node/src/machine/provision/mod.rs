@@ -441,6 +441,15 @@ impl Provision {
     }
 }
 
+/// Installs the newest verified `flsh` release into `~/.local/bin`.
+pub(crate) async fn install_flsh() -> Result<PathBuf> {
+    let home = dirs::home_dir().context("no home folder")?;
+    let bin = tools::flsh_bin(&home);
+    let path = tools::install_newest(Tool::Flsh, &bin).await?;
+    log::info!("installed flsh at {}", path.display());
+    Ok(path)
+}
+
 /// Logs how installing `name` went; whether it was installed.
 fn installed_ok(name: &str, result: Result<PathBuf>) -> bool {
     match result {

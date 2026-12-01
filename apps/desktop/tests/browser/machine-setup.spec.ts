@@ -69,6 +69,14 @@ test("machine detail suggests coding agents from other machines and auto-install
   ]);
   // Claude Code has a shared Beep token, so it becomes ready without prompting sign-in.
   await expect(section.getByText("Ready · Beep token")).toBeVisible();
+
+  await section.getByRole("button", { name: "Install: flsh" }).click();
+  await expect.poll(() => calls(page, "agent_harness_update")).toEqual([
+    { machineId: "new-box", agent: "codex" },
+    { machineId: "new-box", agent: "claude" },
+    { machineId: "new-box", agent: "flsh" },
+  ]);
+  await expect(section.getByText("Installed", { exact: true })).toBeVisible();
 });
 
 test("Add a machine suggests coding agents from other machines when a new node joins", async ({ page }) => {

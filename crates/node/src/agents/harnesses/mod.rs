@@ -639,6 +639,11 @@ fn read_sign_in(agent: &str, ok: bool, text: &str) -> SignIn {
 /// its own updater when that fails.
 pub(super) async fn update(kinds: &[AgentKind], latest: &Latest, agent: &str) -> Result<()> {
     let _one = latest.updating.lock().await;
+    if AgentSlug::FLSH == agent {
+        let result = crate::machine::provision::install_flsh().await.map(|_| ());
+        latest.invalidate_report();
+        return result;
+    }
     let found = found(kinds)
         .into_iter()
         .find(|found| found.agent == agent)

@@ -33,7 +33,7 @@ test("suggests coding agents installed on other machines, falling back to Claude
   const phone: SetupMachine = { id: "phone", name: "Phone", online: true, can_host: false, env: null };
 
   assert.deepEqual(suggestedAgents("new-box", [fresh, main, phone]), {
-    agents: ["claude", "codex", "agy", "opencode", "pi"],
+    agents: ["claude", "codex", "agy", "opencode", "pi", "flsh"],
     fromOthers: true,
   });
 
@@ -46,7 +46,7 @@ test("suggests coding agents installed on other machines, falling back to Claude
   const partial = host("laptop", ["claude", "opencode"]);
   const picked = suggestedAgents("new-box", [fresh, partial]);
   assert.deepEqual(picked, { agents: ["claude", "opencode"], fromOthers: true });
-  assert.deepEqual(orderedAgents(picked.agents), ["claude", "opencode", "codex", "agy", "pi"]);
+  assert.deepEqual(orderedAgents(picked.agents), ["claude", "opencode", "codex", "agy", "pi", "flsh"]);
 });
 
 test("derives missing, Node requirement, shared token, adapter, and sign-in row states", () => {
