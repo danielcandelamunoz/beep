@@ -13,7 +13,7 @@ use beep_mesh::OPEN_TIMEOUT;
 use beep_proto::node::link;
 use iroh::endpoint::Connection;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 use tokio::{io::AsyncWriteExt, task::spawn_blocking, time::timeout};
 
 /// How long a Git object transfer waits for its first chunk, then for each
@@ -137,11 +137,11 @@ pub(super) async fn receive_objects(
         haves,
         scope,
     } = want;
+    let checkout = branch.clone();
     // Peers before `haves` read only `have`: the closest commit.
     let mut haves = haves.into_iter();
     let have = haves.next();
     let haves = haves.collect();
-    let had = have;
     let request = match scope {
         ObjectScope::Checkout => Request::GitObjects {
             project: shared.name().to_owned(),
@@ -201,7 +201,7 @@ pub(super) async fn receive_objects(
     // Git never leaves a half-written pack of its own.
     let missing = spawn_blocking(move || -> Result<_> {
         repo.index_pack(&pack)?;
-        Ok(repo.lfs_missing(had, commit))
+        Ok(repo.lfs_missing(commit, &checkout))
     })
     .await??;
 
@@ -213,8 +213,14 @@ pub(super) async fn receive_objects(
     Ok(())
 }
 
-async fn receive_lfs(connection: &Connection, shared: &Shared, missing: Vec<LfsOid>) -> Result<()> {
-    for oids in missing.chunks(MAX_LFS_OIDS) {
+async fn receive_lfs(
+    connection: &Connection,
+    shared: &Shared,
+    missing: BTreeMap<LfsOid, u64>,
+) -> Result<()> {
+    let oids: Vec<_> = missing.keys().copied().collect();
+
+    for oids in oids.chunks(MAX_LFS_OIDS) {
         let (send, recv) = timeout(OPEN_TIMEOUT, connection.open_bi())
             .await
             .context("The Git LFS transfer did not start")??;
@@ -235,12 +241,13 @@ async fn receive_lfs(connection: &Connection, shared: &Shared, missing: Vec<LfsO
             match reply {
                 Some(Reply::LfsObject { oid }) if oids.contains(&oid) => {
                     finish_lfs(incoming.take()).await?;
+                    let size = missing[&oid];
                     let root = shared.root().to_owned();
                     incoming = Some(
                         spawn_blocking(move || {
                             Repo::open(&root)
                                 .context("Git checkout is unavailable")?
-                                .incoming_lfs(oid)
+                                .incoming_lfs(oid, size)
                         })
                         .await??,
                     );

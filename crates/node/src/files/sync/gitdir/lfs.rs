@@ -6,9 +6,22 @@ use super::{GIT, Oid, Repo, is_hex};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, fmt, path::PathBuf, str::FromStr};
+use std::{collections::BTreeMap, fmt, path::PathBuf, str::FromStr};
 use tempfile::TempPath;
 use tokio::{fs::File, io::AsyncWriteExt, task::spawn_blocking};
+
+/// What `git lfs ls-files --json` says.
+#[derive(Deserialize)]
+struct Listed {
+    #[serde(default)]
+    files: Vec<ListedFile>,
+}
+
+#[derive(Deserialize)]
+struct ListedFile {
+    oid: String,
+    size: u64,
+}
 
 /// A Git LFS object name: the SHA-256 of its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -47,35 +60,43 @@ impl Repo {
             .join(name)
     }
 
-    /// The LFS objects that `to` adds after `from`, or all of `to`'s, that
-    /// are not here. Empty where Git LFS is not installed.
-    pub(in crate::files::sync) fn lfs_missing(&self, from: Option<Oid>, to: Oid) -> Vec<LfsOid> {
-        let from = from.map(|oid| oid.to_string());
-        let to = to.to_string();
-        let mut args = vec!["lfs", "ls-files", "--long"];
-        args.extend(from.as_deref());
-        args.push(&to);
+    /// The LFS objects in `commit`'s tree that are not here, with their
+    /// sizes, when `branch` is the one checked out: others are not checked
+    /// out. Empty where Git LFS is not installed.
+    pub(in crate::files::sync) fn lfs_missing(
+        &self,
+        commit: Oid,
+        branch: &str,
+    ) -> BTreeMap<LfsOid, u64> {
+        if self.head_ref().as_deref() != Some(branch) {
+            return BTreeMap::new();
+        }
 
-        let listed = match self.run(&args) {
-            Ok(output) => output.stdout,
+        let listed = self
+            .run(&["lfs", "ls-files", "--json", &commit.to_string()])
+            .and_then(|output| Ok(serde_json::from_slice::<Listed>(&output.stdout)?));
+        let listed = match listed {
+            Ok(listed) => listed,
             Err(e) => {
                 log::debug!("no Git LFS files listed: {e:#}");
-                return Vec::new();
+                return BTreeMap::new();
             }
         };
 
-        // Each line is `<oid> <*|-> <path>`.
-        String::from_utf8_lossy(&listed)
-            .lines()
-            .filter_map(|line| line.split_whitespace().next()?.parse().ok())
-            .filter(|oid| !self.lfs_path(*oid).exists())
-            .collect::<BTreeSet<_>>()
+        listed
+            .files
             .into_iter()
+            .filter_map(|file| Some((file.oid.parse().ok()?, file.size)))
+            .filter(|(oid, _)| !self.lfs_path(*oid).exists())
             .collect()
     }
 
     /// A file for `oid` to arrive in, beside the objects so it moves in whole.
-    pub(in crate::files::sync) fn incoming_lfs(&self, oid: LfsOid) -> Result<IncomingLfs> {
+    pub(in crate::files::sync) fn incoming_lfs(
+        &self,
+        oid: LfsOid,
+        size: u64,
+    ) -> Result<IncomingLfs> {
         let tmp = self.root.join(GIT).join("lfs").join("tmp");
         std::fs::create_dir_all(&tmp)?;
         let file = tempfile::Builder::new()
@@ -89,6 +110,8 @@ impl Repo {
             temp,
             file: File::from_std(file),
             hash: Sha256::new(),
+            size,
+            written: 0,
         })
     }
 }
@@ -100,10 +123,18 @@ pub(in crate::files::sync) struct IncomingLfs {
     temp: TempPath,
     file: File,
     hash: Sha256,
+    size: u64,
+    written: u64,
 }
 
 impl IncomingLfs {
     pub(in crate::files::sync) async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.written = self.written.saturating_add(bytes.len() as u64);
+        ensure!(
+            self.written <= self.size,
+            "Git LFS object {} is larger than its pointer says",
+            self.oid
+        );
         self.hash.update(bytes);
         self.file.write_all(bytes).await?;
         Ok(())
@@ -113,7 +144,7 @@ impl IncomingLfs {
     pub(in crate::files::sync) async fn finish(mut self) -> Result<()> {
         let got: [u8; 32] = self.hash.finalize().into();
         ensure!(
-            got == self.oid.0,
+            self.written == self.size && got == self.oid.0,
             "Git LFS object {} arrived with other content",
             self.oid
         );
