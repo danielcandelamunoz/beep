@@ -1,6 +1,7 @@
 // The pure parts of a voice session: what its updates do to the view, the chats it
 // remembers and how the assistant's transcript reads as progress.
 import type { AgentPage, OpenAgent } from "../agents/agents-state.ts";
+import { isStarting } from "../agents/starting-state.ts";
 
 /// A coding-agent chat the voice talks to.
 export type SessionKey = OpenAgent;
@@ -173,7 +174,7 @@ export function rememberVoiceChat(list: readonly SessionKey[], key: SessionKey):
   return [key, ...list.filter(other => !same(other, key))].slice(0, MAX_CHATS);
 }
 
-/// The remembered chats as stored, dropping what is not one.
+/// The remembered chats as stored, dropping what is not one and any start the machine never named.
 export function parseVoiceChats(raw: string | null): SessionKey[] {
   if (!raw) return [];
   let value: unknown;
@@ -182,7 +183,7 @@ export function parseVoiceChats(raw: string | null): SessionKey[] {
   const chats: SessionKey[] = [];
 
   for (const item of value) {
-    if (isRecord(item) && typeof item.machine_id === "string" && typeof item.agent === "string" && typeof item.session === "string") {
+    if (isRecord(item) && typeof item.machine_id === "string" && typeof item.agent === "string" && typeof item.session === "string" && !isStarting(item.session)) {
       chats.push({ machine_id: item.machine_id, agent: item.agent, session: item.session });
     }
   }

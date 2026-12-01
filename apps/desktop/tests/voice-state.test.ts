@@ -146,3 +146,11 @@ test("agent lines drop expressive tags, user lines keep them", () => {
   const user = step(connecting, { kind: "user_text", text: "[happy] hi", done: true });
   assert.equal(user.lines[0]?.text, "[happy] hi");
 });
+
+test("remembered chats never keep a start id", () => {
+  const raw = JSON.stringify([
+    { machine_id: "m", agent: "claude", session: "start:7f3a" },
+    { machine_id: "m", agent: "claude", session: "s1" },
+  ]);
+  assert.deepEqual(parseVoiceChats(raw), [{ machine_id: "m", agent: "claude", session: "s1" }]);
+});

@@ -1,13 +1,14 @@
 // The window's voice session: connects the microphone and speaker to the app's voice
 // commands, and runs the model's three assistant tools against a Beep assistant chat.
-import { Channel, invoke, logError } from "../../ui/tauri.ts";
+import { Channel, invoke, listen, logError } from "../../ui/tauri.ts";
 import { reason } from "../../ui/format.ts";
 import { openMic, pcmChunks, type Mic } from "../../stores/chat/mic.ts";
 import { Playback } from "../../stores/voice/playback.ts";
 import { loadAssistant } from "../../stores/settings/assistant.ts";
-import { AGENT_ACTIVE, ensureAgentHosts, type AgentPage, type OpenAgent } from "../../stores/agents/agents-state.ts";
+import { AGENT_ACTIVE, ensureAgentHosts, type AgentPage, type AgentRow, type OpenAgent } from "../../stores/agents/agents-state.ts";
 import { openOf, where } from "../../stores/agents/conversation-state.ts";
 import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
+import { became, isStarting, type AgentStarted } from "../../stores/agents/starting-state.ts";
 import { startAssistant } from "../session/agentnew.tsx";
 import { feed } from "../session/session-follow.ts";
 import { replyToQuestion, sendOnce } from "../session/messages.ts";
@@ -38,6 +39,8 @@ interface Run {
   late: { progress: AssistantProgress; request: string } | null;
   /// The tool calls waiting on the assistant; each ends the call with what the model hears.
   waiters: Set<(reply: string) => void>;
+  /// Ends the waits for a start to be named, so a chat switch or the end of the run frees them.
+  naming: Set<() => void>;
   /// The model's current response is complete, so queued speech ending ends "speaking".
   responseDone: boolean;
 }
@@ -76,6 +79,7 @@ function finish(r: Run) {
   if (run === r) run = null;
   dropTurn(r);
   for (const end of [...r.waiters]) end(ENDED);
+  for (const abort of [...r.naming]) abort();
   const { id, mic, playback } = r;
   playback?.close();
   void r.sending.then(() => mic?.close()).catch(() => {});
@@ -94,7 +98,7 @@ function sendPcm(r: Run, pcm: Int16Array) {
 
 async function open() {
   if (run) return;
-  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, chats: 0, late: null, waiters: new Set(), responseDone: false };
+  const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, chats: 0, late: null, waiters: new Set(), naming: new Set(), responseDone: false };
   run = r;
   show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, muted: view.muted });
 
@@ -253,6 +257,7 @@ function leaveChat(r: Run) {
   r.chats++;
   dropTurn(r);
   for (const end of [...r.waiters]) end(SWITCHED);
+  for (const abort of [...r.naming]) abort();
 }
 
 /// Stops watching the run's turn and forgets a result nobody took.
@@ -379,7 +384,9 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   if (r.chats !== epoch) throw new Error(SWITCHED);
 
   const started = await startAssistant(text, pick, hosts, null);
-  const chat = openOf(started.session);
+  // The machine names the session later; the start's id never shows in the transcript cache.
+  const row = isStarting(started.session.id) ? await namedSession(r, started.session.id) : started.session;
+  const chat = openOf(row);
   listChat(chat);
 
   // The user moved on: the chat stays listed but is not the current one.
@@ -387,6 +394,37 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   show({ ...view, session: chat });
 
   return watch(r, chat, text, 0, null);
+}
+
+/// The session the machine named for start `start`, once it says so. Ends with SWITCHED when the
+/// chat changes or the run ends first.
+function namedSession(r: Run, start: string): Promise<AgentRow> {
+  const known = became.get(start);
+  if (known) return Promise.resolve(known);
+
+  return new Promise<AgentRow>((resolve, reject) => {
+    let off = () => {};
+    let done = false;
+    const settle = (finish: () => void) => {
+      if (done) return;
+      done = true;
+      off();
+      r.naming.delete(abort);
+      finish();
+    };
+    const abort = () => settle(() => reject(new Error(SWITCHED)));
+    r.naming.add(abort);
+
+    void listen<AgentStarted>("agent-started", ({ payload }) => {
+      if (payload.start === start) settle(() => resolve(payload.session));
+    }).then(unlisten => {
+      off = unlisten;
+      if (done) { unlisten(); return; }
+      // The event may have come before the listener was in place.
+      const named = became.get(start);
+      if (named) settle(() => resolve(named));
+    }, (error: unknown) => settle(() => reject(error instanceof Error ? error : new Error(String(error)))));
+  });
 }
 
 const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", where(key));
