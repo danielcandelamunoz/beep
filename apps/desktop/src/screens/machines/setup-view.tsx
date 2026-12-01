@@ -2,6 +2,7 @@
 // machine joins) and the Machine detail page.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Button, Spinner } from "../../ui/kit.tsx";
+import { splitFailure } from "../../ui/failbanner-view.tsx";
 import { HarnessIcon } from "../../ui/icons.tsx";
 import type { invoke as Invoke } from "../../ui/tauri.ts";
 import { harnessName } from "../../stores/settings/providers-state.ts";
@@ -187,7 +188,7 @@ function GitSetupRow({
     ? (row.version ? `Installed · v${row.version}` : "Installed")
     : row.kind === "installing" ? "Installing…"
     : row.kind === "dialog" ? "Finish in the system window"
-    : row.kind === "failed" ? row.reason
+    : row.kind === "failed" ? "Install failed"
     : row.canAutoInstall ? "Not installed" : "Install with system package manager";
 
   return <div className="fr-item ms-row">
@@ -206,6 +207,7 @@ function GitSetupRow({
         </Button>
       )}
     </div>
+    {row.kind === "failed" && <SetupError message={row.reason} />}
   </div>;
 }
 
@@ -263,6 +265,15 @@ function AgentSetupRow({
         </Button>
       )}
     </div>
+    {(row.kind === "failed" || row.kind === "adapter_failed") && <SetupError message={row.reason} />}
+  </div>;
+}
+
+function SetupError({ message }: { message: string }) {
+  const failure = splitFailure(message);
+  return <div className="ms-err" role="alert">
+    <div className="ms-err-line">{failure.line}</div>
+    {failure.details && <details className="fb-more"><summary>Details</summary><pre>{failure.details}</pre></details>}
   </div>;
 }
 
@@ -285,8 +296,8 @@ function rowStatus(row: SetupRow): string {
     case "signed_out": return "Not signed in";
     case "installed": return "Installed";
     case "missing": return "Not installed";
-    case "adapter_failed": return row.reason;
-    case "failed": return row.reason;
+    case "adapter_failed": return "Adapter failed";
+    case "failed": return "Install failed";
   }
 }
 

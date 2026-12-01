@@ -102,3 +102,35 @@ test("Add a machine suggests coding agents from other machines when a new node j
   await expect.poll(() => calls(page, "agent_harness_update")).toEqual([{ machineId: "fresh-box", agent: "claude" }]);
   await expect(dialog.getByRole("button", { name: "Sign in: Claude Code" })).toBeVisible();
 });
+
+test("multi-line install errors show a full-width summary with collapsed command output", async ({ page }) => {
+  const existing = machine("build-box", ["git", "node", "claude"]);
+  const fresh = machine("new-box", ["git"]);
+  const failure = "Could not update Claude Code on new-box: installer failed (exit code 134).\n\n$ sh -c \"curl -fsSL https://example.test/install.sh | bash\"\nSetting up Claude Code...\nerror: CPU missing SSE4.2";
+
+  await openDesktop(page, false, {
+    settings: { name: existing.name, version: "0.9.0", autostart: false, agent_notices: false },
+    list_machines: [existing, fresh],
+    agent_accounts: { claude: null, codex_key: null, machines: [], named: [] },
+    machine_mcp_harnesses: [],
+  });
+  await page.evaluate(msg => window.__navigation.rejectOnce("agent_harness_update", msg), failure);
+
+  await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("navigation", { name: "Settings pages" })
+    .getByRole("button", { name: /^Machines/ }).click();
+  await page.locator("[data-machine='new-box']").click();
+
+  const section = page.getByRole("region", { name: "Coding agents" });
+  await section.getByRole("button", { name: "Install: Claude Code" }).click();
+
+  await expect(section.getByText("Install failed")).toBeVisible();
+  await expect(section.getByRole("button", { name: "Retry: Claude Code" })).toBeVisible();
+  const alert = section.getByRole("alert");
+  await expect(alert).toContainText("Could not update Claude Code on new-box: installer failed (exit code 134).");
+  const details = alert.locator("details");
+  await expect(details).not.toHaveAttribute("open", "");
+  await alert.getByText("Details", { exact: true }).click();
+  await expect(details).toHaveAttribute("open", "");
+  await expect(alert.locator("pre")).toContainText("error: CPU missing SSE4.2");
+});

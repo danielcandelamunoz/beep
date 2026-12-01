@@ -193,6 +193,11 @@
 .ms-rows { display: grid; gap: 2px; padding: 4px }
 .ms-box .ms-row, .ms-box .ms-row:first-child { background: transparent }
 .ms-box .ms-row + .ms-row { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-radius: 0 }
+.ms-row .fr-item-state.bad { white-space: nowrap; max-width: none }
+.ms-err { grid-column: 1 / -1; min-width: 0; padding: 8px 10px; margin: 2px 0 4px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--err) 7%, transparent); border: 1px solid color-mix(in srgb, var(--err) 22%, transparent); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--err); overflow-wrap: anywhere }
+.ms-err .fb-more { color: var(--fg) }
+.ms-err .fb-more summary { margin-top: 6px; cursor: default; color: var(--muted); font-size: 11.5px }
+.ms-err .fb-more pre { margin: 6px 0 0; max-height: 180px; overflow: auto; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--ink); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; line-height: 15.5px; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere }
 .ms-note { padding: 8px 12px 10px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); font-family: var(--mono); font-size: 11.5px; color: var(--dim) }
 /* Report a problem. */
 .rp-ta { display: block; box-sizing: border-box; width: 100%; min-height: 84px; margin-bottom: 14px; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--deep); color: var(--fg); font: inherit; font-size: 13px; line-height: 18px; outline: 0; resize: vertical; caret-color: var(--accent); -webkit-user-select: text; user-select: text }
