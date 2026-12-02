@@ -7,6 +7,23 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.54] - 2026-12-02
+
+### Added
+
+- On Desktop, `flsh` now appears in the Coding agents setup checklist in Add a machine and on each machine's settings page so users can see its status and install or retry it manually.
+- Added native desktop rendering for fenced openui blocks in agent chat replies with interactive components and streaming support.
+- Desktop: voice mode. Open it from the top bar: a small orb window floats above everything, on every space, and keeps the talk going while Beep's window is hidden. Drag it anywhere and it opens there next time. Talk with the assistant out loud through OpenAI Realtime, Gemini Live or ElevenLabs Agents, using your own keys; interrupt it any time, and use Cmd+1 to Cmd+5 to switch between recent voice chats.
+
+### Changed
+
+- The usage bar shows the ElevenLabs mark for voice credits.
+
+### Fixed
+
+- On Desktop, a project window open when the app restarts now lists the sessions of machines that connect after it opens, instead of staying empty.
+- Refreshing or installing coding agent harnesses on the desktop now re-detects newly installed harnesses on the local node without restarting Beep.
+
 ## [0.10.53] - 2026-12-01
 
 ### Added

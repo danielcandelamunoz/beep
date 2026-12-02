@@ -2,6 +2,17 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.41] - 2026-12-02
+
+### Added
+
+- `UpdateHarness` now supports installing and updating `flsh` directly from its verified release channel into `~/.local/bin`.
+- Shipped a built-in `openui` skill and compact chat brief pointer so coding agents can load the OpenUI component catalog on demand.
+
+### Fixed
+
+- Re-run coding agent detection on `beep-node` when the desktop refreshes or installs harnesses, so newly installed harnesses appear without restarting the node.
+
 ## [0.8.40] - 2026-12-01
 
 ### Added
