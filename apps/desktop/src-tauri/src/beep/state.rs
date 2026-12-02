@@ -82,7 +82,8 @@ pub struct Saved {
     /// window for the first time takes.
     #[serde(default)]
     pub project_window: Option<LogicalSize<f64>>,
-    /// Where the voice window was last left.
+    /// Where the voice window was last left, in desktop units: points on macOS, physical
+    /// pixels elsewhere.
     #[serde(default)]
     pub voice_window: Option<PhysicalPosition<i32>>,
 }
@@ -274,7 +275,8 @@ impl Prefs {
         self.saved().project_window = Some(size);
     }
 
-    /// Where the voice window was last left.
+    /// Where the voice window was last left, in desktop units: points on macOS, physical
+    /// pixels elsewhere.
     #[cfg(desktop)]
     pub fn voice_window(&self) -> Option<PhysicalPosition<i32>> {
         self.saved().voice_window

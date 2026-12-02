@@ -10,8 +10,8 @@ use crate::{
 #[cfg(target_os = "macos")]
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, Window,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition,
+    PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
 };
 
 pub(crate) const LABEL: &str = "voice";
@@ -23,20 +23,88 @@ const EVENT: &str = "voice-orb";
 /// Told to the voice window: the number of the recent chat to switch to, 1 to 5.
 const PICK_EVENT: &str = "voice-pick";
 
-/// The part of a screen a window may sit in, in physical pixels.
+/// The part of a screen a window may sit in, in desktop units.
 type Area = (PhysicalPosition<i32>, PhysicalSize<u32>);
 
-/// The card's size in physical pixels for a page `height` tall, at the page zoom and the scale of
-/// `window`'s screen.
-fn physical_size(
-    app: &AppHandle,
-    window: &WebviewWindow,
-    height: f64,
-) -> Result<PhysicalSize<u32>> {
-    let zoom = app.state::<Prefs>().zoom().factor();
-    let size = LogicalSize::new(WIDTH * zoom, height.max(MIN_HEIGHT) * zoom);
+/// How many physical pixels of `monitor` make one desktop unit: the units windows are placed in.
+/// macOS places windows in points across every screen, and Windows and Linux in physical pixels.
+/// A window's own scale is not used: before it is on a screen macOS can report 1 for it.
+fn unit(monitor: &Monitor) -> f64 {
+    if cfg!(target_os = "macos") {
+        monitor.scale_factor()
+    } else {
+        1.0
+    }
+}
 
-    Ok(size.to_physical(window.scale_factor()?))
+/// A rectangle of `monitor` in physical pixels, in desktop units.
+fn in_units(monitor: &Monitor, origin: PhysicalPosition<i32>, extent: PhysicalSize<u32>) -> Area {
+    let unit = unit(monitor);
+    let scale = |v: f64| (v / unit).round();
+
+    (
+        PhysicalPosition::new(
+            scale(f64::from(origin.x)) as i32,
+            scale(f64::from(origin.y)) as i32,
+        ),
+        PhysicalSize::new(
+            scale(f64::from(extent.width)) as u32,
+            scale(f64::from(extent.height)) as u32,
+        ),
+    )
+}
+
+/// `monitor`'s work area in desktop units.
+fn work_area(monitor: &Monitor) -> Area {
+    let area = monitor.work_area();
+
+    in_units(monitor, area.position, area.size)
+}
+
+/// The card's size in desktop units on `monitor` for a page `height` tall, at the page zoom.
+fn card_size(app: &AppHandle, monitor: &Monitor, height: f64) -> PhysicalSize<u32> {
+    let zoom = app.state::<Prefs>().zoom().factor();
+    let per_point = monitor.scale_factor() / unit(monitor);
+
+    PhysicalSize::new(
+        (WIDTH * zoom * per_point).round() as u32,
+        (height.max(MIN_HEIGHT) * zoom * per_point).round() as u32,
+    )
+}
+
+/// The card's size in points for a page `height` tall, at the page zoom.
+fn logical_size(app: &AppHandle, height: f64) -> LogicalSize<f64> {
+    let zoom = app.state::<Prefs>().zoom().factor();
+
+    LogicalSize::new(WIDTH * zoom, height.max(MIN_HEIGHT) * zoom)
+}
+
+/// Moves `window` to `pos` in desktop units.
+fn set_position(window: &WebviewWindow, pos: PhysicalPosition<i32>) -> Result<()> {
+    if cfg!(target_os = "macos") {
+        window.set_position(LogicalPosition::new(f64::from(pos.x), f64::from(pos.y)))?;
+    } else {
+        window.set_position(pos)?;
+    }
+
+    Ok(())
+}
+
+/// Where `window` is, in desktop units.
+fn position(window: &WebviewWindow) -> Result<PhysicalPosition<i32>> {
+    let at = window.outer_position()?;
+
+    Ok(desk_position(at, window.scale_factor()?))
+}
+
+/// A window position the system reports in physical pixels at `scale`, in desktop units.
+fn desk_position(at: PhysicalPosition<i32>, scale: f64) -> PhysicalPosition<i32> {
+    if cfg!(target_os = "macos") {
+        let at = at.to_logical::<f64>(scale);
+        PhysicalPosition::new(at.x.round() as i32, at.y.round() as i32)
+    } else {
+        at
+    }
 }
 
 /// Shows the voice window, building it the first time. The page starts the session itself.
@@ -46,14 +114,14 @@ pub(crate) fn open(app: &AppHandle) -> Result<()> {
         return Ok(());
     }
 
-    let zoom = app.state::<Prefs>().zoom().factor();
+    let size = logical_size(app, MIN_HEIGHT);
     let builder = crate::navigation::guard(WebviewWindowBuilder::new(
         app,
         LABEL,
         WebviewUrl::App("voice.html".into()),
     ))
     .title("Voice")
-    .inner_size(WIDTH * zoom, MIN_HEIGHT * zoom)
+    .inner_size(size.width, size.height)
     .decorations(false)
     .transparent(true)
     .shadow(false)
@@ -72,55 +140,53 @@ pub(crate) fn open(app: &AppHandle) -> Result<()> {
 
     window.set_focusable(false)?;
     let wanted = app.state::<Prefs>().voice_window();
-    let size = physical_size(app, &window, MIN_HEIGHT)?;
-    place(app, &window, wanted, size, true)?;
+    place(app, &window, wanted, MIN_HEIGHT, None)?;
     window.show()?;
     app.emit(EVENT, true)?;
 
     Ok(())
 }
 
-/// Puts `window`, of `size`, at `wanted`, or in the top right corner of the primary screen when
-/// there is none, kept inside the work area of the screen that holds its centre.
+/// Puts `window`, holding a page `height` tall, at `wanted`, or in the top right corner of the
+/// primary screen when there is none, kept inside the work area of `screen`, or of the screen
+/// that holds its centre when no screen is given.
 fn place(
     app: &AppHandle,
     window: &WebviewWindow,
     wanted: Option<PhysicalPosition<i32>>,
-    size: PhysicalSize<u32>,
-    restoring: bool,
+    height: f64,
+    screen: Option<Monitor>,
 ) -> Result<()> {
     let Some(start) = wanted else {
         let Some(monitor) = app.primary_monitor()? else {
             return Ok(());
         };
-        let area = monitor.work_area();
-        let x = area.position.x + px(area.size.width) - px(size.width);
-        window.set_position(clamp(
-            PhysicalPosition::new(x, area.position.y),
-            size,
-            (area.position, area.size),
-        ))?;
+        let (origin, extent) = work_area(&monitor);
+        let size = card_size(app, &monitor, height);
+        let x = origin.x + px(extent.width) - px(size.width);
 
-        return Ok(());
+        return set_position(
+            window,
+            clamp(PhysicalPosition::new(x, origin.y), size, (origin, extent)),
+        );
     };
-    // A window being restored has no screen yet, so the one holding its centre is found. Ranges
-    // of different screens are built at different scales, so a window already placed asks its own.
-    let monitor = if restoring {
-        let centre =
-            PhysicalPosition::new(start.x + px(size.width / 2), start.y + px(size.height / 2));
-        app.available_monitors()?
-            .into_iter()
-            .find(|monitor| holds(monitor.position(), monitor.size(), centre))
-    } else {
-        window.current_monitor()?
+    let monitor = match screen {
+        Some(monitor) => Some(monitor),
+        None => app.available_monitors()?.into_iter().find(|monitor| {
+            let size = card_size(app, monitor, height);
+            let centre =
+                PhysicalPosition::new(start.x + px(size.width / 2), start.y + px(size.height / 2));
+            let (origin, extent) = in_units(monitor, *monitor.position(), *monitor.size());
+
+            holds(&origin, &extent, centre)
+        }),
     };
     let Some(monitor) = monitor.or(app.primary_monitor()?) else {
         return Ok(());
     };
-    let area = monitor.work_area();
-    window.set_position(clamp(start, size, (area.position, area.size)))?;
+    let size = card_size(app, &monitor, height);
 
-    Ok(())
+    set_position(window, clamp(start, size, work_area(&monitor)))
 }
 
 /// A length in physical pixels as a coordinate offset; a screen is never wider than `i32::MAX`.
@@ -158,14 +224,19 @@ fn clamp(pos: PhysicalPosition<i32>, size: PhysicalSize<u32>, area: Area) -> Phy
     )
 }
 
-/// Notes where the voice window was dragged to; `closed` writes it.
+/// Notes where the voice window was dragged to, in desktop units; `closed` writes it.
 pub(crate) fn moved(window: &Window, pos: PhysicalPosition<i32>) {
-    if window.label() != LABEL {
+    // Moves while it is built and placed, before it shows, are Beep's own and can be read at the
+    // wrong scale.
+    if window.label() != LABEL || !window.is_visible().unwrap_or(false) {
         return;
     }
+    let Ok(scale) = window.scale_factor() else {
+        return;
+    };
 
     if let Some(prefs) = window.app_handle().try_state::<Prefs>() {
-        prefs.note_voice_window(pos);
+        prefs.note_voice_window(desk_position(pos, scale));
     }
 }
 
@@ -222,16 +293,19 @@ pub fn voice_orb_fit(app: AppHandle, height: f64) -> Result<()> {
     let Some(window) = app.get_webview_window(LABEL) else {
         return Ok(());
     };
-    let size = physical_size(&app, &window, height)?;
+    let size = logical_size(&app, height);
+    let now = window
+        .inner_size()?
+        .to_logical::<f64>(window.scale_factor()?);
 
-    if window.inner_size()? == size {
+    if (now.width - size.width).abs() < 1.0 && (now.height - size.height).abs() < 1.0 {
         return Ok(());
     }
 
-    let at = window.outer_position()?;
+    let at = position(&window)?;
     window.set_size(size)?;
 
-    place(&app, &window, Some(at), size, false)
+    place(&app, &window, Some(at), height, window.current_monitor()?)
 }
 
 #[cfg(test)]
