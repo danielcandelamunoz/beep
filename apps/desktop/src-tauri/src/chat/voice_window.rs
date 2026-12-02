@@ -67,13 +67,13 @@ pub(crate) fn open(app: &AppHandle) -> Result<()> {
     .visible(false);
     #[cfg(target_os = "macos")]
     let builder = builder.background_throttling(BackgroundThrottlingPolicy::Disabled);
-    voice::window_built();
     let window = builder.build()?;
+    voice::window_built();
 
     window.set_focusable(false)?;
     let wanted = app.state::<Prefs>().voice_window();
     let size = physical_size(app, &window, MIN_HEIGHT)?;
-    place(app, &window, wanted, size)?;
+    place(app, &window, wanted, size, true)?;
     window.show()?;
     app.emit(EVENT, true)?;
 
@@ -87,6 +87,7 @@ fn place(
     window: &WebviewWindow,
     wanted: Option<PhysicalPosition<i32>>,
     size: PhysicalSize<u32>,
+    restoring: bool,
 ) -> Result<()> {
     let Some(start) = wanted else {
         let Some(monitor) = app.primary_monitor()? else {
@@ -102,14 +103,16 @@ fn place(
 
         return Ok(());
     };
-    let centre = PhysicalPosition::new(start.x + px(size.width / 2), start.y + px(size.height / 2));
-    let monitor = match app
-        .available_monitors()?
-        .into_iter()
-        .find(|monitor| holds(monitor.position(), monitor.size(), centre))
-    {
-        Some(monitor) => Some(monitor),
-        None => window.current_monitor()?,
+    // A window being restored has no screen yet, so the one holding its centre is found. Ranges
+    // of different screens are built at different scales, so a window already placed asks its own.
+    let monitor = if restoring {
+        let centre =
+            PhysicalPosition::new(start.x + px(size.width / 2), start.y + px(size.height / 2));
+        app.available_monitors()?
+            .into_iter()
+            .find(|monitor| holds(monitor.position(), monitor.size(), centre))
+    } else {
+        window.current_monitor()?
     };
     let Some(monitor) = monitor.or(app.primary_monitor()?) else {
         return Ok(());
@@ -228,7 +231,7 @@ pub fn voice_orb_fit(app: AppHandle, height: f64) -> Result<()> {
     let at = window.outer_position()?;
     window.set_size(size)?;
 
-    place(&app, &window, Some(at), size)
+    place(&app, &window, Some(at), size, false)
 }
 
 #[cfg(test)]
