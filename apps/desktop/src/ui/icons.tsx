@@ -134,6 +134,7 @@ export function providerMark(provider: string): ReactElement | null {
 
 const PROVIDER_MARKS: Record<string, ReactElement> = {
   openrouter: <svg aria-hidden="true" viewBox="19.8 17.2 365.6 258.3"><path fill="currentColor" d="M303.9475 17.19926c42.79734 0 77.48933 34.69327 77.48933 77.48933s-34.69199 77.48933-77.48933 77.48933l76.86166 76.86244c9.76367 9.76313 2.84903 26.45667-10.95697 26.45667h-220.88335c-71.32686 0-129.14889-57.82202-129.14889-129.14889S77.64197 17.19926 148.96884 17.19926h154.97866ZM148.96884 68.85881c-42.79607 0-77.48933 34.69327-77.48933 77.48933s34.69327 77.48933 77.48933 77.48933 77.48933-34.69327 77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"/></svg>,
+  elevenlabs: <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M8 3h3v18H8zM13 3h3v18h-3z"/></svg>,
 };
 
 // String forms, for code that builds HTML strings.
