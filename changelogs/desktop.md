@@ -7,6 +7,15 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.55] - 2026-12-02
+
+### Added
+
+- Plugins on desktop can declare the `net` permission with an explicit `net` host allowlist and call `beep.fetch` inside the sandbox. The Plugins consent sheet lists allowed hosts and flags newly added hosts on updates or re-approval.
+- Added the `market-ticker` example plugin showing live BTC and HYPE perpetual prices from Hyperliquid in a full-page OpenUI view.
+- Added Plugin API v3 full-page views (`views` in `beep-plugin.json`), Home menu shortcuts, and `beep.openui(...)` nodes so plugins can render interactive skin-matched dashboards directly in the desktop app.
+- Added macOS Glass dark, Glass clear, and Glass light skins with translucent panes, specular edges, and native macOS window material switching (Liquid Glass on macOS 26 with HUD / under-window fallback on earlier macOS versions).
+
 ## [0.10.54] - 2026-12-02
 
 ### Added
