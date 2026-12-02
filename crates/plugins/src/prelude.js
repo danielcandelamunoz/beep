@@ -131,6 +131,8 @@
     Object.assign({ kind: "button" }, options, { children: children || [] });
   const toggle = (options) => Object.assign({ kind: "toggle" }, options);
   const input = (options) => Object.assign({ kind: "input" }, options);
+  const openui = (source, options) =>
+    Object.assign({ kind: "openui" }, options, { source: String(source) });
 
   // The callback properties of each kind, and what the callback accepts.
   const CALLBACKS = {
@@ -139,6 +141,9 @@
     input: {
       onChange: { accepts: "string", required: false },
       onSubmit: { accepts: "string", required: false },
+    },
+    openui: {
+      onAction: { accepts: "string", required: false },
     },
   };
 
@@ -261,7 +266,7 @@
   }
 
   const api = {
-    place, state, after, on, image, sprite, text, row, button, toggle, input, tool,
+    place, state, after, on, image, sprite, text, row, button, toggle, input, openui, tool,
     capabilities: Object.freeze({ tools: native.tools_available }),
     log: logger("info"),
     store,

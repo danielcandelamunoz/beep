@@ -24,9 +24,11 @@ interface ViewArgs {
   instructions: InstructionsArg | null;
   terminals: null;
   timeline: TimelineArg | null;
+  plugin: PluginViewArg | null;
 }
 
 export interface TimelineArg { selected?: string | null }
+export interface PluginViewArg { plugin: string; view: string }
 
 interface ProvidersArg { agent: string | null; settings: boolean }
 export type InstructionsTab = "editor" | "history";
@@ -89,6 +91,7 @@ export const state = {
   groups: undefined as ProjectGroup[] | null | undefined,
   renaming: null as { id: string; draft: string } | null,
   timelineSelected: null as string | null,
+  pluginView: null as PluginViewArg | null,
 };
 /// Home's data changed: the read, the machines and their names, the sessions and the open items.
 export const homeDataChanged = signal();

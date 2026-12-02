@@ -27,14 +27,17 @@ mod ui;
 pub use asset::{Asset, AssetHash, AssetRef, InvalidAssetHash};
 pub use event::{Action, EventError, UiEvent};
 pub use host::{Handler, Host, HostError};
-pub use ident::{InvalidPluginId, Permission, PluginId, Slot};
+pub use ident::{InvalidPluginId, InvalidViewId, Permission, PluginId, Slot, ViewId};
 pub use install::{Builtin, Preview, PreviewKind};
 pub use instance::{
     ComposerContext, Instance, InstanceBatch, InstanceError, InstanceKey, InstanceRef,
-    SessionHeaderContext, SessionRowContext, SlotContext,
+    SessionHeaderContext, SessionRowContext, SlotContext, ViewContext,
 };
 pub use managed::{Commit, GitOrigin, InvalidCommit, Origin, Policy, Record, STATE_FILE};
-pub use manifest::{API_VERSION, Activation, InvalidActivation, Manifest, ManifestError};
+pub use manifest::{
+    API_VERSION, Activation, InvalidActivation, MAX_VIEW_TITLE, MAX_VIEWS, Manifest, ManifestError,
+    ViewShortcut, ViewSpec, ViewsError,
+};
 pub use state::PluginState;
 pub use status::PluginStatus;
 pub use style::{

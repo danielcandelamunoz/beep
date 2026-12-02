@@ -19,6 +19,21 @@ export type PluginRun =
   | { state: "stopped"; reason: string }
   | { state: "needs-approval"; missing: PluginPermission[] };
 
+export type PluginViewShortcut = "home" | "none";
+
+/// One full-page view declared in a plugin's manifest.
+export interface PluginViewSpec {
+  id: string;
+  title: string;
+  shortcut: PluginViewShortcut;
+}
+
+/// One active plugin view ready for the sidebar or command palette.
+export interface PluginViewEntry extends PluginViewSpec {
+  plugin: string;
+  pluginName: string;
+}
+
 /// One plugin of the list (`plugins_status`).
 export interface PluginRow {
   id: string;
@@ -32,6 +47,8 @@ export interface PluginRow {
   run: PluginRun;
   /// The style tokens its manifest sets, which make it a skin.
   style: ReadonlyMap<string, string>;
+  /// Full-page views its manifest declares.
+  views: readonly PluginViewSpec[];
 }
 
 /// A skin a plugin offers in Appearance.
@@ -96,8 +113,21 @@ function parseRow(raw: unknown): PluginRow | null {
   if (!isText(raw.id) || !isText(raw.name) || !isText(raw.version) || !isText(raw.description) || !isFlag(raw.enabled)) return null;
   if (asked === null || approved === null || source === null || run === null) return null;
   const style = parseStyle(raw.style ?? {});
-  if (style === null) return null;
-  return { id: raw.id, name: raw.name, version: raw.version, description: raw.description, permissions: asked, approved, source, enabled: raw.enabled, run, style };
+  const views = parseViews(raw.views ?? []);
+  if (style === null || views === null) return null;
+  return { id: raw.id, name: raw.name, version: raw.version, description: raw.description, permissions: asked, approved, source, enabled: raw.enabled, run, style, views };
+}
+
+function parseViews(raw: unknown): PluginViewSpec[] | null {
+  if (!Array.isArray(raw)) return null;
+  const views: PluginViewSpec[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || !isText(item.id) || !isText(item.title)) return null;
+    const shortcut = item.shortcut ?? "home";
+    if (shortcut !== "home" && shortcut !== "none") return null;
+    views.push({ id: item.id, title: item.title, shortcut });
+  }
+  return views;
 }
 
 function parseStyle(raw: unknown): Map<string, string> | null {
@@ -115,6 +145,18 @@ export function pluginSkins(rows: readonly PluginRow[]): PluginSkin[] {
   return rows
     .filter(row => row.style.size > 0 && row.enabled && row.approved.includes("style") && row.run.state !== "disabled" && row.run.state !== "needs-approval")
     .map(row => ({ id: row.id, name: row.name, swatch: row.style.get("--surface") ?? row.style.get("--ink") ?? row.style.get("--accent") ?? "var(--surface)", tokens: row.style }));
+}
+
+/// The full-page views enabled plugins offer: those with `ui.add` approved and not disabled.
+export function pluginViews(rows: readonly PluginRow[]): PluginViewEntry[] {
+  const out: PluginViewEntry[] = [];
+  for (const row of rows) {
+    if (!row.views.length || !row.enabled || !row.approved.includes("ui.add") || row.run.state === "disabled" || row.run.state === "needs-approval") continue;
+    for (const view of row.views) {
+      out.push({ plugin: row.id, pluginName: row.name, id: view.id, title: view.title, shortcut: view.shortcut });
+    }
+  }
+  return out;
 }
 
 /// The list `plugins_status` answers with; null when any row is not what the desktop promised.

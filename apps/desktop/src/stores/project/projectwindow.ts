@@ -150,6 +150,7 @@ export function mainTarget(page: Location): CenterTarget {
     case "home": case "instructions": case "providers": case "terminals": case "timeline": return page.view;
     case "projects": return { projects: { project: page.arg?.project ?? null, ...(page.arg?.tile ? { tile: page.arg.tile } : {}), run: page.arg?.run ?? null } };
     case "pane": return paneTarget(page.arg);
+    case "plugin": return "home";
   }
 }
 

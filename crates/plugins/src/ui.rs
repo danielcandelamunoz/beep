@@ -117,6 +117,12 @@ pub enum Tree<I = AssetRef, F = Vec<AssetRef>, R = u16, M = Motion, A = Vec<Step
         #[serde(default)]
         on_submit: Option<CallbackId>,
     },
+    /// Declarative OpenUI Lang rendered natively in Beep's active skin.
+    OpenUi {
+        source: String,
+        #[serde(default)]
+        on_action: Option<CallbackId>,
+    },
 }
 
 pub type Node = Tree;
@@ -129,6 +135,7 @@ impl Node {
             Node::Image { .. } | Node::Sprite { .. } | Node::Text { .. } => false,
             Node::Row { children, .. } => children.iter().any(Node::is_interactive),
             Node::Button { .. } | Node::Toggle { .. } | Node::Input { .. } => true,
+            Node::OpenUi { on_action, .. } => on_action.is_some(),
         }
     }
 }
@@ -257,6 +264,13 @@ pub(crate) enum RawPlace {
         #[serde(default)]
         leave: Transition,
     },
+    #[serde(rename = "view")]
+    View {
+        #[serde(default)]
+        enter: Transition,
+        #[serde(default)]
+        leave: Transition,
+    },
 }
 
 impl RawPlace {
@@ -284,6 +298,7 @@ impl RawPlace {
             RawPlace::SessionHeader { enter, leave } => {
                 (Slot::SessionHeader, Position::Inline, enter, leave)
             }
+            RawPlace::View { enter, leave } => (Slot::View, Position::Inline, enter, leave),
         }
     }
 }

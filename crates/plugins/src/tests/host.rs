@@ -1304,9 +1304,10 @@ fn a_change_to_an_imported_file_reloads_the_plugin() {
 fn a_plugin_that_needs_a_newer_api_stops_with_a_reason() {
     let root = tempfile::tempdir().unwrap();
     write_plugin(root.path(), "cat-one", "meow");
+    let newer = crate::API_VERSION.get() + 1;
     std::fs::write(
         root.path().join("cat-one/beep-plugin.json"),
-        r#"{ "id": "cat-one", "name": "T", "version": "0.1.0", "api": 3 }"#,
+        format!(r#"{{ "id": "cat-one", "name": "T", "version": "0.1.0", "api": {newer} }}"#),
     )
     .unwrap();
 
@@ -1316,6 +1317,94 @@ fn a_plugin_that_needs_a_newer_api_stops_with_a_reason() {
         panic!("not stopped");
     };
     assert!(reason.starts_with("needs a newer Beep"), "{reason}");
+}
+
+#[test]
+fn view_slot_only_activates_and_delivers_to_its_owning_plugin() {
+    let root = tempfile::tempdir().unwrap();
+    for (id, label) in [("dash-a", "Alpha"), ("dash-b", "Beta")] {
+        write_files(
+            root.path(),
+            id,
+            &[
+                (
+                    "beep-plugin.json",
+                    &format!(
+                        r#"{{ "id": "{id}", "name": "{label}", "version": "0.1.0", "permissions": ["ui.add"], "activation": ["slot:view"], "views": [{{ "id": "overview", "title": "{label} overview" }}] }}"#
+                    ),
+                ),
+                (
+                    "main.js",
+                    &format!(
+                        r#"const count = beep.state(0);
+beep.place({{ slot: "view" }}, ({{ view }}) => beep.openui(`root = Heading("{label} ${{view}} ${{count.get()}}")`, {{ onAction: () => count.set(count.get() + 1) }}));"#
+                    ),
+                ),
+            ],
+        );
+    }
+
+    let (host, rx) = start(root.path());
+    assert_eq!(
+        status_of(&host, "dash-a").map(|s| s.state),
+        Some(PluginState::Waiting)
+    );
+    assert_eq!(
+        status_of(&host, "dash-b").map(|s| s.state),
+        Some(PluginState::Waiting)
+    );
+    assert_eq!(status_of(&host, "dash-a").unwrap().info.views.len(), 1);
+
+    host.set_instances(batch(
+        vec![Instance {
+            key: InstanceKey::try_from("dash-a:overview".to_owned()).unwrap(),
+            context: SlotContext::View(crate::ViewContext {
+                plugin: "dash-a".to_owned(),
+                view: "overview".to_owned(),
+            }),
+        }],
+        vec![],
+    ))
+    .unwrap();
+
+    let shown = wait_for(&rx, |p| {
+        p.iter().any(|item| {
+            matches!(
+                &item.node,
+                Node::OpenUi { source, on_action: Some(_) } if source.contains("Alpha overview 0")
+            )
+        })
+    });
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].plugin.as_str(), "dash-a");
+    assert_eq!(
+        status_of(&host, "dash-b").map(|s| s.state),
+        Some(PluginState::Waiting)
+    );
+
+    let Node::OpenUi {
+        on_action: Some(cb),
+        ..
+    } = shown[0].node
+    else {
+        panic!("expected openui callback");
+    };
+    host.event(UiEvent {
+        plugin: "dash-a".parse().unwrap(),
+        id: cb,
+        action: Action::Text {
+            value: "refresh".to_owned(),
+        },
+    })
+    .unwrap();
+    wait_for(&rx, |p| {
+        p.iter().any(|item| {
+            matches!(
+                &item.node,
+                Node::OpenUi { source, .. } if source.contains("Alpha overview 1")
+            )
+        })
+    });
 }
 
 #[test]

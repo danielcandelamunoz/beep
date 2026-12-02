@@ -1,13 +1,14 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::num::NonZeroU32;
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use thiserror::Error;
 
-use crate::ident::{Permission, PluginId, Slot};
+use crate::ident::{Permission, PluginId, Slot, ViewId};
 use crate::style::Style;
 use crate::tool::{ToolSpec, ToolsError, check_all};
 use crate::topic::{Topic, TopicError};
@@ -16,8 +17,46 @@ use crate::topic::{Topic, TopicError};
 pub const MANIFEST_FILE: &str = "beep-plugin.json";
 
 /// The plugin API this Beep implements. A manifest asks for one with `api`.
-/// API 2 adds `style`.
-pub const API_VERSION: NonZeroU32 = NonZeroU32::new(2).expect("2 is not zero");
+/// API 2 adds `style`. API 3 adds full-page `views` and `openui` nodes.
+pub const API_VERSION: NonZeroU32 = NonZeroU32::new(3).expect("3 is not zero");
+
+/// The most views one plugin may declare.
+pub const MAX_VIEWS: usize = 8;
+/// The longest view title, in bytes.
+pub const MAX_VIEW_TITLE: usize = 64;
+
+/// Where a plugin view appears in app navigation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewShortcut {
+    /// Listed in the Home sidebar and command palette.
+    #[default]
+    Home,
+    /// Reachable from the command palette only.
+    None,
+}
+
+/// One full-page view a plugin declares in `beep-plugin.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewSpec {
+    pub id: ViewId,
+    pub title: String,
+    #[serde(default)]
+    pub shortcut: ViewShortcut,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ViewsError {
+    #[error("views need the ui.add permission")]
+    Permission,
+    #[error("plugin declares {0} views, the limit is {MAX_VIEWS}")]
+    TooMany(usize),
+    #[error("duplicate view id {0}")]
+    Duplicate(ViewId),
+    #[error("view {0} needs a non-empty title up to {MAX_VIEW_TITLE} bytes")]
+    Title(ViewId),
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum InvalidActivation {
@@ -109,6 +148,10 @@ pub struct Manifest {
     /// `style` permission.
     #[serde(default)]
     pub style: Style,
+    /// Full-page views the plugin offers (optionally pinned in the Home menu).
+    /// Needs the `ui.add` permission.
+    #[serde(default)]
+    pub views: Vec<ViewSpec>,
 }
 
 #[derive(Debug, Error)]
@@ -134,6 +177,8 @@ pub enum ManifestError {
     StylePermission,
     #[error("invalid tools: {0}")]
     Tools(#[from] ToolsError),
+    #[error("invalid views: {0}")]
+    Views(#[from] ViewsError),
 }
 
 impl Manifest {
@@ -197,6 +242,7 @@ impl Manifest {
         }
 
         check_all(&manifest.tools, &manifest.permissions)?;
+        check_views(&manifest.views, &manifest.permissions)?;
 
         Ok(manifest)
     }
@@ -204,6 +250,30 @@ impl Manifest {
     pub fn allows(&self, permission: Permission) -> bool {
         self.permissions.contains(&permission)
     }
+}
+
+fn check_views(views: &[ViewSpec], permissions: &[Permission]) -> Result<(), ViewsError> {
+    if views.is_empty() {
+        return Ok(());
+    }
+    if !permissions.contains(&Permission::UiAdd) {
+        return Err(ViewsError::Permission);
+    }
+    if views.len() > MAX_VIEWS {
+        return Err(ViewsError::TooMany(views.len()));
+    }
+    let mut seen = BTreeSet::new();
+    for view in views {
+        if !seen.insert(&view.id) {
+            return Err(ViewsError::Duplicate(view.id.clone()));
+        }
+        let title = view.title.trim();
+        if title.is_empty() || title.len() > MAX_VIEW_TITLE {
+            return Err(ViewsError::Title(view.id.clone()));
+        }
+    }
+
+    Ok(())
 }
 
 fn default_api() -> NonZeroU32 {

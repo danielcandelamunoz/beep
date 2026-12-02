@@ -14,7 +14,7 @@ import { windowHost } from "./window-shell.tsx";
 import { windowHistory } from "../../stores/center/window-router.ts";
 
 /// The pages after Home and the pane, in the order their boxes follow them in `#main`.
-export const PAGES = ["projects", "instructions", "providers", "terminals", "timeline"] as const;
+export const PAGES = ["projects", "instructions", "providers", "terminals", "timeline", "plugin"] as const;
 export type Page = typeof PAGES[number];
 
 /// The page `goTo` asks for. views.tsx follows it, opens the page and records in `nav.opened`
@@ -69,7 +69,7 @@ const boxes = new Map<Page, HTMLElement>();
 export const keepBox = Object.fromEntries(PAGES.map(name => [name, (el: HTMLDivElement | null) => { if (el) boxes.set(name, el); else boxes.delete(name); }]));
 /// How often each page drew; 0 leaves its box empty.
 export const shown = createStore<{ drawn: Record<Page, number> }>(() => ({
-  drawn: { projects: 0, instructions: 0, providers: 0, terminals: 0, timeline: 0 },
+  drawn: { projects: 0, instructions: 0, providers: 0, terminals: 0, timeline: 0, plugin: 0 },
 }));
 
 /// Draws page `name` in its box again, or empties the box.
@@ -108,6 +108,7 @@ export function currentLocation(): Location | null {
   // Project sections change without mounting the page again.
   if (nav.page.view === "projects") return { view: "projects", arg: nav.projectsLoaded ? { project: state.picked, tile: pa.tile } : { project: null, tile: null } };
   if (nav.page.view === "timeline") return { view: "timeline", arg: state.timelineSelected ? { selected: state.timelineSelected } : null };
+  if (nav.page.view === "plugin") return { view: "plugin", arg: state.pluginView };
 
   return nav.page;
 }
@@ -156,6 +157,7 @@ export function go(...[name, arg]: NavigationArgs): boolean {
     case "projects": return goTo({ view: name, arg: arg ?? null });
     case "providers": return goTo({ view: name, arg: arg ?? null });
     case "instructions": return goTo({ view: name, arg: arg ?? null });
+    case "plugin": return goTo({ view: name, arg: arg ?? null });
   }
 }
 

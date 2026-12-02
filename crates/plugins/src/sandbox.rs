@@ -708,6 +708,7 @@ impl Resolver {
                 on_change,
                 on_submit,
             },
+            RawNode::OpenUi { source, on_action } => Node::OpenUi { source, on_action },
         })
     }
 

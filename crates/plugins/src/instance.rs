@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::ident::Slot;
+use crate::ident::{PluginId, Slot};
 
 /// Instances of one slot the host keeps. The page reports no more.
 pub const MAX_INSTANCES_PER_SLOT: usize = 200;
@@ -84,6 +84,14 @@ pub struct SessionHeaderContext {
     pub session: String,
 }
 
+/// A full-page view owned by `plugin`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewContext {
+    pub plugin: String,
+    pub view: String,
+}
+
 /// A slot and what the page says about one instance of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "slot", content = "context")]
@@ -94,6 +102,8 @@ pub enum SlotContext {
     SessionRow(SessionRowContext),
     #[serde(rename = "session.header")]
     SessionHeader(SessionHeaderContext),
+    #[serde(rename = "view")]
+    View(ViewContext),
 }
 
 impl SlotContext {
@@ -102,6 +112,16 @@ impl SlotContext {
             SlotContext::Composer(_) => Slot::Composer,
             SlotContext::SessionRow(_) => Slot::SessionRow,
             SlotContext::SessionHeader(_) => Slot::SessionHeader,
+            SlotContext::View(_) => Slot::View,
+        }
+    }
+
+    pub(crate) fn visible_to(&self, plugin: &PluginId) -> bool {
+        match self {
+            SlotContext::View(view) => view.plugin == plugin.as_str(),
+            SlotContext::Composer(_)
+            | SlotContext::SessionRow(_)
+            | SlotContext::SessionHeader(_) => true,
         }
     }
 
@@ -110,6 +130,7 @@ impl SlotContext {
             SlotContext::Composer(c) => vec![&c.machine, &c.session],
             SlotContext::SessionRow(c) => vec![&c.machine, &c.session, &c.title],
             SlotContext::SessionHeader(c) => vec![&c.machine, &c.session],
+            SlotContext::View(c) => vec![&c.plugin, &c.view],
         }
     }
 
@@ -122,6 +143,7 @@ impl SlotContext {
             SlotContext::Composer(c) => serde_json::to_string(c),
             SlotContext::SessionRow(c) => serde_json::to_string(c),
             SlotContext::SessionHeader(c) => serde_json::to_string(c),
+            SlotContext::View(c) => serde_json::to_string(c),
         }
         .map_or(0, |json| json.len());
         if size > MAX_CONTEXT_BYTES {
@@ -203,11 +225,29 @@ impl Instances {
         self.live != before
     }
 
-    /// Whether the page shows any instance of `slot`.
-    pub(crate) fn has(&self, slot: Slot) -> bool {
-        self.live.keys().any(|(held, _)| *held == slot)
+    /// Whether the page shows any instance of `slot` visible to `plugin`.
+    pub(crate) fn has_for(&self, slot: Slot, plugin: &PluginId) -> bool {
+        self.live
+            .iter()
+            .any(|((held, _), context)| *held == slot && context.visible_to(plugin))
     }
 
+    /// Instances visible to `plugin`. View instances are scoped to their owner.
+    pub(crate) fn list_for(&self, plugin: &PluginId) -> Arc<Vec<Instance>> {
+        let list = self
+            .live
+            .iter()
+            .filter(|(_, context)| context.visible_to(plugin))
+            .map(|((_, key), context)| Instance {
+                key: key.clone(),
+                context: context.clone(),
+            })
+            .collect();
+
+        Arc::new(list)
+    }
+
+    #[cfg(test)]
     pub(crate) fn list(&self) -> Arc<Vec<Instance>> {
         let list = self
             .live

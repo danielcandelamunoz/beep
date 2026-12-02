@@ -48,7 +48,74 @@ impl From<PluginId> for String {
     }
 }
 
+impl PluginId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for PluginId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 impl fmt::Display for PluginId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+const VIEW_ID_LEN: std::ops::RangeInclusive<usize> = 1..=40;
+
+/// A plugin view's id, unique within its plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ViewId(String);
+
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error(
+    "invalid view id {0:?}: use 1 to 40 lowercase letters, digits or dashes, starting with a letter"
+)]
+pub struct InvalidViewId(String);
+
+impl FromStr for ViewId {
+    type Err = InvalidViewId;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let mut chars = text.chars();
+        let starts_with_letter = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+        let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+
+        if VIEW_ID_LEN.contains(&text.len()) && starts_with_letter && rest_ok {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(InvalidViewId(text.to_owned()))
+        }
+    }
+}
+
+impl TryFrom<String> for ViewId {
+    type Error = InvalidViewId;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<ViewId> for String {
+    fn from(id: ViewId) -> Self {
+        id.0
+    }
+}
+
+impl AsRef<str> for ViewId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ViewId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -119,6 +186,10 @@ pub enum Slot {
     #[serde(rename = "session.header")]
     #[strum(serialize = "session.header")]
     SessionHeader,
+    /// A full-page view declared in the plugin's `views` manifest section.
+    #[serde(rename = "view")]
+    #[strum(serialize = "view")]
+    View,
 }
 
 impl Slot {

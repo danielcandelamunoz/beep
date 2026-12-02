@@ -38,6 +38,7 @@ import { thisMacRow, type MacRow } from "../../parts/machines/machine-state.ts";
 import { placeOf } from "../../stores/agents/place.ts";
 import { newChatTarget } from "../../stores/project/agent.ts";
 import { runningKey } from "../../stores/agents/running-state.ts";
+import { pluginsStore } from "../../stores/plugins/plugins-state.ts";
 
 function registerSidebarGroup<T>(name: string, group: SidebarGroup<T>) {
   groups.set(name, group as SidebarGroup<unknown>);
@@ -62,6 +63,7 @@ export function projectHere() {
 }
 
 shell.subscribe((now, was) => { if (!now.assistant !== !was.assistant) drawSide(); });
+pluginsStore.subscribe((now, was) => { if (now.views !== was.views) drawSide(); });
 
 /// Draws a project's sessions in place of the sidebar while one of them shows, or the sidebar again. The project's page opened from them keeps
 /// them beside it. A project window, which has no sidebar, shows its project's sessions on every
@@ -123,6 +125,13 @@ export function drawSide() {
   const terms = allTerms.list(ALL);
   if (home?.machines && terms) links.push({ svg: IC.term, label: "Terminals", count: terms.length, current: location === "terminals", open: () => go("terminals") });
   if (home?.machines && !onPhone() && !isMobile()) links.push({ svg: IC.timeline, label: "Timeline", count: 0, current: location === "timeline", open: () => go("timeline") });
+  if (!onPhone() && !isMobile()) {
+    for (const view of pluginsStore.getState().views) {
+      if (view.shortcut !== "home") continue;
+      const active = location === "plugin" && state.pluginView?.plugin === view.plugin && state.pluginView?.view === view.id;
+      links.push({ svg: IC.grid, label: view.title, count: 0, current: active, open: () => go("plugin", { plugin: view.plugin, view: view.id }) });
+    }
+  }
   const side: ReactNode[] = [];
 
   for (const [name, g] of [...groups].sort((a, b) => a[1].order - b[1].order)) {

@@ -1,10 +1,10 @@
 import { createStore } from "zustand";
 import { browserBackend, createAssetCache, parseAssetRef, type AssetBackend, type AssetRef } from "./assets.ts";
 import { isPlay, MAX_FRAMES, parseMotions, parseReactions, type SpriteMotion, type SpritePlay, type SpriteReactions } from "./sprite.ts";
-import { isRecord } from "../../ui/plugin-rows.ts";
+import { isRecord, parseRows, pluginViews, type PluginViewEntry } from "../../ui/plugin-rows.ts";
 
 /// A named place in the app. A slot can be on the page many times, each with its own context.
-export type PluginSlotName = "composer" | "session.row" | "session.header";
+export type PluginSlotName = "composer" | "session.row" | "session.header" | "view";
 type PluginAlign = "start" | "center" | "end";
 type PluginTone = "normal" | "dim" | "accent";
 /// How a placement comes and goes: a short fade or rise, or nothing.
@@ -20,7 +20,8 @@ export type PluginNode =
   | { kind: "row"; gap: number; children: PluginNode[] }
   | { kind: "button"; label: string; children: PluginNode[]; onPress: CallbackId }
   | { kind: "toggle"; label: string; value: boolean; onChange: CallbackId }
-  | { kind: "input"; label: string; value: string; placeholder: string; onChange: CallbackId | null; onSubmit: CallbackId | null };
+  | { kind: "input"; label: string; value: string; placeholder: string; onChange: CallbackId | null; onSubmit: CallbackId | null }
+  | { kind: "openui"; source: string; onAction: CallbackId | null };
 
 /// Where a placement sits: on the slot's edge, or in the page's flow where the slot is.
 export type PluginPosition = { kind: "edge"; align: PluginAlign; offset: number; sink: number } | { kind: "inline" };
@@ -40,7 +41,7 @@ export interface Placement {
 /// Rows nest no deeper than this.
 const MAX_DEPTH = 8;
 const MAX_KEY_BYTES = 128;
-const SLOTS: ReadonlySet<string> = new Set<PluginSlotName>(["composer", "session.row", "session.header"]);
+const SLOTS: ReadonlySet<string> = new Set<PluginSlotName>(["composer", "session.row", "session.header", "view"]);
 
 const isLength = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 65535;
 const isCallback = (value: unknown): value is CallbackId => typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -106,6 +107,14 @@ function parseNode(raw: unknown, depth: number): PluginNode | null {
     if (typeof label !== "string" || typeof value !== "string" || typeof placeholder !== "string") return null;
     if ((onChange !== null && !isCallback(onChange)) || (onSubmit !== null && !isCallback(onSubmit))) return null;
     return { kind: "input", label, value, placeholder, onChange, onSubmit };
+  }
+
+  if (raw.kind === "openui") {
+    const { source } = raw;
+    const onAction = raw.onAction ?? null;
+    if (typeof source !== "string") return null;
+    if (onAction !== null && !isCallback(onAction)) return null;
+    return { kind: "openui", source, onAction };
   }
 
   return null;
@@ -176,10 +185,12 @@ interface PluginsState {
   index: ReadonlyMap<string, readonly Placement[]>;
   /// Blob URLs of the images placements use, by hash, for the ones that have arrived.
   assets: ReadonlyMap<string, string>;
+  /// Full-page views offered by enabled plugins.
+  views: readonly PluginViewEntry[];
 }
 
 /// What plugins have placed, shared by every slot.
-export const pluginsStore = createStore<PluginsState>(() => ({ placements: [], index: new Map(), assets: new Map() }));
+export const pluginsStore = createStore<PluginsState>(() => ({ placements: [], index: new Map(), assets: new Map(), views: [] }));
 
 /// Every image the nodes use, the frames of sprites included.
 export function assetRefs(placements: readonly Placement[]): AssetRef[] {
@@ -208,9 +219,20 @@ export function connectPlugins(bridge: PluginsBridge, backend: AssetBackend = br
     cache.use(assetRefs(placements));
     pluginsStore.setState(state => ({ placements, index: indexPlacements(placements, state.index) }));
   };
+  let statusRead = 0;
+  const takeStatus = (payload: unknown, read: number) => {
+    if (read !== statusRead) return;
+    const rows = parseRows(payload);
+    if (rows === null) return;
+    const views = pluginViews(rows);
+    pluginsStore.setState(state => JSON.stringify(state.views) === JSON.stringify(views) ? state : { views });
+  };
   const subscribed = bridge.listen("plugins-changed", event => show(event.payload)).then(() => undefined);
+  const statusSub = bridge.listen("plugins-status", event => { if (event.payload !== null) takeStatus(event.payload, ++statusRead); }).then(() => undefined);
   const first = bridge.invoke("plugins_placements").then(show);
-  return Promise.all([subscribed, first]).then(() => undefined).catch(() => undefined);
+  const firstStatusRead = ++statusRead;
+  const firstStatus = bridge.invoke("plugins_status").then(payload => takeStatus(payload, firstStatusRead));
+  return Promise.all([subscribed, statusSub, first, firstStatus]).then(() => undefined).catch(() => undefined);
 }
 
 /// A topic plugins follow, as the desktop reports it: `key` null means every key, `machine` null any machine.
@@ -355,12 +377,14 @@ export function connectPluginTopics(bridge: TopicsBridge): Promise<void> {
 /// The context of an instance of each slot, as the page tells plugins.
 interface SessionRef { machine: string; session: string }
 interface SessionRowContext extends SessionRef { title: string }
+interface ViewSlotContext { plugin: string; view: string }
 
 /// One place a slot is on the page now, and what it is about.
 export type SlotInstance =
   | { slot: "composer"; key: string; context: SessionRef }
   | { slot: "session.row"; key: string; context: SessionRowContext }
-  | { slot: "session.header"; key: string; context: SessionRef };
+  | { slot: "session.header"; key: string; context: SessionRef }
+  | { slot: "view"; key: string; context: ViewSlotContext };
 
 interface InstanceRef { slot: PluginSlotName; key: string }
 

@@ -143,11 +143,17 @@ fn a_missing_api_is_the_current_one_and_a_newer_one_needs_a_newer_beep() {
     let plain = r#"{ "id": "ab", "name": "n", "version": "1.0.0" }"#;
     assert_eq!(Manifest::parse(plain).unwrap().api, API_VERSION);
 
-    let current = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "api": 2 }"#;
-    assert_eq!(Manifest::parse(current).unwrap().api, API_VERSION);
+    let current = format!(
+        r#"{{ "id": "ab", "name": "n", "version": "1.0.0", "api": {} }}"#,
+        API_VERSION.get()
+    );
+    assert_eq!(Manifest::parse(&current).unwrap().api, API_VERSION);
 
-    let newer = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "api": 3 }"#;
-    let error = Manifest::parse(newer).unwrap_err();
+    let newer = format!(
+        r#"{{ "id": "ab", "name": "n", "version": "1.0.0", "api": {} }}"#,
+        API_VERSION.get() + 1
+    );
+    let error = Manifest::parse(&newer).unwrap_err();
     assert!(
         error.to_string().starts_with("needs a newer Beep"),
         "{error}"
@@ -155,6 +161,33 @@ fn a_missing_api_is_the_current_one_and_a_newer_one_needs_a_newer_beep() {
 
     let zero = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "api": 0 }"#;
     assert!(Manifest::parse(zero).is_err());
+}
+
+#[test]
+fn views_require_ui_add_unique_ids_and_valid_titles() {
+    let ok = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "permissions": ["ui.add"], "activation": ["slot:view"], "views": [{ "id": "main", "title": "Overview" }, { "id": "logs", "title": "Logs", "shortcut": "none" }] }"#;
+    let parsed = Manifest::parse(ok).unwrap();
+    assert_eq!(parsed.views.len(), 2);
+    assert_eq!(parsed.views[0].shortcut, ViewShortcut::Home);
+    assert_eq!(parsed.views[1].shortcut, ViewShortcut::None);
+
+    let no_perm = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "views": [{ "id": "main", "title": "Overview" }] }"#;
+    assert!(matches!(
+        Manifest::parse(no_perm),
+        Err(ManifestError::Views(ViewsError::Permission))
+    ));
+
+    let dup = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "permissions": ["ui.add"], "views": [{ "id": "main", "title": "A" }, { "id": "main", "title": "B" }] }"#;
+    assert!(matches!(
+        Manifest::parse(dup),
+        Err(ManifestError::Views(ViewsError::Duplicate(_)))
+    ));
+
+    let blank = r#"{ "id": "ab", "name": "n", "version": "1.0.0", "permissions": ["ui.add"], "views": [{ "id": "main", "title": "   " }] }"#;
+    assert!(matches!(
+        Manifest::parse(blank),
+        Err(ManifestError::Views(ViewsError::Title(_)))
+    ));
 }
 
 fn with_tools(permissions: &str, tools: &str) -> String {

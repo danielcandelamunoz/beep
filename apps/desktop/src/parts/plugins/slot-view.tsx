@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { NO_AUTO, Switch } from "../../ui/kit.tsx";
+import { EmptyPanel, NO_AUTO, Switch } from "../../ui/kit.tsx";
+import { OpenUiActionsProvider, OpenUiBlock } from "../../ui/openui.tsx";
 import { useStore } from "zustand";
 import { onShownChange, pageShown } from "../../ui/active.ts";
 import { invoke, listen } from "../../ui/tauri.ts";
@@ -71,6 +72,18 @@ function NodeView({ node, plugin }: { node: PluginNode; plugin: string }) {
       return <Switch className="pluginctl" on={node.value} label={node.label} flip={() => send(plugin, node.onChange, { kind: "toggle", value: !node.value })} />;
     case "input":
       return <PluginInput node={node} plugin={plugin} />;
+    case "openui": {
+      const actionId = node.onAction;
+      return (
+        <OpenUiActionsProvider
+          onAction={actionId !== null
+            ? text => { send(plugin, actionId, { kind: "text", value: clipBytes(text, 4096) }); return ""; }
+            : null}
+        >
+          <OpenUiBlock source={node.source} />
+        </OpenUiActionsProvider>
+      );
+    }
   }
 }
 
@@ -158,6 +171,7 @@ const hasControls = (node: PluginNode): boolean => {
     case "image": case "sprite": case "text": return false;
     case "row": return node.children.some(hasControls);
     case "button": case "toggle": case "input": return true;
+    case "openui": return node.onAction !== null;
   }
 };
 
@@ -249,4 +263,26 @@ export function SessionRowSlot({ machine, session, title }: { machine: string; s
 /// The `session.header` slot of the open session's header.
 export function SessionHeaderSlot({ machine, session }: { machine: string; session: string }) {
   return <PluginHere instance={{ slot: "session.header", key: sessionKey(machine, session), context: { machine, session } }} />;
+}
+
+const viewKey = (plugin: string, view: string) => `${plugin}:${view}`;
+
+/// A full-page view declared by `plugin`. Reports its `view` slot instance while mounted
+/// so slot-activated plugins wake on demand, and renders only placements owned by `plugin`.
+export function PluginViewSlot({ plugin, view }: { plugin: string; view: string }) {
+  const key = viewKey(plugin, view);
+  useEffect(() => {
+    const shown = instanceBook.show({ slot: "view", key, context: { plugin, view } });
+    return () => { if (shown) instanceBook.hide("view", key); };
+  }, [plugin, view, key]);
+
+  const raw = useStore(pluginsStore, state => state.index.get(instanceId("view", key)) ?? NONE);
+  const owned = raw.filter(placement => placement.plugin === plugin);
+  const drawn = useDrawn(owned);
+
+  if (drawn.length === 0) {
+    return <div className="pluginview-wrap"><EmptyPanel spin text="Waiting for plugin view…" /></div>;
+  }
+
+  return <div className="pluginview-wrap" data-plugin-view={key}>{drawn.map(item => <Placed key={item.key} drawn={item} />)}</div>;
 }

@@ -1,0 +1,13 @@
+{
+  "id": "product-dashboard",
+  "name": "Product board",
+  "version": "0.1.0",
+  "api": 3,
+  "description": "Sample full-page OpenUI product dashboard with a Home menu shortcut.",
+  "entry": "main.js",
+  "permissions": ["ui.add"],
+  "activation": ["slot:view"],
+  "views": [
+    { "id": "overview", "title": "Product board", "shortcut": "home" }
+  ]
+}

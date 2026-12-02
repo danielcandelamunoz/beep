@@ -23,6 +23,7 @@ import { paneView, setTimelinePane } from "./pane.tsx";
 import { homeView } from "../../screens/center/home.tsx";
 import { TerminalsPage, terminalsView } from "../../screens/terminals/view.tsx";
 import { TimelinePage, timelineView } from "../../screens/timeline/view.tsx";
+import { PluginPage, pluginView } from "../../screens/plugins/view.tsx";
 import { boxOf, drawTop, toMain, go, goTo, keepBox, nav, pages, setWindowAlone, shown, windowAlone, aloneProject, currentLocation, headWanted, wanted, PAGES, type Page } from "../../parts/center/nav.ts";
 import { PageTiming, pageName } from "../../stores/center/page-timing.ts";
 import { S } from "../../stores/bar/core.ts";
@@ -55,6 +56,7 @@ function viewOf(name: ViewName): CenterView {
     case "providers": return providersView;
     case "terminals": return terminalsView;
     case "timeline": return timelineView;
+    case "plugin": return pluginView;
   }
 }
 
@@ -85,6 +87,7 @@ const PageContent = memo(function PageContent({ name }: { name: Page; drawn: num
     case "projects": return loadedProjects ? <loadedProjects.ProjectsPage /> : null;
     case "terminals": return <TerminalsPage />;
     case "timeline": return <TimelinePage />;
+    case "plugin": return <PluginPage />;
     case "instructions": case "providers": return null;
   }
 });

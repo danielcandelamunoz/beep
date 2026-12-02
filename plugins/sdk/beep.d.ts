@@ -10,6 +10,7 @@
  * - "composer": the edge of the session's message box.
  * - "session.row": a session's row in the session list. Text and images only.
  * - "session.header": the open session's header.
+ * - "view": a full-page view declared in `views` of `beep-plugin.json`.
  */
 type Slot = keyof SlotContexts;
 
@@ -33,11 +34,18 @@ interface SessionHeaderContext {
   readonly session: string;
 }
 
+/** A full-page view declared by this plugin in `beep-plugin.json`. */
+interface ViewContext {
+  readonly plugin: string;
+  readonly view: string;
+}
+
 /** What `render` is given for each slot. */
 interface SlotContexts {
   readonly composer: ComposerContext;
   readonly "session.row": SessionRowContext;
   readonly "session.header": SessionHeaderContext;
+  readonly view: ViewContext;
 }
 
 /** Which side of the slot a node is aligned to. */
@@ -156,8 +164,15 @@ interface InputNode {
   readonly onSubmit?: (value: string) => void;
 }
 
+/** Declarative OpenUI Lang rendered natively in Beep's active Appearance skin. */
+interface OpenUiNode {
+  readonly kind: "openui";
+  readonly source: string;
+  readonly onAction?: (text: string) => void;
+}
+
 /** Anything a plugin can draw. */
-type Node = ImageNode | SpriteNode | TextNode | RowNode | ButtonNode | ToggleNode | InputNode;
+type Node = ImageNode | SpriteNode | TextNode | RowNode | ButtonNode | ToggleNode | InputNode | OpenUiNode;
 
 /** Options for `beep.image`. Sizes are CSS px. */
 interface ImageOptions {
@@ -223,6 +238,12 @@ interface InputOptions {
   onChange?: (value: string) => void;
   /** Runs with the whole text when the user presses Enter. */
   onSubmit?: (value: string) => void;
+}
+
+/** Options for `beep.openui`. */
+interface OpenUiOptions {
+  /** Runs when a user clicks an OpenUI Button or submits an OpenUI Form. At most 4 KB. */
+  onAction?: (text: string) => void;
 }
 
 /** How a placement comes and goes: a short (about 150 ms) fade or rise, or nothing. Skipped under reduced motion. */
@@ -356,6 +377,7 @@ interface Beep {
   place(options: ComposerPlace, render: (context: ComposerContext) => Node | null): void;
   place(options: InlinePlace<"session.row">, render: (context: SessionRowContext) => Node | null): void;
   place(options: InlinePlace<"session.header">, render: (context: SessionHeaderContext) => Node | null): void;
+  place(options: InlinePlace<"view">, render: (context: ViewContext) => Node | null): void;
 
   /** Create a state with an initial value. */
   state<T>(initial: T): State<T>;
@@ -415,6 +437,9 @@ interface Beep {
 
   /** Build a single line text field. */
   input(options: InputOptions): Node;
+
+  /** Build a native OpenUI Lang block rendered in Beep's active Appearance skin. */
+  openui(source: string, options?: OpenUiOptions): Node;
 }
 
 /** Like `beep.log`, at the level of the method: info, warn or error. */

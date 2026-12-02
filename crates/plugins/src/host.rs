@@ -469,13 +469,14 @@ struct Wanted {
 
 /// Whether something the plugin is activated by has happened.
 fn triggered(
+    id: &PluginId,
     activation: &[Activation],
     instances: &Instances,
     local: &HashMap<Topic, Delivery>,
 ) -> bool {
     activation.iter().any(|activation| match activation {
         Activation::Startup => true,
-        Activation::Slot(slot) => instances.has(*slot),
+        Activation::Slot(slot) => instances.has_for(*slot, id),
         Activation::Topic(topic) => local.keys().any(|seen| seen.name == topic.name),
     })
 }
@@ -488,9 +489,9 @@ fn idles(activation: &[Activation]) -> bool {
         .all(|activation| matches!(activation, Activation::Slot(_)))
 }
 
-fn holds(activation: &[Activation], instances: &Instances) -> bool {
+fn holds(id: &PluginId, activation: &[Activation], instances: &Instances) -> bool {
     activation.iter().any(|activation| match activation {
-        Activation::Slot(slot) => instances.has(*slot),
+        Activation::Slot(slot) => instances.has_for(*slot, id),
         Activation::Startup | Activation::Topic(_) => true,
     })
 }
@@ -764,9 +765,8 @@ impl Supervisor {
             return;
         }
 
-        let list = self.instances.list();
-        for running in self.running.values() {
-            running.mailbox.set_instances(Arc::clone(&list));
+        for (id, running) in &self.running {
+            running.mailbox.set_instances(self.instances.list_for(id));
             running.wake();
         }
     }
@@ -906,6 +906,7 @@ impl Supervisor {
                         source: assessed.origin,
                         tools: manifest.tools,
                         style: manifest.style,
+                        views: manifest.views,
                         enabled: assessed.enabled,
                     },
                     lifecycle,
@@ -933,6 +934,7 @@ impl Supervisor {
                         source,
                         tools: Vec::new(),
                         style: Style::new(),
+                        views: Vec::new(),
                         enabled,
                     },
                     Lifecycle::Stopped(error.to_string()),
@@ -958,16 +960,16 @@ impl Supervisor {
         let lifecycle = locked(&self.published.registry).lifecycle(id).cloned();
 
         match lifecycle {
-            Some(Lifecycle::Waiting) if triggered(activation, &self.instances, &self.local) => {
+            Some(Lifecycle::Waiting) if triggered(id, activation, &self.instances, &self.local) => {
                 self.start_plugin(id);
             }
             Some(Lifecycle::Running)
-                if idles(activation) && !holds(activation, &self.instances) =>
+                if idles(activation) && !holds(id, activation, &self.instances) =>
             {
                 locked(&self.published.registry)
                     .move_to(id, Lifecycle::IdleGrace(now + IDLE_GRACE));
             }
-            Some(Lifecycle::IdleGrace(_)) if holds(activation, &self.instances) => {
+            Some(Lifecycle::IdleGrace(_)) if holds(id, activation, &self.instances) => {
                 locked(&self.published.registry).move_to(id, Lifecycle::Running);
             }
             Some(Lifecycle::IdleGrace(deadline)) if deadline <= now => {
@@ -985,7 +987,7 @@ impl Supervisor {
         let generation = self.generation;
         let (wake, woken) = mpsc::sync_channel(1);
         let mailbox = Arc::new(Mailbox::default());
-        mailbox.set_instances(self.instances.list());
+        mailbox.set_instances(self.instances.list_for(id));
         let hidden = Arc::new(AtomicBool::new(self.windows.is_empty()));
         let job = PluginJob {
             dir: self.dir.join(id.to_string()),
