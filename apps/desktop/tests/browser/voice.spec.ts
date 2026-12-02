@@ -65,7 +65,7 @@ test("a pick switches the chat the assistant tool talks to", async ({ page }) =>
 
   await page.evaluate(() => window.__navigation.emit("voice-pick", 1));
   await page.evaluate(() => window.__voiceChannel.onmessage({ kind: "tool_call", callId: "call-1", name: "ask_assistant", arguments: { request: "how is it going" } }));
-  await expect.poll(async () => (await calls(page)).some(call => call.command === "agent_view" && call.args.session === chat.session)).toBe(true);
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "agent_view" && call.args.session === chat.session && typeof call.args.last === "number" && call.args.last > 0)).toBe(true);
 });
 
 test("a zoom change fits the window again", async ({ page }) => {

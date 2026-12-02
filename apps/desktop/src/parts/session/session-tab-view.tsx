@@ -11,6 +11,7 @@ import { parseTool } from "../../stores/agents/agentlog.ts";
 import type { replyToQuestion, sendOnce } from "../../stores/agents/agentsend.ts";
 import type { feed, keptTranscript } from "./session-follow.ts";
 import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
+import { viewRead } from "../../stores/agents/older-state.ts";
 import { agentName } from "../../stores/agents/running-state.ts";
 import { promptParts } from "../../stores/agents/promptparts-state.ts";
 import { AgentStatus } from "./mode-view.tsx";
@@ -58,7 +59,7 @@ export function SessionTabView({ session, hidden, close, links }: { session: Spl
     };
 
     // A page read after the follow went live is older than what it pushed.
-    const read = () => invoke<AgentPage>("agent_view", where(o)).then(page => { if (!links.feed.live(o)) keep(page); }, e => { if (shown) setError(reason(e)); });
+    const read = () => invoke<AgentPage>("agent_view", { ...where(o), last: viewRead(window.innerHeight) }).then(page => { if (!links.feed.live(o)) keep(page); }, e => { if (shown) setError(reason(e)); });
 
     // A follow that cannot open is read once; the feed opens it again every few seconds.
     const hold = () => {

@@ -59,11 +59,14 @@ let run: Run | null = null;
 let chats: SessionKey[] = parseVoiceChats(localStorage.getItem(CHATS_KEY));
 const listeners = new Set<() => void>();
 
-/// Follows the chats a call watches. The window is short, so it asks for as many entries as a
-/// center window would, and a turn's tail is never cut.
+/// The voice window is short, so reads ask for as many entries as a center window would,
+/// keeping a turn's tail whole.
+const VOICE_LAST = viewRead(900);
+
+/// Follows the chats a call watches.
 const feed = new AgentFeed<OpenAgent, TranscriptUpdate<AgentPage>>({
   ...nativeFeed,
-  open: (o, id, receive) => nativeFeed.openWith(o, id, receive, viewRead(900)),
+  open: (o, id, receive) => nativeFeed.openWith(o, id, receive, VOICE_LAST),
   unfollowed() {},
   receive: (o, update) => { if (!transcripts.receive(transcriptKey(o), update)) feed.drop(o); },
   disconnected() {},
@@ -294,7 +297,7 @@ function watch(r: Run, key: OpenAgent, request: string, baseline: number, staleQ
 
   // A follow that cannot open is read once instead.
   // The key and its cache name are taken at the call: a reply that lands after the rename stays with the start.
-  const load = (fresh: boolean) => { const at = name; void invoke<AgentPage>("agent_view", where(turn.key)).then(page => {
+  const load = (fresh: boolean) => { const at = name; void readPage(turn.key).then(page => {
     if (at !== name) return;
     if (fresh || !transcripts.peek(at)) transcripts.receive(at, { kind: "snapshot", page, cursor: { start: page.earlier, next: page.earlier + page.entries.length, fingerprint: "" }, resumed: false });
   }).catch((error: unknown) => logError(`voice chat read: ${String(error)}`)); };
@@ -451,7 +454,7 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   return watch(r, chat, text, 0, null);
 }
 
-const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", where(key));
+const readPage = (key: OpenAgent) => invoke<AgentPage>("agent_view", { ...where(key), last: VOICE_LAST });
 
 /// Sends `text` to the chat: as the answer to its open question, a steer while its turn runs,
 /// else a message.
