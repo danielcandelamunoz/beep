@@ -15,21 +15,13 @@ test("the Voice button opens and closes the voice window", async ({ page }) => {
   await expect.poll(() => count(page, "voice_orb_close")).toBe(1);
 });
 
-test("with the window shown, Esc closes it and Cmd+1 picks the first chat", async ({ page }) => {
+test("with the window shown, Cmd+1 picks the first chat and Esc leaves the call alone", async ({ page }) => {
   await openDesktop(page);
   await page.evaluate(() => window.__navigation.emit("voice-orb", true));
   await expect(page.getByRole("button", { name: "Voice" })).toHaveAttribute("aria-pressed", "true");
 
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Meta+1");
   await expect.poll(() => page.evaluate(() => window.__navigation.calls().find(call => call.command === "voice_orb_pick")?.args.n)).toBe(1);
-  await page.keyboard.press("Escape");
-  await expect.poll(() => count(page, "voice_orb_close")).toBe(1);
-});
-
-test("with the window hidden, Esc leaves it alone", async ({ page }) => {
-  await openDesktop(page);
-  await page.evaluate(() => window.__navigation.emit("voice-orb", false));
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Voice" }).hover();
   expect(await count(page, "voice_orb_close")).toBe(0);
 });

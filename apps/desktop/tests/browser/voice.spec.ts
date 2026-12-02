@@ -67,3 +67,11 @@ test("a pick switches the chat the assistant tool talks to", async ({ page }) =>
   await page.evaluate(() => window.__voiceChannel.onmessage({ kind: "tool_call", callId: "call-1", name: "ask_assistant", arguments: { request: "how is it going" } }));
   await expect.poll(async () => (await calls(page)).some(call => call.command === "agent_view" && call.args.session === chat.session)).toBe(true);
 });
+
+test("a zoom change fits the window again", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "ready" }], failure: null });
+  await expect.poll(async () => (await calls(page)).filter(call => call.command === "voice_orb_fit").length).toBeGreaterThan(0);
+  const before = (await calls(page)).filter(call => call.command === "voice_orb_fit").length;
+  await page.evaluate(() => window.__navigation.emit("zoom", 125));
+  await expect.poll(async () => (await calls(page)).filter(call => call.command === "voice_orb_fit").length).toBeGreaterThan(before);
+});

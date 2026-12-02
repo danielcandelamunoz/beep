@@ -178,12 +178,6 @@ function onWindowKey(e: KeyboardEvent) {
   if (WINDOWS && e.ctrlKey && e.target instanceof Element && e.target.closest(".tm-term")) return;
   if (e.target instanceof Element && e.target.closest(".tm-term") && !isCloseKey(e) && !isNewKey(e)) return;
 
-  // Esc ends the voice session first.
-  if (e.key === "Escape" && orbShown() && !e.defaultPrevented) {
-    e.preventDefault();
-    return void invoke("voice_orb_close");
-  }
-
   // Esc goes up one page: a project's open tile closes, then the Projects page, then Home, then its Overview tab.
   if (e.key === "Escape" && !(currentLocation()?.view === "terminals" && isZoomKey(e)) && !e.defaultPrevented) {
     const up = escUp({ page: currentLocation()?.view ?? null, picked: state.picked, tile: !!pa.tile, alone: !!windowAlone, homeTab: homeTab !== "overview" });
