@@ -18,8 +18,6 @@ import { ComposerPresence, PluginSlot, SessionHeaderSlot } from "../plugins/slot
 import { Button, Spinner } from "../../ui/kit.tsx";
 import type { ProjectWindowProps } from "../../stores/project/projectwindow.ts";
 import type { Persona, SessionUsage } from "../../stores/agents/agents-state.ts";
-import { closeVoiceOrb, openVoiceOrb, orbState } from "../../stores/voice/orb-state.ts";
-import { sameSessionKey, type VoiceTarget } from "../../stores/voice/voice-state.ts";
 import { PersonaTag } from "../project/customagents-view.tsx";
 
 function SessionEditors() {
@@ -82,8 +80,6 @@ interface SessionFieldProps {
   mode: "native" | "readonly" | "starting" | "writable"; name: string; banner: string; moveKey: string;
   /// The session this field belongs to, for plugins.
   machine: string; session: string;
-  /// When set, shows a composer button to drive this chat directly by voice.
-  voiceTarget: VoiceTarget | null;
   continueHere: ContinueHereProps | null;
   attach(files: File[]): unknown;
   /// The key the field's draft is kept under; another conversation's field starts afresh.
@@ -148,19 +144,13 @@ function FieldGrip({ preference }: { preference: string }) {
   return <span ref={grip} className="agfield-grip" role="separator" aria-orientation="horizontal" aria-label="Resize the message field" title="Drag to resize, double-click to reset" onPointerDown={drag} onDoubleClick={() => keep(0)} />;
 }
 
-function ChatVoiceButton({ target }: { target: VoiceTarget }) {
-  const active = useStore(orbState, s => s.open && sameSessionKey(s.target, target));
-  const label = active ? "Stop voice for this chat" : "Talk to this chat";
-  return <Button look="quiet" className="chat-vo-btn" aria-label={label} aria-pressed={active} title={label} onMouseDown={event => event.preventDefault()} onClick={() => void (active ? closeVoiceOrb() : openVoiceOrb(target))}><Icon name="voice" size={14} /></Button>;
-}
-
-export function SessionField({ mode, name, banner, moveKey, machine, session, voiceTarget, continueHere, attach, draft, removeLast, send, stop, openParent, retry, cancel }: SessionFieldProps) {
+export function SessionField({ mode, name, banner, moveKey, machine, session, continueHere, attach, draft, removeLast, send, stop, openParent, retry, cancel }: SessionFieldProps) {
   const fieldPreference = `${FIELD_HEIGHT}:${draft}`;
   const input = agentMessage, dropping = useFieldDrop(), box = useRef<HTMLDivElement>(null);
   if (mode === "native") return <div className="dinput small" id="agfield"><textarea id="agnativemsg" rows={1} aria-label="Messages are sent from the parent conversation" disabled placeholder="Open the parent conversation to send a message" /><span id="agmodel"><FieldControl slot="model" /></span><Button id="agnativeparent" onClick={openParent}>Open parent</Button></div>;
   if (mode === "starting") return <div className="dmuted dbanner dtakeover"><span>{banner}</span>{retry && <Button onClick={retry}>Retry</Button>}<Button look="quiet" onClick={cancel}>Cancel</Button></div>;
   if (mode === "readonly") return continueHere ? <div className="dmuted dbanner dtakeover"><span>{banner}</span><ContinueHere {...continueHere} /></div> : <div className="dmuted dblock dbanner">{banner}</div>;
-  return <><MoveBox moveKey={moveKey} /><div id="agplan"><FieldControl slot="plan" /></div><div className="ag-work"><div className="ag-worklist" onMouseDown={keepPhoneField}><FieldControl slot="steps" /><div id="agtasks"><FieldControl slot="tasks" /></div><RunningPages /><div data-agent-queue-slot style={{ display: "contents" }}><FieldQueue /></div></div><div data-agent-work-line style={{ display: "contents" }}><WorkLine /></div></div><ComposerPresence machine={machine} session={session} /><PluginSlot name="composer" /><QuoteSelection /><div ref={box} className={dropping ? "dinput small dropping" : "dinput small"} id="agfield"><MoveBar moveKey={moveKey} /><FieldGrip preference={fieldPreference} /><FilePicker attach={attach} /><div data-agent-attachment-slot style={{ display: "contents" }}><FieldAttachments /></div><ComposeField ref={input} draft={draft} images={attach} removeLast={removeLast} grow={156} id="agmsg" rows={1} placeholder={`Message ${name}`} /><span id="agmode"><FieldControl slot="mode" /></span><span id="agmodel"><FieldControl slot="model" /></span><DictateButton field={input} host={box} />{voiceTarget && <ChatVoiceButton target={voiceTarget} />}<StopButton stop={stop} /><Button id="agsend" aria-label="Send" onClick={() => { if (input.current) send(input.current); }}><Icon name="send" /></Button><div data-agent-menu-slot style={{ display: "contents" }}><FieldMenu /></div></div><div id="agpickm" ref={modelPickHost}><FieldControl slot="pick" /></div></>;
+  return <><MoveBox moveKey={moveKey} /><div id="agplan"><FieldControl slot="plan" /></div><div className="ag-work"><div className="ag-worklist" onMouseDown={keepPhoneField}><FieldControl slot="steps" /><div id="agtasks"><FieldControl slot="tasks" /></div><RunningPages /><div data-agent-queue-slot style={{ display: "contents" }}><FieldQueue /></div></div><div data-agent-work-line style={{ display: "contents" }}><WorkLine /></div></div><ComposerPresence machine={machine} session={session} /><PluginSlot name="composer" /><QuoteSelection /><div ref={box} className={dropping ? "dinput small dropping" : "dinput small"} id="agfield"><MoveBar moveKey={moveKey} /><FieldGrip preference={fieldPreference} /><FilePicker attach={attach} /><div data-agent-attachment-slot style={{ display: "contents" }}><FieldAttachments /></div><ComposeField ref={input} draft={draft} images={attach} removeLast={removeLast} grow={156} id="agmsg" rows={1} placeholder={`Message ${name}`} /><span id="agmode"><FieldControl slot="mode" /></span><span id="agmodel"><FieldControl slot="model" /></span><DictateButton field={input} host={box} /><StopButton stop={stop} /><Button id="agsend" aria-label="Send" onClick={() => { if (input.current) send(input.current); }}><Icon name="send" /></Button><div data-agent-menu-slot style={{ display: "contents" }}><FieldMenu /></div></div><div id="agpickm" ref={modelPickHost}><FieldControl slot="pick" /></div></>;
 }
 
 /// The range selected inside the open conversation when it has text and lies

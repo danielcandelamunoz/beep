@@ -15,8 +15,8 @@ import { nativeFeed } from "../../stores/agents/agentfeed-native.ts";
 import { viewRead } from "../../stores/agents/older-state.ts";
 import { replyToQuestion, sendOnce } from "../../stores/agents/agentsend.ts";
 import {
-  afterTool, assistantProgress, CANCELLED, namedChat, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, sameSessionKey, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
-  type AssistantProgress, type SessionKey, type VoiceTarget, type VoiceUpdate, type VoiceView,
+  afterTool, assistantProgress, CANCELLED, namedChat, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
+  type AssistantProgress, type SessionKey, type VoiceUpdate, type VoiceView,
 } from "../../stores/voice/voice-state.ts";
 
 const CHATS_KEY = "beep.voice.chats";
@@ -113,7 +113,7 @@ async function open() {
   if (run) return;
   const r: Run = { id: null, mic: null, playback: null, sending: Promise.resolve(), closed: false, turn: null, setup: null, chats: 0, late: null, waiters: new Set(), responseDone: false };
   run = r;
-  show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, target: view.target, muted: view.muted });
+  show({ ...VOICE_IDLE, phase: { kind: "connecting" }, session: view.session, muted: view.muted });
 
   const onEvent = new Channel<unknown>();
   onEvent.onmessage = raw => {
@@ -128,8 +128,7 @@ async function open() {
   };
 
   try {
-    const startArgs = view.target ? { onEvent, target: view.target } : { onEvent };
-    const started = parseVoiceStarted(await invoke<unknown>("voice_start", startArgs));
+    const started = parseVoiceStarted(await invoke<unknown>("voice_start", { onEvent }));
     if (!started) throw new Error("The app sent no voice session.");
     r.id = started.id;
 
@@ -151,7 +150,7 @@ async function open() {
 function close() {
   const r = run;
   if (r) finish(r);
-  show({ ...VOICE_IDLE, session: view.session, target: view.target, muted: view.muted });
+  show({ ...VOICE_IDLE, session: view.session, muted: view.muted });
   void invoke("voice_orb_close");
 }
 
@@ -214,39 +213,13 @@ function listChat(key: SessionKey) {
 function pickChat(n: 1 | 2 | 3 | 4 | 5) {
   const key = chats[n - 1];
   if (!key) return;
-  const wasBound = view.target !== null;
   if (run) leaveChat(run);
-  show({ ...view, session: key, target: null });
-  if (wasBound) {
-    void invoke("voice_orb_set_target", { target: null }).catch(() => {});
-    reconnect();
-  }
-}
-
-function setTarget(target: VoiceTarget | null, shouldReconnect = false) {
-  const same = sameSessionKey(view.target, target) && view.target?.title === target?.title && view.target?.machine_name === target?.machine_name;
-  if (same) return;
-  if (run) leaveChat(run);
-  const session = target ? { machine_id: target.machine_id, agent: target.agent, session: target.session } : null;
-  show({ ...view, session, target });
-  if (shouldReconnect) reconnect();
+  show({ ...view, session: key });
 }
 
 function newChat() {
-  const wasBound = view.target !== null;
   if (run) leaveChat(run);
-  show({ ...view, session: null, target: null });
-  if (wasBound) {
-    void invoke("voice_orb_set_target", { target: null }).catch(() => {});
-    reconnect();
-  }
-}
-
-/// Restarts the live voice provider session so it picks up the new target's prompt.
-function reconnect() {
-  const current = run;
-  if (current) finish(current);
-  void open();
+  show({ ...view, session: null });
 }
 
 function toggleMute() {
@@ -514,7 +487,6 @@ export const voice = {
   open,
   close,
   pickChat,
-  setTarget,
   newChat,
   toggleMute,
 };

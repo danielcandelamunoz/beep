@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantProgress, hideStyleTags, namedChat, parseVoiceChats, parseVoiceTarget, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, sameSessionKey, voiceReduce, voiceTargetLabel, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
+import { assistantProgress, hideStyleTags, namedChat, parseVoiceChats, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, voiceReduce, VOICE_IDLE, type SessionKey, type VoiceUpdate, type VoiceView } from "../src/stores/voice/voice-state.ts";
 import type { AgentEntry, AgentPage, AgentSession } from "../src/stores/agents/agents-state.ts";
 
 const connecting: VoiceView = { ...VOICE_IDLE, phase: { kind: "connecting" } };
@@ -161,16 +161,4 @@ test("a start follows only the session its own start became", () => {
   const started = (start: string) => ({ start, session: { machine_id: "m", agent: "claude", id: "s9" } });
   assert.deepEqual(namedChat(key, started("start:1")), { machine_id: "m", agent: "claude", session: "s9" });
   assert.equal(namedChat(key, started("start:2")), null);
-});
-
-test("parseVoiceTarget validates and formats bound chat labels", () => {
-  assert.equal(parseVoiceTarget(null), null);
-  assert.equal(parseVoiceTarget({ machine_id: "m", agent: "codex" }), null);
-  const target = parseVoiceTarget({ machine_id: "m", agent: "codex", session: "s1", title: "  Fix bug ", machine_name: "build-box" });
-  assert.deepEqual(target, { machine_id: "m", agent: "codex", session: "s1", title: "Fix bug", machine_name: "build-box" });
-  if (!target) throw new Error("expected target");
-  assert.equal(voiceTargetLabel(target), "Fix bug · build-box");
-  assert.equal(voiceTargetLabel({ ...target, title: null }), "codex · build-box");
-  assert.equal(sameSessionKey(target, { machine_id: "m", agent: "codex", session: "s1" }), true);
-  assert.equal(sameSessionKey(target, { machine_id: "m", agent: "codex", session: "s2" }), false);
 });

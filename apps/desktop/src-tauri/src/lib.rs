@@ -583,10 +583,6 @@ pub fn run() {
             #[cfg(desktop)]
             chat::voice_window::voice_orb_open,
             #[cfg(desktop)]
-            chat::voice_window::voice_orb_target,
-            #[cfg(desktop)]
-            chat::voice_window::voice_orb_set_target,
-            #[cfg(desktop)]
             chat::voice_window::voice_orb_close,
             #[cfg(desktop)]
             chat::voice_window::voice_orb_shown,

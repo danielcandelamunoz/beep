@@ -53,47 +53,6 @@ Use ask_assistant only for heavier or multi-step work like starting new agents, 
 When ask_assistant returns a question from the assistant, ask the user, then send their answer with answer_assistant.
 If the user says stop or cancel while the assistant works, call cancel_assistant.";
 
-/// An open coding-agent chat that the voice window is driving directly.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VoiceTarget {
-    pub machine_id: String,
-    pub agent: String,
-    pub session: String,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub machine_name: Option<String>,
-}
-
-/// Prompt sent to the voice model: general Beep assistant, or bound to one open chat.
-pub(crate) fn instructions_for(target: Option<&VoiceTarget>) -> String {
-    let Some(target) = target else {
-        return VOICE_INSTRUCTIONS.to_owned();
-    };
-    let name = target
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("this chat");
-    let place = target
-        .machine_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|machine| format!(" ({} on {machine})", target.agent))
-        .unwrap_or_else(|| format!(" ({})", target.agent));
-
-    format!(
-        "You are the voice interface for the user's open Beep chat \"{name}\"{place}. Speak in short, plain sentences. Never read out code, paths, markdown or lists longer than three items.\n\
-Every instruction, question or follow-up from the user is meant for this chat: send it right away with ask_assistant (which messages this chat and waits for its reply), and say briefly what you are doing first, like \"Sending that.\"\n\
-When ask_assistant returns the chat's reply, summarize it briefly in plain speech. Never invent results.\n\
-When ask_assistant returns a question from the chat, ask the user, then send their answer with answer_assistant.\n\
-If the user says stop or cancel while the chat works, call cancel_assistant.\n\
-If the user asks about other machines, projects, sessions, PRs or issues, use list_machines, list_projects, list_sessions, read_session or list_project_threads."
-    )
-}
-
 /// How a session starts for one provider, from the saved settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StartPlan {
@@ -188,18 +147,9 @@ struct Running {
 #[derive(Default)]
 pub struct Voices {
     sessions: Mutex<HashMap<Uuid, Running>>,
-    /// The chat the voice window is currently bound to, if opened from a chat.
-    target: Mutex<Option<VoiceTarget>>,
 }
 
 impl Voices {
-    pub(crate) fn target(&self) -> Option<VoiceTarget> {
-        lock(&self.target).clone()
-    }
-
-    pub(crate) fn set_target(&self, target: Option<VoiceTarget>) {
-        *lock(&self.target) = target;
-    }
     /// Starts a session for `window`, ending its others. `spawn` runs under the lock, so a task
     /// that ends at once waits in `finish` for the entry.
     fn start(
@@ -372,7 +322,6 @@ pub async fn voice_start(
     fleet: FleetState<'_>,
     voices: State<'_, Voices>,
     on_event: Channel<VoiceUpdate>,
-    target: Option<VoiceTarget>,
 ) -> Result<VoiceStarted> {
     // The voice window this start belongs to: a close and reopen while it connects is another.
     let generation = WINDOWS.load(Ordering::SeqCst);
@@ -402,7 +351,7 @@ pub async fn voice_start(
     let config = VoiceSessionConfig {
         model: plan.model.clone(),
         voice: plan.voice.clone(),
-        instructions: instructions_for(target.as_ref()),
+        instructions: VOICE_INSTRUCTIONS.to_owned(),
         tools: voice_tools(),
     };
     let label_text = provider_label(provider);

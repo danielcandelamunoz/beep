@@ -4,7 +4,7 @@ import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from "reac
 import { Button } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
 import { invoke, listen } from "../../ui/tauri.ts";
-import { voiceTargetLabel, type VoicePhase, type VoiceProvider, type VoiceView } from "../../stores/voice/voice-state.ts";
+import type { VoicePhase, VoiceProvider, VoiceView } from "../../stores/voice/voice-state.ts";
 import { Orb } from "./orb.tsx";
 import { voice } from "./voice.ts";
 
@@ -51,17 +51,14 @@ function Body({ view }: { view: VoiceView }) {
     </>;
   }
 
-  const label = view.target ? voiceTargetLabel(view.target) : null;
-
   return <>
-    {label && <p className="vo-target" title={label}>{label}</p>}
     <p className="vo-status" aria-live="polite">{status(phase)}</p>
     <div className="vo-lines">
       {view.lines.map(line => <p key={line.id} className="vo-line" data-role={line.role} data-done={line.done}>{line.text}</p>)}
     </div>
     <div className="vo-row">
       <Button aria-pressed={view.muted} onClick={voice.toggleMute}><Icon name={view.muted ? "micOff" : "mic"} size={12} />Mute</Button>
-      <Button onClick={voice.newChat}>{view.target ? "Unlink" : "New"}</Button>
+      <Button onClick={voice.newChat}>New</Button>
       <Button danger onClick={voice.close}>End</Button>
     </div>
   </>;
