@@ -13,6 +13,7 @@ mod lock;
 mod managed;
 mod manifest;
 mod meter;
+mod net;
 mod sandbox;
 mod source;
 mod state;
@@ -37,6 +38,10 @@ pub use managed::{Commit, GitOrigin, InvalidCommit, Origin, Policy, Record, STAT
 pub use manifest::{
     API_VERSION, Activation, InvalidActivation, MAX_VIEW_TITLE, MAX_VIEWS, Manifest, ManifestError,
     ViewShortcut, ViewSpec, ViewsError,
+};
+pub use net::{
+    FETCH_TIMEOUT, InvalidNetHost, MAX_IN_FLIGHT, MAX_NET_HOSTS, MAX_REQUEST_BYTES,
+    MAX_RESPONSE_BYTES, NetError, NetHost,
 };
 pub use state::PluginState;
 pub use status::PluginStatus;

@@ -153,6 +153,10 @@ pub enum Permission {
     #[serde(rename = "style")]
     #[strum(serialize = "style")]
     Style,
+    /// Send HTTP requests to the hosts declared in `net`.
+    #[serde(rename = "net")]
+    #[strum(serialize = "net")]
+    Net,
 }
 
 /// A named place in the app where plugins put UI. A slot can appear many times

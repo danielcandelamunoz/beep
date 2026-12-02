@@ -227,6 +227,7 @@ impl Host {
         self.edit_record(id, |manifest, record| {
             record.enabled = true;
             record.approved = crate::managed::sorted(&manifest.permissions);
+            record.approved_net = crate::net::sorted_hosts(&manifest.net);
         })
     }
 
@@ -434,7 +435,7 @@ impl Drop for Host {
 
 struct Running {
     /// Wakes the plugin's thread; dropping it stops the thread.
-    wake: SyncSender<()>,
+    wake: Arc<SyncSender<()>>,
     mailbox: Arc<Mailbox>,
     limiter: Limiter,
     thread: JoinHandle<()>,
@@ -903,6 +904,7 @@ impl Supervisor {
                         description: manifest.description,
                         permissions: manifest.permissions,
                         approved: assessed.approved,
+                        net: manifest.net,
                         source: assessed.origin,
                         tools: manifest.tools,
                         style: manifest.style,
@@ -931,6 +933,7 @@ impl Supervisor {
                         description: String::new(),
                         permissions: Vec::new(),
                         approved,
+                        net: Vec::new(),
                         source,
                         tools: Vec::new(),
                         style: Style::new(),
@@ -986,6 +989,7 @@ impl Supervisor {
         self.generation += 1;
         let generation = self.generation;
         let (wake, woken) = mpsc::sync_channel(1);
+        let wake = Arc::new(wake);
         let mailbox = Arc::new(Mailbox::default());
         mailbox.set_instances(self.instances.list_for(id));
         let hidden = Arc::new(AtomicBool::new(self.windows.is_empty()));
@@ -994,6 +998,7 @@ impl Supervisor {
             id: id.clone(),
             generation,
             events: self.events.clone(),
+            wake: Arc::downgrade(&wake),
             mailbox: Arc::clone(&mailbox),
             hidden: Arc::clone(&hidden),
         };

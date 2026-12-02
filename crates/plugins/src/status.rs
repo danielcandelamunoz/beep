@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::ident::{Permission, PluginId};
 use crate::managed::Origin;
 use crate::manifest::ViewSpec;
+use crate::net::NetHost;
 use crate::state::PluginState;
 use crate::style::Style;
 use crate::tool::ToolSpec;
@@ -50,6 +51,8 @@ pub struct Info {
     pub style: Style,
     /// Full-page views declared in the manifest.
     pub views: Vec<ViewSpec>,
+    /// Hosts declared in `net`.
+    pub net: Vec<NetHost>,
     /// Whether the user left it turned on.
     pub enabled: bool,
 }

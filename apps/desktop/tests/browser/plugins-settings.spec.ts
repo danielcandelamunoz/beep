@@ -421,3 +421,50 @@ test("a skin plugin is picked in Appearance and restyles the window", async ({ p
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.skin)).toBe("paper");
   expect(errors).toEqual([]);
 });
+
+test("net permission lists allowed hosts and highlights newly added hosts on review", async ({ page }) => {
+  const ticker = status("market-ticker", "BTC & HYPE", {
+    description: "Live BTC and HYPE prices.",
+    permissions: ["ui.add", "net"],
+    approved: ["ui.add"],
+    net: ["api.hyperliquid.xyz", "api.backup.example"],
+    state: "needs-approval",
+    missing: ["net"],
+  });
+  const { sheet, errors } = await openPlugins(page, { plugins: [ticker] });
+  await page.evaluate(() => {
+    const core = window.__TAURI__.core;
+    const before: (command: string, args?: Record<string, unknown>) => Promise<unknown> = core.invoke.bind(core);
+    Reflect.set(core, "invoke", (command: string, args?: Record<string, unknown>) => {
+      if (command === "plugins_review") {
+        return Promise.resolve({
+          id: "market-ticker",
+          name: "BTC & HYPE",
+          version: "0.2.0",
+          description: "Live BTC and HYPE prices.",
+          permissions: ["ui.add", "net"],
+          net: ["api.hyperliquid.xyz", "api.backup.example"],
+          source: { kind: "local" },
+          kind: "allow",
+          previousVersion: null,
+          added: ["net"],
+          removed: [],
+          addedNet: ["api.backup.example"],
+          removedNet: [],
+        });
+      }
+      return before(command, args);
+    });
+  });
+
+  const row = sheet.getByRole("listitem").filter({ hasText: "BTC & HYPE" });
+  await expect(row).toContainText("Connect to allowed hosts");
+  await expect(row).toContainText("api.hyperliquid.xyz");
+
+  await sheet.getByRole("button", { name: "Allow BTC & HYPE" }).click();
+  const consent = page.getByRole("dialog", { name: "Allow BTC & HYPE?" });
+  await expect(consent).toContainText("Connect to allowed hosts");
+  await expect(consent.locator(".plg-host").filter({ hasText: "api.hyperliquid.xyz" })).not.toContainText("New");
+  await expect(consent.locator(".plg-host").filter({ hasText: "api.backup.example" })).toContainText("New");
+  expect(errors).toEqual([]);
+});

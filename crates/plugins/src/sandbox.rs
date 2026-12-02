@@ -18,6 +18,7 @@ use crate::instance::Instance;
 use crate::lock::locked;
 use crate::manifest::{Manifest, ManifestError};
 use crate::meter::{BUDGET, Meter};
+use crate::net::{FetchReply, NetClient};
 use crate::source::{Imports, Sources};
 use crate::store::{DATA_DIR, Store};
 use crate::tool::{ToolCall, Tools};
@@ -103,6 +104,7 @@ pub(crate) struct Sandbox {
 struct Api {
     fire: Persistent<Function<'static>>,
     tool: Persistent<Function<'static>>,
+    settle_fetch: Persistent<Function<'static>>,
     emit: Persistent<Function<'static>>,
     instances: Persistent<Function<'static>>,
     invoke: Persistent<Function<'static>>,
@@ -119,6 +121,7 @@ impl Api {
         Ok(Self {
             fire: get("fire")?,
             tool: get("tool")?,
+            settle_fetch: get("settleFetch")?,
             emit: get("emit")?,
             instances: get("instances")?,
             invoke: get("invoke")?,
@@ -177,7 +180,17 @@ impl Budget {
 
 impl Sandbox {
     /// Reads the plugin folder and runs its compiled JavaScript entry.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn load(dir: &Path, now: Instant) -> Result<Self, SandboxError> {
+        Self::load_with_net(dir, now, Arc::new(|_| {}))
+    }
+
+    /// Reads the plugin folder, wiring `beep.fetch` replies to `deliver`.
+    pub(crate) fn load_with_net(
+        dir: &Path,
+        now: Instant,
+        deliver: Arc<dyn Fn(FetchReply) + Send + Sync>,
+    ) -> Result<Self, SandboxError> {
         let mut meter = Meter::new(BUDGET);
         let manifest = Manifest::read(dir)?;
         let root = dir.canonicalize().map_err(|source| SandboxError::Io {
@@ -206,6 +219,12 @@ impl Sandbox {
         )));
         let console = Arc::new(Mutex::new(Console::new(manifest.id.clone())));
         let tools = Arc::new(Mutex::new(Tools::new(&manifest.tools)));
+        let allowed_net = if manifest.allows(Permission::Net) {
+            manifest.net.clone()
+        } else {
+            Vec::new()
+        };
+        let net = Arc::new(NetClient::new(allowed_net, deliver));
 
         let can_place = manifest.allows(Permission::UiAdd);
         let entry = format!("./{}", manifest.entry.to_string_lossy().replace('\\', "/"));
@@ -213,7 +232,7 @@ impl Sandbox {
             let schedule = schedule_function(ctx, &timers)?;
             let (listen, unlisten) = subscribe_functions(ctx, &subscriptions)?;
             let check_place = Function::new(ctx.clone(), check_place)?;
-            let native = native_functions(ctx, &store, &console, &tools)?;
+            let native = native_functions(ctx, &store, &console, &tools, &net)?;
             let factory: Function = caught(ctx, ctx.eval(PRELUDE))?;
             let api: Object = caught(
                 ctx,
@@ -307,6 +326,19 @@ impl Sandbox {
         self.enter(|ctx, api| {
             let run = api.tool.clone().restore(ctx)?;
             caught(ctx, run.call::<_, ()>((id, name, input)))
+        })
+    }
+
+    /// Settles a pending `beep.fetch` promise and drains any resulting microtasks.
+    pub(crate) fn settle_fetch(&mut self, reply: FetchReply) -> Result<(), SandboxError> {
+        let (ok, payload) = match reply.result {
+            Ok(response) => (true, serde_json::to_string(&response)?),
+            Err(error) => (false, error),
+        };
+
+        self.enter(|ctx, api| {
+            let settle = api.settle_fetch.clone().restore(ctx)?;
+            caught(ctx, settle.call::<_, ()>((reply.id, ok, payload)))
         })
     }
 
@@ -449,12 +481,13 @@ fn run_script<R>(
     Ok(value)
 }
 
-/// The native functions behind `console`, `beep.log`, `beep.store` and `beep.tool`.
+/// The native functions behind `console`, `beep.log`, `beep.store`, `beep.tool` and `beep.fetch`.
 fn native_functions<'js>(
     ctx: &Ctx<'js>,
     store: &Arc<Mutex<Store>>,
     console: &Arc<Mutex<Console>>,
     tools: &Arc<Mutex<Tools>>,
+    net: &Arc<NetClient>,
 ) -> Result<Object<'js>, SandboxError> {
     let console = Arc::clone(console);
     let log = move |level: String, text: String| {
@@ -478,6 +511,9 @@ fn native_functions<'js>(
     let held = Arc::clone(tools);
     let settle = move |id: u32, ok: bool, text: String| locked(&held).settle(id, ok, text);
 
+    let held = Arc::clone(net);
+    let fetch = move |id: u32, url: String, opts: String| held.start(id, &url, &opts);
+
     let native = Object::new(ctx.clone())?;
     native.set("log", Function::new(ctx.clone(), log)?)?;
     native.set("get", Function::new(ctx.clone(), get)?)?;
@@ -485,6 +521,7 @@ fn native_functions<'js>(
     native.set("remove", Function::new(ctx.clone(), remove)?)?;
     native.set("tool", Function::new(ctx.clone(), tool)?)?;
     native.set("settle", Function::new(ctx.clone(), settle)?)?;
+    native.set("fetch", Function::new(ctx.clone(), fetch)?)?;
     native.set("tools_available", true)?;
 
     Ok(native)

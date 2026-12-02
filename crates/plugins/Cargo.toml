@@ -8,18 +8,22 @@ publish.workspace = true
 description = "Runs JavaScript plugins in a QuickJS sandbox that places UI in named slots"
 
 [dependencies]
+beep-proto = { workspace = true, features = ["https"] }
 blake3.workspace = true
 cpu-time.workspace = true
 jsonschema.workspace = true
 log.workspace = true
 mime_guess.workspace = true
 notify.workspace = true
+reqwest.workspace = true
 rquickjs = { workspace = true, features = ["loader"] }
 semver = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 strum.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

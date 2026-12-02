@@ -1,7 +1,7 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use log::Level;
@@ -72,6 +72,7 @@ pub(crate) struct PluginJob {
     pub(crate) id: PluginId,
     pub(crate) generation: u64,
     pub(crate) events: Sender<Event>,
+    pub(crate) wake: Weak<SyncSender<()>>,
     pub(crate) mailbox: Arc<Mailbox>,
     /// Set by the supervisor while no window is visible.
     pub(crate) hidden: Arc<AtomicBool>,
@@ -79,7 +80,15 @@ pub(crate) struct PluginJob {
 
 impl PluginJob {
     pub(crate) fn run(self, woken: &Receiver<()>) {
-        let mut sandbox = match Sandbox::load(&self.dir, Instant::now()) {
+        let mailbox = Arc::clone(&self.mailbox);
+        let wake = self.wake.clone();
+        let deliver = Arc::new(move |reply| {
+            mailbox.push_fetch(reply);
+            if let Some(wake) = wake.upgrade() {
+                let _ = wake.try_send(());
+            }
+        });
+        let mut sandbox = match Sandbox::load_with_net(&self.dir, Instant::now(), deliver) {
             Ok(sandbox) => sandbox,
             Err(error) => return self.fail(&error),
         };
@@ -164,6 +173,9 @@ impl PluginJob {
         }
         for call in mail.calls {
             sandbox.call_tool(call, now)?;
+        }
+        for reply in mail.fetches {
+            sandbox.settle_fetch(reply)?;
         }
 
         Ok(())

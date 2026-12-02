@@ -45,6 +45,7 @@ fn rig(hidden: bool) -> Rig {
         id: "hold-test".parse().unwrap(),
         generation: 1,
         events: sender,
+        wake: Weak::new(),
         mailbox: Arc::new(Mailbox::default()),
         hidden: Arc::new(AtomicBool::new(hidden)),
     };

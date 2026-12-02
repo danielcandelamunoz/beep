@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::ident::{Permission, PluginId};
 use crate::managed::{Managed, Origin, Policy, Record, sorted};
 use crate::manifest::Manifest;
+use crate::net::{NetHost, sorted_hosts};
 use crate::swap::{BUILTIN_PREFIX, MAX_PLUGIN_BYTES, ManageError, check_tree, holds, write_files};
 
 /// A plugin that ships inside the app: its id and its files, with paths
@@ -32,6 +33,12 @@ pub struct Preview {
     pub added: Vec<Permission>,
     /// Permissions allowed that the plugin no longer asks for.
     pub removed: Vec<Permission>,
+    /// Hosts asked for in `net`.
+    pub net: Vec<NetHost>,
+    /// Hosts asked for that are not allowed yet.
+    pub added_net: Vec<NetHost>,
+    /// Hosts allowed that the plugin no longer asks for.
+    pub removed_net: Vec<NetHost>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -58,12 +65,17 @@ impl Managed {
         let record = self.record(&manifest.id);
         check_update(&manifest.id, origin, target.exists(), record.as_ref())?;
 
-        let (kind, previous_version, approved) = match record {
+        let (kind, previous_version, approved, approved_net) = match record {
             Some(record) => {
                 let previous = Manifest::read(&target).ok().map(|old| old.version);
-                (PreviewKind::Update, previous, record.approved)
+                (
+                    PreviewKind::Update,
+                    previous,
+                    record.approved,
+                    record.approved_net,
+                )
             }
-            None => (PreviewKind::New, None, Vec::new()),
+            None => (PreviewKind::New, None, Vec::new(), Vec::new()),
         };
 
         Ok(preview(
@@ -72,6 +84,7 @@ impl Managed {
             kind,
             previous_version,
             &approved,
+            &approved_net,
         ))
     }
 
@@ -91,6 +104,7 @@ impl Managed {
             PreviewKind::Allow,
             None,
             &assessed.approved,
+            &assessed.approved_net,
         ))
     }
 
@@ -104,6 +118,7 @@ impl Managed {
             Ok(Record {
                 enabled: before.map_or(origin != Origin::Builtin, |record| record.enabled),
                 approved: sorted(&manifest.permissions),
+                approved_net: sorted_hosts(&manifest.net),
                 origin,
             })
         })?;
@@ -182,9 +197,12 @@ fn preview(
     kind: PreviewKind,
     previous_version: Option<semver::Version>,
     approved: &[Permission],
+    approved_net: &[NetHost],
 ) -> Preview {
     let asked: BTreeSet<Permission> = manifest.permissions.iter().copied().collect();
     let allowed: BTreeSet<Permission> = approved.iter().copied().collect();
+    let asked_net: BTreeSet<NetHost> = manifest.net.iter().cloned().collect();
+    let allowed_net: BTreeSet<NetHost> = approved_net.iter().cloned().collect();
 
     Preview {
         id: manifest.id.clone(),
@@ -197,6 +215,9 @@ fn preview(
         previous_version,
         added: asked.difference(&allowed).copied().collect(),
         removed: allowed.difference(&asked).copied().collect(),
+        net: sorted_hosts(&manifest.net),
+        added_net: asked_net.difference(&allowed_net).cloned().collect(),
+        removed_net: allowed_net.difference(&asked_net).cloned().collect(),
     }
 }
 

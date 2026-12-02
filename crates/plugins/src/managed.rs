@@ -12,6 +12,7 @@ use thiserror::Error;
 use crate::ident::{Permission, PluginId};
 use crate::lock::locked;
 use crate::manifest::Manifest;
+use crate::net::{NetHost, sorted_hosts};
 use crate::swap::{InstallSwap, ManageError, PendingInstall, clean_leftovers};
 
 /// The file in the plugins folder that holds each plugin's record. Names that
@@ -130,6 +131,9 @@ pub struct Record {
     pub enabled: bool,
     /// The permissions the user allowed, sorted.
     pub approved: Vec<Permission>,
+    /// The `net` hosts the user allowed, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_net: Vec<NetHost>,
     pub origin: Origin,
 }
 
@@ -165,6 +169,7 @@ pub(crate) struct Assessment {
     pub verdict: Verdict,
     pub enabled: bool,
     pub approved: Vec<Permission>,
+    pub approved_net: Vec<NetHost>,
     pub origin: Origin,
 }
 
@@ -227,12 +232,19 @@ impl Managed {
         let record = self
             .record(id)
             .unwrap_or_else(|| self.default_for(manifest));
-        let missing: Vec<Permission> = manifest
+        let mut missing: Vec<Permission> = manifest
             .permissions
             .iter()
             .filter(|permission| !record.approved.contains(permission))
             .copied()
             .collect();
+        let unapproved_host = manifest
+            .net
+            .iter()
+            .any(|host| !record.approved_net.contains(host));
+        if unapproved_host && !missing.contains(&Permission::Net) {
+            missing.push(Permission::Net);
+        }
         let verdict = if !missing.is_empty() {
             Verdict::NeedsApproval(missing)
         } else if record.enabled {
@@ -245,6 +257,7 @@ impl Managed {
             verdict,
             enabled: record.enabled,
             approved: record.approved,
+            approved_net: record.approved_net,
             origin: record.origin,
         }
     }
@@ -255,11 +268,13 @@ impl Managed {
             Policy::Dev => Record {
                 enabled: true,
                 approved: sorted(&manifest.permissions),
+                approved_net: sorted_hosts(&manifest.net),
                 origin: Origin::Dev,
             },
             Policy::Managed => Record {
                 enabled: true,
                 approved: Vec::new(),
+                approved_net: Vec::new(),
                 origin: Origin::Local,
             },
         }
@@ -281,6 +296,7 @@ impl Managed {
             None => Record {
                 enabled: true,
                 approved: Vec::new(),
+                approved_net: Vec::new(),
                 origin: Origin::Local,
             },
         });

@@ -8,6 +8,7 @@ use thiserror::Error;
 use crate::ident::PluginId;
 use crate::instance::Instance;
 use crate::lock::locked;
+use crate::net::FetchReply;
 use crate::tool::{MAX_PENDING as MAX_CALLS, ToolCall};
 use crate::topic::{Delivery, MAX_DELIVERIES};
 use crate::ui::CallbackId;
@@ -99,6 +100,7 @@ pub(crate) struct Mailbox {
     instances: Mutex<Option<Arc<Vec<Instance>>>>,
     events: Mutex<Vec<UiEvent>>,
     calls: Mutex<Vec<ToolCall>>,
+    fetches: Mutex<Vec<FetchReply>>,
     deliveries: Mutex<Vec<Delivery>>,
 }
 
@@ -107,6 +109,7 @@ pub(crate) struct Mail {
     pub(crate) instances: Option<Arc<Vec<Instance>>>,
     pub(crate) events: Vec<UiEvent>,
     pub(crate) calls: Vec<ToolCall>,
+    pub(crate) fetches: Vec<FetchReply>,
 }
 
 impl Mailbox {
@@ -146,6 +149,11 @@ impl Mailbox {
         Ok(())
     }
 
+    /// Queues a completed HTTP fetch reply for the plugin's thread.
+    pub(crate) fn push_fetch(&self, reply: FetchReply) {
+        locked(&self.fetches).push(reply);
+    }
+
     /// Queues a topic update, replacing the waiting one of the same stream. When
     /// the queue is full the oldest update is dropped.
     pub(crate) fn deliver(&self, delivery: Delivery) {
@@ -172,6 +180,7 @@ impl Mailbox {
             instances: locked(&self.instances).take(),
             events: std::mem::take(&mut *locked(&self.events)),
             calls: std::mem::take(&mut *locked(&self.calls)),
+            fetches: std::mem::take(&mut *locked(&self.fetches)),
         }
     }
 }

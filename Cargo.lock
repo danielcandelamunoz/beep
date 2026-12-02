@@ -821,12 +821,14 @@ dependencies = [
 name = "beep-plugins"
 version = "0.1.0"
 dependencies = [
+ "beep-proto",
  "blake3",
  "cpu-time",
  "jsonschema",
  "log",
  "mime_guess",
  "notify",
+ "reqwest",
  "rquickjs",
  "semver",
  "serde",
@@ -834,6 +836,8 @@ dependencies = [
  "strum",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "url",
 ]
 
 [[package]]

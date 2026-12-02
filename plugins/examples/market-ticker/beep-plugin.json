@@ -1,0 +1,14 @@
+{
+  "id": "market-ticker",
+  "name": "BTC & HYPE",
+  "version": "0.1.0",
+  "api": 3,
+  "description": "Live Bitcoin and HYPE perpetual prices from Hyperliquid.",
+  "entry": "main.js",
+  "permissions": ["ui.add", "net"],
+  "net": ["api.hyperliquid.xyz"],
+  "activation": ["slot:view"],
+  "views": [
+    { "id": "prices", "title": "BTC & HYPE", "shortcut": "home" }
+  ]
+}

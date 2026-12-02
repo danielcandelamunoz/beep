@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  IDLE, UNEXPECTED, consentAction, consentTitle, consentVersions, flowStep, isNewPermission, openStage, parseFailure, parsePreview,
+  IDLE, UNEXPECTED, consentAction, consentTitle, consentVersions, flowStep, isNewNetHost, isNewPermission, openStage, parseFailure, parsePreview,
   parseStaged, parseUpdateCheck, permissionLabel, permissionMeaning, repositoryName, rowOffers, runLine, sourceLabel, sourceSentence,
   updateLine, type Flow, type PluginPreview, type StagedPlugin,
 } from "../src/stores/settings/plugins-settings-state.ts";
@@ -18,8 +18,8 @@ const row = (extra: Partial<PluginRow> = {}): PluginRow => {
   return { ...parsed[0], ...extra };
 };
 const preview = (extra: Partial<PluginPreview> = {}): PluginPreview => ({
-  id: "composer-cat", name: "Composer cat", version: "0.2.0", description: "A cat.", permissions: ["ui.add"], source: { kind: "git", url: git.url, ref: null, subfolder: null, commit: git.commit },
-  kind: "new", previousVersion: null, added: ["ui.add"], removed: [], ...extra,
+  id: "composer-cat", name: "Composer cat", version: "0.2.0", description: "A cat.", permissions: ["ui.add"], net: [], source: { kind: "git", url: git.url, ref: null, subfolder: null, commit: git.commit },
+  kind: "new", previousVersion: null, added: ["ui.add"], removed: [], addedNet: [], removedNet: [], ...extra,
 });
 const staged = (extra: Partial<PluginPreview> = {}): StagedPlugin => ({ stage: "s-1", preview: preview(extra) });
 
@@ -74,7 +74,10 @@ test("permissions have plain labels", () => {
   assert.equal(permissionLabel("ui.add"), "Add to the interface");
   assert.equal(permissionLabel("sessions.read"), "Read your sessions");
   assert.equal(permissionLabel("tools"), "Give tools to your agents");
+  assert.equal(permissionLabel("net"), "Connect to allowed hosts");
   assert.equal(permissionMeaning("tools"), "Coding agents can call the tools this plugin lists.");
+  assert.equal(isNewNetHost(preview({ kind: "update", net: ["api.a.example", "api.b.example"], addedNet: ["api.b.example"] }), "api.b.example"), true);
+  assert.equal(isNewNetHost(preview({ kind: "new", net: ["api.a.example"], addedNet: ["api.a.example"] }), "api.a.example"), false);
 });
 
 test("the state line says what the user sees", () => {

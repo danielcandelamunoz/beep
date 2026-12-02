@@ -2,7 +2,7 @@
 // can be tested without Tauri. plugins-settings.ts runs them and
 // plugins-settings-view.tsx draws them.
 
-import { isRecord, isText, parseSource, permissions, textOrNull, type PluginPermission, type PluginRow, type PluginRun, type PluginSource } from "../../ui/plugin-rows.ts";
+import { isRecord, isText, parseSource, permissions, stringList, textOrNull, type PluginPermission, type PluginRow, type PluginRun, type PluginSource } from "../../ui/plugin-rows.ts";
 
 type PreviewKind = "new" | "update" | "allow";
 
@@ -13,11 +13,14 @@ export interface PluginPreview {
   version: string;
   description: string;
   permissions: PluginPermission[];
+  net: string[];
   source: PluginSource;
   kind: PreviewKind;
   previousVersion: string | null;
   added: PluginPermission[];
   removed: PluginPermission[];
+  addedNet: string[];
+  removedNet: string[];
 }
 
 /// A plugin fetched into a staging folder, waiting for the user's answer.
@@ -41,6 +44,7 @@ const LABELS: Record<PluginPermission, { label: string; meaning: string }> = {
   "sessions.read": { label: "Read your sessions", meaning: "See your coding agent sessions and what each one is doing." },
   tools: { label: "Give tools to your agents", meaning: "Coding agents can call the tools this plugin lists." },
   style: { label: "Restyle the app", meaning: "Change the colours, corners, fonts, glass and paintings of every window." },
+  net: { label: "Connect to allowed hosts", meaning: "Make HTTP requests to the specific domains listed below." },
 };
 
 export const permissionLabel = (permission: PluginPermission) => LABELS[permission].label;
@@ -138,6 +142,11 @@ export function isNewPermission(preview: PluginPreview, permission: PluginPermis
   return preview.kind !== "new" && preview.added.includes(permission);
 }
 
+/// A network host of a preview is new when it is not allowed yet on an update or re-approval.
+export function isNewNetHost(preview: PluginPreview, host: string): boolean {
+  return preview.kind !== "new" && preview.addedNet.includes(host);
+}
+
 export function updateLine(check: UpdateState): string {
   switch (check.kind) {
     case "checking": return "Checking for an update…";
@@ -216,11 +225,12 @@ export function openStage(flow: Flow): string | null {
 export function parsePreview(raw: unknown): PluginPreview | null {
   if (!isRecord(raw)) return null;
   const asked = permissions(raw.permissions), added = permissions(raw.added), removed = permissions(raw.removed), source = parseSource(raw.source);
+  const net = stringList(raw.net ?? []), addedNet = stringList(raw.addedNet ?? []), removedNet = stringList(raw.removedNet ?? []);
   const previous = textOrNull(raw.previousVersion ?? null);
   const kind = raw.kind === "new" || raw.kind === "update" || raw.kind === "allow" ? raw.kind : null;
   if (!isText(raw.id) || !isText(raw.name) || !isText(raw.version) || !isText(raw.description) || kind === null || previous === undefined) return null;
-  if (asked === null || added === null || removed === null || source === null) return null;
-  return { id: raw.id, name: raw.name, version: raw.version, description: raw.description, permissions: asked, source, kind, previousVersion: previous, added, removed };
+  if (asked === null || added === null || removed === null || net === null || addedNet === null || removedNet === null || source === null) return null;
+  return { id: raw.id, name: raw.name, version: raw.version, description: raw.description, permissions: asked, net, source, kind, previousVersion: previous, added, removed, addedNet, removedNet };
 }
 
 export function parseStaged(raw: unknown): StagedPlugin | null {

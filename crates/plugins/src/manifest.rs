@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::ident::{Permission, PluginId, Slot, ViewId};
+use crate::net::{NetError, NetHost, check_net};
 use crate::style::Style;
 use crate::tool::{ToolSpec, ToolsError, check_all};
 use crate::topic::{Topic, TopicError};
@@ -152,6 +153,9 @@ pub struct Manifest {
     /// Needs the `ui.add` permission.
     #[serde(default)]
     pub views: Vec<ViewSpec>,
+    /// Hosts the plugin may contact with `beep.fetch`. Needs the `net` permission.
+    #[serde(default)]
+    pub net: Vec<NetHost>,
 }
 
 #[derive(Debug, Error)]
@@ -179,6 +183,8 @@ pub enum ManifestError {
     Tools(#[from] ToolsError),
     #[error("invalid views: {0}")]
     Views(#[from] ViewsError),
+    #[error("invalid net hosts: {0}")]
+    Net(#[from] NetError),
 }
 
 impl Manifest {
@@ -243,6 +249,7 @@ impl Manifest {
 
         check_all(&manifest.tools, &manifest.permissions)?;
         check_views(&manifest.views, &manifest.permissions)?;
+        check_net(&manifest.net, &manifest.permissions)?;
 
         Ok(manifest)
     }

@@ -1,7 +1,7 @@
 // What the desktop says about its plugins, read and typed. The skin loader in this folder and
 // the Plugins page in settings both read them.
 
-export type PluginPermission = "ui.add" | "sessions.read" | "tools" | "style";
+export type PluginPermission = "ui.add" | "sessions.read" | "tools" | "style" | "net";
 
 /// Where a plugin came from.
 export type PluginSource =
@@ -42,6 +42,8 @@ export interface PluginRow {
   description: string;
   permissions: PluginPermission[];
   approved: PluginPermission[];
+  /// Network hosts this plugin may reach when `net` is approved.
+  net: readonly string[];
   source: PluginSource;
   enabled: boolean;
   run: PluginRun;
@@ -67,7 +69,17 @@ const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
 export const textOrNull = (value: unknown): string | null | undefined => value === null ? null : isText(value) ? value : undefined;
 
 function permission(value: unknown): PluginPermission | null {
-  return value === "ui.add" || value === "sessions.read" || value === "tools" || value === "style" ? value : null;
+  return value === "ui.add" || value === "sessions.read" || value === "tools" || value === "style" || value === "net" ? value : null;
+}
+
+export function stringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const found: string[] = [];
+  for (const item of value) {
+    if (!isText(item)) return null;
+    found.push(item);
+  }
+  return found;
 }
 
 export function permissions(value: unknown): PluginPermission[] | null {
@@ -112,10 +124,11 @@ function parseRow(raw: unknown): PluginRow | null {
   const asked = permissions(raw.permissions), approved = permissions(raw.approved), source = parseSource(raw.source), run = parseRun(raw);
   if (!isText(raw.id) || !isText(raw.name) || !isText(raw.version) || !isText(raw.description) || !isFlag(raw.enabled)) return null;
   if (asked === null || approved === null || source === null || run === null) return null;
+  const net = stringList(raw.net ?? []);
   const style = parseStyle(raw.style ?? {});
   const views = parseViews(raw.views ?? []);
-  if (style === null || views === null) return null;
-  return { id: raw.id, name: raw.name, version: raw.version, description: raw.description, permissions: asked, approved, source, enabled: raw.enabled, run, style, views };
+  if (net === null || style === null || views === null) return null;
+  return { id: raw.id, name: raw.name, version: raw.version, description: raw.description, permissions: asked, approved, net, source, enabled: raw.enabled, run, style, views };
 }
 
 function parseViews(raw: unknown): PluginViewSpec[] | null {

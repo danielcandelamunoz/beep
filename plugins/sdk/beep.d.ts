@@ -355,6 +355,28 @@ interface Store {
   delete(key: string): void;
 }
 
+/** Options for `beep.fetch`. */
+interface FetchOptions {
+  /** HTTP method: GET (default), POST, PUT, PATCH, DELETE or HEAD. */
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
+  /** Request headers (at most 32; Host, Cookie and hop-by-hop headers are rejected). */
+  headers?: Readonly<Record<string, string>>;
+  /** UTF-8 request body (at most 256 KB). */
+  body?: string;
+}
+
+/** Response returned by `beep.fetch`. */
+interface FetchResponse {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  /** Response body as UTF-8 text (at most 1 MB). */
+  readonly text: string;
+  /** Parse `text` as JSON. */
+  json(): unknown;
+}
+
 interface Beep {
   /** Host API availability. Both this object and `beep` are frozen. */
   readonly capabilities: { readonly tools: boolean };
@@ -440,6 +462,13 @@ interface Beep {
 
   /** Build a native OpenUI Lang block rendered in Beep's active Appearance skin. */
   openui(source: string, options?: OpenUiOptions): Node;
+
+  /**
+   * Perform an HTTP request to a host allowlisted in the manifest's `net` array.
+   * Non-loopback hosts require HTTPS; redirects to non-allowlisted hosts are blocked.
+   * Timeout is 10 seconds, up to 8 requests in flight. Needs the "net" permission.
+   */
+  fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
 }
 
 /** Like `beep.log`, at the level of the method: info, warn or error. */

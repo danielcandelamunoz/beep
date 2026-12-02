@@ -6,10 +6,12 @@
 // `checkPlace(optionsJson)` returns "" or why the host refuses the options.
 // `native` holds `log(level, text)`, `get(key)` (JSON text or undefined),
 // `set(key, json)` (returns "" or why the store refuses it), `remove(key)`,
-// `tool(name)` (returns "" or why the host refuses the tool) and
-// `settle(id, ok, text)` (answers a tool call with JSON text or an error).
-// The function returns { fire(id), tool(id, name, inputJson), emit(eventJson),
-// instances(json), invoke(id, argumentJson), render() }.
+// `tool(name)` (returns "" or why the host refuses the tool),
+// `settle(id, ok, text)` (answers a tool call with JSON text or an error) and
+// `fetch(id, url, optionsJson)` (returns "" or why the host refuses the fetch).
+// The function returns { fire(id), tool(id, name, inputJson),
+// settleFetch(id, ok, payload), emit(eventJson), instances(json),
+// invoke(id, argumentJson), render() }.
 //
 // A slot can be on the page many times. The host tells the prelude which
 // instances are live (`instances`), and `render()` runs each placement once per
@@ -253,6 +255,9 @@
 
   // Tool handlers by name.
   const tools = new Map();
+  // Pending fetch promises by id: { resolve, reject }.
+  const fetches = new Map();
+  let nextFetch = 0;
 
   function tool(name, handler) {
     if (typeof handler !== "function") {
@@ -265,8 +270,32 @@
     tools.set(String(name), handler);
   }
 
+  function fetch(url, options) {
+    if (typeof url !== "string") {
+      return Promise.reject(new TypeError("beep.fetch needs a URL string"));
+    }
+    let optsJson;
+    try {
+      optsJson = stringify(options === undefined || options === null ? {} : options);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    if (optsJson === undefined) {
+      return Promise.reject(new TypeError("beep.fetch options must be JSON"));
+    }
+    const id = ++nextFetch;
+    return new Promise((resolve, reject) => {
+      fetches.set(id, { resolve, reject });
+      const refused = native.fetch(id, url, optsJson);
+      if (refused) {
+        fetches.delete(id);
+        reject(new Error(refused));
+      }
+    });
+  }
+
   const api = {
-    place, state, after, on, image, sprite, text, row, button, toggle, input, openui, tool,
+    place, state, after, on, image, sprite, text, row, button, toggle, input, openui, tool, fetch,
     capabilities: Object.freeze({ tools: native.tools_available }),
     log: logger("info"),
     store,
@@ -318,6 +347,31 @@
         return;
       }
       Promise.resolve(result).then(done, failed);
+    },
+    settleFetch(id, ok, payload) {
+      const pending = fetches.get(id);
+      if (pending === undefined) {
+        return;
+      }
+      fetches.delete(id);
+      if (!ok) {
+        pending.reject(new Error(payload));
+        return;
+      }
+      const raw = JSON.parse(payload);
+      const body = raw.text;
+      pending.resolve(
+        Object.freeze({
+          status: raw.status,
+          ok: raw.ok,
+          url: raw.url,
+          headers: Object.freeze(raw.headers || {}),
+          text: body,
+          json() {
+            return JSON.parse(body);
+          },
+        }),
+      );
     },
     emit(json) {
       const event = JSON.parse(json);

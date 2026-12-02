@@ -6,7 +6,7 @@ import { Icon } from "../../ui/icons.tsx";
 import { GitChip, NO_AUTO, Spinner, Switch } from "../../ui/kit.tsx";
 import type { PluginsSettings, PluginsState } from "./plugins-settings.ts";
 import {
-  consentAction, consentTitle, consentVersions, isNewPermission, permissionLabel, permissionMeaning, rowOffers, runLine,
+  consentAction, consentTitle, consentVersions, isNewNetHost, isNewPermission, permissionLabel, permissionMeaning, rowOffers, runLine,
   sourceLabel, sourceSentence, updateLine, type Flow, type PluginFailure,
 } from "../../stores/settings/plugins-settings-state.ts";
 import type { PluginPermission, PluginRow } from "../../ui/plugin-rows.ts";
@@ -100,7 +100,10 @@ function Row({ row, store, state, working }: { row: PluginRow; store: PluginsSet
       <Switch label={row.name} on={offers.on} disabled={busy || offers.switchLocked} title={offers.switchLocked ? "Allow this plugin first" : undefined} flip={() => { void store.setEnabled(row.id, !offers.on); }} />
     </div>
     {row.description !== "" && <span className="plg-desc">{row.description}</span>}
-    <div className="l2">{row.permissions.length === 0 ? <GitChip>Asks for no permissions</GitChip> : row.permissions.map(permission => <PermissionChip key={permission} permission={permission} />)}</div>
+    <div className="l2">
+      {row.permissions.length === 0 ? <GitChip>Asks for no permissions</GitChip> : row.permissions.map(permission => <PermissionChip key={permission} permission={permission} />)}
+      {row.net.map(host => <GitChip key={`net:${host}`} title="Allowed network host">{host}</GitChip>)}
+    </div>
     <div className="dline plg-foot">
       <span className={`plg-state ${line.tone}`}>{line.text}</span><span className="dsub plg-src">{sourceLabel(row.source)}</span>
       <span className="acts">
@@ -131,8 +134,12 @@ function ConsentView({ flow, confirm, cancel }: { flow: Consenting; confirm(): v
       ? <div className="plg-perms none">This plugin asks for no permissions.</div>
       : <><div className="am-label">It asks to:</div><ul className="plg-perms">{preview.permissions.map(permission => <li key={permission}>
         <b>{permissionLabel(permission)}{isNewPermission(preview, permission) && <GitChip kind="warn">New</GitChip>}</b><small>{permissionMeaning(permission)}</small>
+        {permission === "net" && preview.net.length > 0 && <div className="plg-hosts">{preview.net.map(host => <span key={host} className="plg-host">
+          <code>{host}</code>{isNewNetHost(preview, host) && <GitChip kind="warn">New</GitChip>}
+        </span>)}</div>}
       </li>)}</ul></>}
     {preview.kind === "update" && preview.removed.length > 0 && <div className="plg-removed">No longer asked for: {preview.removed.map(permissionLabel).join(", ")}.</div>}
+    {preview.kind === "update" && preview.removedNet.length > 0 && <div className="plg-removed">No longer connects to: {preview.removedNet.join(", ")}.</div>}
     <div className="am-sub">A plugin is a script that runs on this computer in a sandbox. It can only do what is listed here.</div>
     {flow.failure !== null && <div className="am-msg bad" role="alert">{flow.failure.message}</div>}
     <div className="gp-foot">
