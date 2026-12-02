@@ -587,7 +587,7 @@ pub fn run() {
             #[cfg(desktop)]
             chat::voice_window::voice_orb_pick,
             #[cfg(desktop)]
-            chat::voice_window::voice_orb_keys,
+            center::targets::voice_orb_keys,
             #[cfg(desktop)]
             chat::voice_window::voice_orb_fit,
             settings::skill_sync::skill_sync_get,

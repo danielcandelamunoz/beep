@@ -2,13 +2,7 @@
 //! and owns the whole voice session (microphone, playback, provider channel and the assistant
 //! tools). The command center only asks it to open, close or switch chats.
 
-use crate::{
-    beep::state::Prefs,
-    center::{self, Pending},
-    chat::voice::Voices,
-    error::Result,
-    targets::CenterTarget,
-};
+use crate::{beep::state::Prefs, chat::voice::Voices, error::Result};
 #[cfg(target_os = "macos")]
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{
@@ -195,12 +189,6 @@ pub fn voice_orb_shown(app: AppHandle) -> bool {
 #[tauri::command]
 pub fn voice_orb_pick(app: AppHandle, n: u8) -> Result<()> {
     Ok(app.emit_to(LABEL, PICK_EVENT, n)?)
-}
-
-/// Shows Settings in the command center, where the voice keys are.
-#[tauri::command]
-pub fn voice_orb_keys(app: AppHandle, pending: State<'_, Pending>) -> Result<()> {
-    center::open_on(&app, &pending, CenterTarget::Settings)
 }
 
 /// Sizes the window to `height`, never under the minimum, and keeps it on screen.

@@ -261,6 +261,12 @@ pub fn center_pending(window: WebviewWindow, pending: State<'_, Pending>) -> Opt
     pending.take(window.label())
 }
 
+/// The voice window's Open Keys: shows Settings, where the keys are, in the command center.
+#[tauri::command]
+pub fn voice_orb_keys(app: AppHandle, pending: State<'_, Pending>) -> Result<()> {
+    open_on(&app, &pending, CenterTarget::Settings)
+}
+
 #[cfg(test)]
 #[path = "../tests/center_targets.rs"]
 mod tests;
