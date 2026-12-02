@@ -6,6 +6,12 @@ import { isStarting } from "../agents/starting-state.ts";
 /// A coding-agent chat the voice talks to.
 export type SessionKey = OpenAgent;
 
+/// An open chat that the voice window is bound to directly.
+export interface VoiceTarget extends SessionKey {
+  title: string | null;
+  machine_name: string | null;
+}
+
 export type VoiceProvider = "openai" | "gemini" | "elevenlabs";
 
 export type VoicePhase =
@@ -31,10 +37,12 @@ export interface VoiceView {
   /// The last two lines, oldest first.
   lines: readonly VoiceLine[];
   session: SessionKey | null;
+  /// Set when opened from a specific chat to drive it directly.
+  target: VoiceTarget | null;
   muted: boolean;
 }
 
-export const VOICE_IDLE: VoiceView = { phase: { kind: "idle" }, lines: [], session: null, muted: false };
+export const VOICE_IDLE: VoiceView = { phase: { kind: "idle" }, lines: [], session: null, target: null, muted: false };
 
 /// What `voice_start` answers with.
 export interface VoiceStarted { id: string; inputRate: number; outputRate: number }
@@ -258,6 +266,32 @@ export function toolText(args: unknown, field: "request" | "answer"): string | n
   if (!isRecord(args)) return null;
   const value = args[field];
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+/// Parses a `VoiceTarget` sent over Tauri, or null when absent or invalid.
+export function parseVoiceTarget(raw: unknown): VoiceTarget | null {
+  if (!isRecord(raw)) return null;
+  const { machine_id, agent, session, title, machine_name } = raw;
+  if (typeof machine_id !== "string" || typeof agent !== "string" || typeof session !== "string") return null;
+  if (!machine_id || !agent || !session) return null;
+  return {
+    machine_id,
+    agent,
+    session,
+    title: typeof title === "string" && title.trim() ? title.trim() : null,
+    machine_name: typeof machine_name === "string" && machine_name.trim() ? machine_name.trim() : null,
+  };
+}
+
+/// Whether two session keys refer to the same chat.
+export function sameSessionKey(a: SessionKey | null, b: SessionKey | null): boolean {
+  return Boolean(a && b && a.machine_id === b.machine_id && a.agent === b.agent && a.session === b.session);
+}
+
+/// Compact label for the bound chat shown on the voice card.
+export function voiceTargetLabel(target: VoiceTarget): string {
+  const name = target.title || target.agent;
+  return target.machine_name ? `${name} · ${target.machine_name}` : name;
 }
 
 /// Whether `n` is the number of one of the five recent chats, as a switch asks for it.

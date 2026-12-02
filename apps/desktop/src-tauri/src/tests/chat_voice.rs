@@ -162,6 +162,23 @@ fn elevenlabs_tool_matcher_ignores_extra_provider_fields() {
 }
 
 #[test]
+fn bound_chat_instructions_name_the_chat_and_route_through_ask_assistant() {
+    assert_eq!(instructions_for(None), VOICE_INSTRUCTIONS);
+
+    let target = VoiceTarget {
+        machine_id: "m1".into(),
+        agent: "codex".into(),
+        session: "s1".into(),
+        title: Some("Fix login".into()),
+        machine_name: Some("build-box".into()),
+    };
+    let text = instructions_for(Some(&target));
+    assert!(text.contains("Fix login"));
+    assert!(text.contains("codex on build-box"));
+    assert!(text.contains("ask_assistant"));
+}
+
+#[test]
 fn saved_provider_wins() {
     let picked = resolve_provider(&saved(Some(VoiceProvider::Gemini)), |_| true);
 

@@ -84,3 +84,19 @@ test("direct Beep tools run through voice_tool_run and return their result", asy
   await expect.poll(async () => (await calls(page)).some(call => call.command === "voice_tool_run" && call.args.name === "list_sessions")).toBe(true);
   await expect.poll(async () => (await calls(page)).some(call => call.command === "voice_tool_result" && call.args.callId === "call-direct" && call.args.output === "2 sessions: alpha, beta")).toBe(true);
 });
+
+test("a bound chat shows its label, drives that chat, and Unlink returns to general voice", async ({ page }) => {
+  const target = { machine_id: "build-box", agent: "codex", session: "chat-bound", title: "Fix login", machine_name: "build-box" };
+  await openVoice(page, { events: [{ kind: "ready" }], failure: null }, { voice_orb_target: target });
+  const card = page.getByRole("dialog", { name: "Voice" });
+  await expect(card.getByText("Fix login · build-box")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Unlink" })).toBeVisible();
+
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "voice_start" && typeof call.args.target === "object")).toBe(true);
+  await page.evaluate(() => window.__voiceChannel.onmessage({ kind: "tool_call", callId: "call-chat", name: "ask_assistant", arguments: { request: "run tests" } }));
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "agent_view" && call.args.session === "chat-bound")).toBe(true);
+
+  await card.getByRole("button", { name: "Unlink" }).click();
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "voice_orb_set_target" && call.args.target === null)).toBe(true);
+  await expect(card.getByRole("button", { name: "New" })).toBeVisible();
+});

@@ -4,7 +4,7 @@
 
 use crate::{
     beep::state::Prefs,
-    chat::voice::{self, Voices},
+    chat::voice::{self, VoiceTarget, Voices},
     error::Result,
 };
 #[cfg(target_os = "macos")]
@@ -20,6 +20,10 @@ const WIDTH: f64 = 368.0;
 const MIN_HEIGHT: f64 = 200.0;
 /// Told to every window with whether the voice window is open.
 const EVENT: &str = "voice-orb";
+/// Told to every window with which chat the voice window is currently bound to, or null.
+const ORB_TARGET_EVENT: &str = "voice-orb-target";
+/// Told to the voice window when opened or retargeted to a specific chat, or null for general voice.
+const TARGET_EVENT: &str = "voice-target";
 /// Told to the voice window: the number of the recent chat to switch to, 1 to 5.
 const PICK_EVENT: &str = "voice-pick";
 
@@ -107,9 +111,12 @@ fn desk_position(at: PhysicalPosition<i32>, scale: f64) -> PhysicalPosition<i32>
     }
 }
 
-/// Shows the voice window, building it the first time. The page starts the session itself.
-pub(crate) fn open(app: &AppHandle) -> Result<()> {
+/// Shows the voice window, building it the first time, optionally bound to `target`.
+/// When already open, retargets it to `target`.
+pub(crate) fn open(app: &AppHandle, target: Option<VoiceTarget>) -> Result<()> {
+    set_target(app, target.clone());
     if let Some(window) = app.get_webview_window(LABEL) {
+        app.emit_to(LABEL, TARGET_EVENT, target)?;
         window.show()?;
         return Ok(());
     }
@@ -240,6 +247,17 @@ pub(crate) fn moved(window: &Window) {
     }
 }
 
+/// Updates the bound chat target and notifies every window.
+fn set_target(app: &AppHandle, target: Option<VoiceTarget>) {
+    if let Some(voices) = app.try_state::<Voices>() {
+        voices.set_target(target.clone());
+    }
+
+    if let Err(e) = app.emit(ORB_TARGET_EVENT, target) {
+        log::warn!("telling the windows the voice target changed: {e}");
+    }
+}
+
 /// The voice window is gone: its spot is written and every window hears it.
 pub(crate) fn closed(app: &AppHandle, label: &str) {
     if label != LABEL {
@@ -250,6 +268,8 @@ pub(crate) fn closed(app: &AppHandle, label: &str) {
         prefs.save();
     }
 
+    set_target(app, None);
+
     if let Err(e) = app.emit(EVENT, false) {
         log::warn!("telling the windows the voice window closed: {e}");
     }
@@ -258,8 +278,21 @@ pub(crate) fn closed(app: &AppHandle, label: &str) {
 // WebView2 must build the new webview outside the calling window's IPC handler.
 #[cfg_attr(windows, tauri::command(async))]
 #[cfg_attr(not(windows), tauri::command)]
-pub fn voice_orb_open(app: AppHandle) -> Result<()> {
-    open(&app)
+pub fn voice_orb_open(app: AppHandle, target: Option<VoiceTarget>) -> Result<()> {
+    open(&app, target)
+}
+
+/// The chat the voice window was opened for, if any.
+#[tauri::command]
+pub fn voice_orb_target(voices: State<'_, Voices>) -> Option<VoiceTarget> {
+    voices.target()
+}
+
+/// Updates the chat the voice window is bound to (for example when unlinking to a new chat).
+#[tauri::command]
+pub fn voice_orb_set_target(app: AppHandle, target: Option<VoiceTarget>) -> Result<()> {
+    set_target(&app, target);
+    Ok(())
 }
 
 /// Ends the voice session and closes the window.

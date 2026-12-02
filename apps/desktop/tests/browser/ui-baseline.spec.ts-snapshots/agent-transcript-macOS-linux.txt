@@ -161,6 +161,8 @@ body.cbody
                           svg [aria-hidden="true" viewBox="0 0 24 24"]
                         span.txt "Model unknown"
                         svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                    button.chat-vo-btn.dbtn.quiet [aria-label="Talk to this chat" aria-pressed="false" title="Talk to this chat" type="button"]
+                      svg [fill="none" height="14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="14"]
                     button#agstop.dbtn [aria-label="Stop the turn" title="Stop main turn (subagents keep running)" type="button"]
                       span.dstopico
                     button#agsend.dbtn [aria-label="Send" type="button"]

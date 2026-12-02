@@ -16,7 +16,7 @@ html[data-material="vibrant"] { --chrome-inset: 78px }
 /* ----- Pressed: a control answers on mousedown, at once; the release eases out ----- */
 :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, .cc-si, .dbtn) { transition: box-shadow var(--dur-press) var(--ease-out), scale var(--dur-press) var(--ease-out) }
 :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, .cc-si, .dbtn):active:not(:disabled) { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--fg) 10%, transparent); transition: scale 80ms var(--ease-out) }
-@media (prefers-reduced-motion: no-preference) { :is(.dbtn, .dv-btn, .dchip, .dict-btn, .agpbtn, .dropdown-trigger, .dict-trigger, .us-pill, .nt-bell, .cc-side-toggle, .dviewer .nav, .agc-send):is(:active:not(:disabled), [data-pressed]:not([data-disabled])) { scale: .97 } }
+@media (prefers-reduced-motion: no-preference) { :is(.dbtn, .dv-btn, .dchip, .dict-btn, .chat-vo-btn, .agpbtn, .dropdown-trigger, .dict-trigger, .us-pill, .nt-bell, .cc-side-toggle, .dviewer .nav, .agc-send):is(:active:not(:disabled), [data-pressed]:not([data-disabled])) { scale: .97 } }
 
 /* ----- The arrow everywhere, as in a Mac app; only a link keeps the hand ----- */
 a[href] { cursor: pointer }
@@ -624,8 +624,9 @@ body:not(.mobile) .tm-code { background: color-mix(in srgb, var(--ink) 60%, tran
 
 /* Voice dictation: the composers' mic button, the timer beside the field and the
    character mound with words flying in (chat/dictation.tsx). Only desktops show it. */
-body:not(.mobile) .dict-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent); background: var(--ctl-fill); color: var(--fg); cursor: pointer; transition: background var(--dur-press) var(--ease-out), border-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out), scale var(--dur-press) var(--ease-out) }
-@media (hover: hover) and (pointer: fine) { body:not(.mobile) .dict-btn:hover { background: var(--ctl-fill-hi); border-color: color-mix(in srgb, var(--fg) 26%, transparent) } }
+body:not(.mobile) .dict-btn, body:not(.mobile) .chat-vo-btn { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent); background: var(--ctl-fill); color: var(--fg); cursor: pointer; transition: background var(--dur-press) var(--ease-out), border-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out), scale var(--dur-press) var(--ease-out) }
+@media (hover: hover) and (pointer: fine) { body:not(.mobile) :is(.dict-btn, .chat-vo-btn):hover { background: var(--ctl-fill-hi); border-color: color-mix(in srgb, var(--fg) 26%, transparent) } }
+body:not(.mobile) .chat-vo-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--elev)); border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--accent) }
 body:not(.mobile) .dict-btn[data-state="listening"] { background: color-mix(in srgb, var(--fg) 14%, var(--elev)); border-color: color-mix(in srgb, var(--fg) 28%, transparent) }
 body:not(.mobile) .dict-btn[data-state="thinking"] { color: var(--muted); cursor: default }
 body:not(.mobile) .dict-btn[data-state="unavailable"] { color: var(--muted); border-color: color-mix(in srgb, var(--fg) 9%, transparent) }
