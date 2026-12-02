@@ -4,7 +4,8 @@
 import { conversationBlocked } from "./turnrows.ts";
 import { memo, type MouseEvent } from "react";
 import { HarnessIcon } from "../../ui/icons.tsx";
-import { Button, CopyButton, useHtml } from "../../ui/kit.tsx";
+import { Button, CopyButton } from "../../ui/kit.tsx";
+import { useRichHtml } from "../../ui/openui.tsx";
 import { sessionMessageTitle, type PromptPart } from "../../stores/agents/promptparts-state.ts";
 import { EntryTime } from "./turn-heading-view.tsx";
 import { SubIcon } from "./activity-view.tsx";
@@ -18,7 +19,7 @@ export type ContextRow = { kind: "context"; id: string; type: "context"; text: s
 
 /// Reconciled rather than set as HTML, so a streamed chunk leaves finished blocks, and their diagrams, in place.
 export const AgentReply = memo(function AgentReply({ reply }: { reply: ReplyRow }) {
-  const body = useHtml(reply.html);
+  const body = useRichHtml(reply.html);
   return <div className={`dcoderen agent${reply.markdown ? " md" : ""}`} data-row={reply.row}><EntryTime at={reply.sentAt ?? null} />{reply.copy && <CopyButton text={reply.text} look="quiet" small icon className="reply-copy" />}<div className="reply-body">{body}</div></div>;
 });
 

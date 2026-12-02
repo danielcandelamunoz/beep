@@ -10,6 +10,23 @@ fn mermaid_waits_for_its_closing_fence() {
 }
 
 #[test]
+fn openui_marks_streaming_until_closed() {
+    for fence in ["```", "~~~~"] {
+        for tag in ["openui", "openui-lang"] {
+            let block = format!("{fence}{tag}\nroot = Stack([head])\nhead = Heading(\"Status\")\n");
+            let pending = super::to_html(&block);
+            assert!(
+                pending.contains("class=\"language-openui-streaming\""),
+                "{pending}"
+            );
+            let done = super::to_html(&format!("{block}{fence}\n"));
+            assert!(done.contains("class=\"language-openui\""), "{done}");
+            assert!(done.contains("root = Stack([head])"), "{done}");
+        }
+    }
+}
+
+#[test]
 fn untrusted_markdown_shows_raw_html_as_text() {
     let html = super::untrusted_html(
         "**hi** <script>alert(1)</script>\n\n![x](https://example.com/t.png) <img src=x onerror=alert(1)>",

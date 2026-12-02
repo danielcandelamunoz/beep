@@ -39,6 +39,7 @@ fn chat_gates_image_titling_guidance() {
     let new_session = chat(true);
     assert!(new_session.contains("never `file://` URLs"));
     assert!(new_session.contains("beep://session/<id>"));
+    assert!(new_session.contains("fenced `openui` block"));
     assert!(new_session.contains("Session title"));
 
     let resumed_or_named = chat(false);

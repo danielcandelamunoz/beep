@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/icons.tsx";
-import { useHtml } from "../../ui/kit.tsx";
+import { useRichHtml } from "../../ui/openui.tsx";
 import { StepMarkView, type StepMark } from "./turn-heading-view.tsx";
 
 export type SubagentResult =
@@ -25,6 +25,6 @@ function Subagent({ row }: { row: SubagentRow }) {
 }
 
 function SubagentMarkdown({ html }: { html: string }) {
-  const body = useHtml(html);
+  const body = useRichHtml(html);
   return <div className="dmuted res md">{body}</div>;
 }

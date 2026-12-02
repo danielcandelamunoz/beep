@@ -2,6 +2,7 @@
 // transcript inside it, drawn from the turns `logwindow.ts` picks.
 import { memo, useCallback, useState, useSyncExternalStore } from "react";
 import { Button, Spinner } from "../../ui/kit.tsx";
+import { OpenUiActionsProvider, type OpenUiActionHandler } from "../../ui/openui.tsx";
 import type { AgentQuestion } from "../../stores/agents/agents-state.ts";
 import { Icon } from "../../ui/icons.tsx";
 import type { DrawnTurn, KeyedRow, LogWindow, TranscriptRow } from "./logwindow.tsx";
@@ -26,6 +27,7 @@ export interface LogShell {
   /// `connecting`: the log is what this device kept, and its machine has not answered yet.
   note: { text: string; tone: "error" | "muted" | "connecting" } | null;
   retry: boolean;
+  onAction: OpenUiActionHandler | null;
 }
 
 /// The question clamps to three lines; a click shows all of it.
@@ -41,7 +43,7 @@ export function AgentLogShell({ value, log }: { value: LogShell; log: LogWindow 
   const deny = allow < 0 ? -1 : question?.options.findIndex(option => !option.allow) ?? -1;
   return <><div className={value.partial ? "dagmain partial" : "dagmain"}>
     {value.why && <div className="dmuted" data-log-part="why">{value.why}</div>}
-    {value.log ? <div className="dcoderlog" ref={log.attach}><TranscriptLog log={log} /></div> : value.starting && <div className="dmuted" data-log-part="starting"><Spinner /> Starting the agent…</div>}
+    {value.log ? <OpenUiActionsProvider onAction={value.onAction}><div className="dcoderlog" ref={log.attach}><TranscriptLog log={log} /></div></OpenUiActionsProvider> : value.starting && <div className="dmuted" data-log-part="starting"><Spinner /> Starting the agent…</div>}
     {question && <div className="dcard dcoder" data-log-part="card">
       <div className="q"><QuestionText key={value.questionKey ?? ""} text={question.text} />{question.detail && <code>{question.detail}</code>}<div className="dups" ref={questionRef({ key: value.questionKey ?? "", allows: question.options.map(option => option.allow), disabled: value.answering })}>{question.options.map((option, index) => <Button key={index} look={index === allow ? "primary" : "secondary"} danger={index === deny} data-agopt={index} data-agquestion={value.questionKey ?? ""} data-agallow={String(option.allow)} disabled={value.answering}>{option.name}{index === allow ? <kbd>⌘<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5m4-4l-4 4 4 4" /></svg></kbd> : index === deny ? <kbd>⌘D</kbd> : null}</Button>)}{deny < 0 && <Button data-agcancel disabled={value.answering}>Cancel<kbd>⌘.</kbd></Button>}</div></div>
     </div>}

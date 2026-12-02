@@ -17,7 +17,8 @@ import { promptParts } from "../../stores/agents/promptparts-state.ts";
 import { AgentStatus } from "./mode-view.tsx";
 import { base, linkified, reason } from "../../ui/format.ts";
 import { HarnessIcon, Icon } from "../../ui/icons.tsx";
-import { Button, EmptyPanel, NO_AUTO, Spinner, useHtml } from "../../ui/kit.tsx";
+import { Button, EmptyPanel, NO_AUTO, Spinner } from "../../ui/kit.tsx";
+import { OpenUiActionsProvider, useRichHtml } from "../../ui/openui.tsx";
 import { conflicted, invoke } from "../../ui/tauri.ts";
 import type { SplitSession } from "../../stores/agentpane/pane-state.ts";
 
@@ -125,6 +126,17 @@ export function SessionTabView({ session, hidden, close, links }: { session: Spl
     setAnswering(null);
   };
 
+  const sendAction = async (text: string) => {
+    const clean = text.trim();
+    if (!clean || !writable) return "This session is read-only.";
+    const failed = await sendOnce(openOf(session), active ? { steer: { text: clean } } : { prompt: { text: clean } }, null);
+    if (!failed || conflicted(failed.message)) {
+      stuck.current = true;
+      return "";
+    }
+    return failed.message;
+  };
+
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -149,7 +161,7 @@ export function SessionTabView({ session, hidden, close, links }: { session: Spl
       {!page && !error && <div className="dmuted"><Spinner /> Loading session…</div>}
       {error && <div className="derr">{error}</div>}
       {page && !page.entries.length && !question && <EmptyPanel text="No messages yet." />}
-      {page && <div className="dagmain">{page.entries.map((entry, index) => <SplitEntry key={index} entry={entry} />)}</div>}
+      {page && <OpenUiActionsProvider onAction={writable ? sendAction : null}><div className="dagmain">{page.entries.map((entry, index) => <SplitEntry key={index} entry={entry} />)}</div></OpenUiActionsProvider>}
       {question && <SplitQuestion question={question} busy={answering === question.id} answer={reply => { void answer(question, reply); }} />}
       {page?.error && <div className="derr">{page.error}</div>}
     </div>
@@ -179,7 +191,7 @@ function SplitEntry({ entry }: { entry: AgentEntry }) {
 }
 
 function SplitAgentReply({ entry }: { entry: AgentEntry & { html?: string } }) {
-  const html = useHtml(entry.html || linkified(entry.text));
+  const html = useRichHtml(entry.html || linkified(entry.text));
   return <div className="dcoderen agent md">{html}</div>;
 }
 

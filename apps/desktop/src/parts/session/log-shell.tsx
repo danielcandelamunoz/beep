@@ -26,7 +26,8 @@ function sameNote(a: LogShell["note"], b: LogShell["note"]) {
 function sameShell(a: LogShell, b: LogShell) {
   return a.why === b.why && a.starting === b.starting && a.log === b.log && a.partial === b.partial && sameQuestion(a.question, b.question)
     && a.questionKey === b.questionKey && a.answering === b.answering
-    && a.error === b.error && a.external === b.external && a.switchModel === b.switchModel && sameNote(a.note, b.note) && a.retry === b.retry;
+    && a.error === b.error && a.external === b.external && a.switchModel === b.switchModel && sameNote(a.note, b.note) && a.retry === b.retry
+    && a.onAction === b.onAction;
 }
 
 /// A cached body keeps its shell and transcript until the session is evicted.

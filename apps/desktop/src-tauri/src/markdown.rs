@@ -83,11 +83,19 @@ pub fn to_html(markdown: &str) -> String {
         .into_offset_iter()
         .map(|(event, range)| match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang)))
-                if lang.trim() == "mermaid" && !closed(&source[range]) =>
+                if lang.trim() == "mermaid" && !closed(&source[range.clone()]) =>
             {
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(
                     "mermaid-pending".into(),
                 )))
+            }
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) if is_openui_lang(&lang) => {
+                let class = if closed(&source[range]) {
+                    "openui"
+                } else {
+                    "openui-streaming"
+                };
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(class.into())))
             }
             // A tag the cleaner would drop shows as written: `<title>` or `<textarea>` would
             // otherwise turn the rest of the reply into text.
@@ -124,6 +132,13 @@ pub fn to_html(markdown: &str) -> String {
         })
         .clean(&out)
         .to_string()
+}
+
+fn is_openui_lang(lang: &str) -> bool {
+    matches!(
+        lang.trim().to_ascii_lowercase().as_str(),
+        "openui" | "openui-lang"
+    )
 }
 
 /// Whether every tag in `raw` is one the cleaner keeps, MathML included; comments count as kept,
