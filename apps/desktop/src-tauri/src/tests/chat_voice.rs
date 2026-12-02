@@ -103,12 +103,23 @@ fn updates_serialize_with_a_snake_case_kind() {
 }
 
 #[test]
-fn tools_are_the_assistant_trio() {
+fn tools_include_direct_beep_tools_and_assistant_trio() {
     let names: Vec<String> = voice_tools().into_iter().map(|tool| tool.name).collect();
 
     assert_eq!(
         names,
-        ["ask_assistant", "answer_assistant", "cancel_assistant"]
+        [
+            "list_machines",
+            "list_projects",
+            "list_sessions",
+            "read_session",
+            "list_project_threads",
+            "send_to_session",
+            "answer_session",
+            "ask_assistant",
+            "answer_assistant",
+            "cancel_assistant",
+        ]
     );
 
     for tool in voice_tools() {
@@ -123,6 +134,31 @@ fn tools_are_the_assistant_trio() {
             );
         }
     }
+}
+
+#[test]
+fn elevenlabs_tool_matcher_ignores_extra_provider_fields() {
+    let tool = voice_tools()
+        .into_iter()
+        .find(|t| t.name == "read_session")
+        .unwrap();
+    let remote = json!({
+        "type": "client",
+        "name": tool.name,
+        "description": tool.description,
+        "expects_response": true,
+        "parameters": {
+            "type": "object",
+            "properties": tool.parameters["properties"],
+            "additionalProperties": false,
+        }
+    });
+
+    assert!(elevenlabs_tool_matches(&remote, &tool));
+    assert!(!elevenlabs_tool_matches(
+        &json!({ "type": "webhook", "name": tool.name, "description": tool.description }),
+        &tool
+    ));
 }
 
 #[test]

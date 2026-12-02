@@ -575,6 +575,8 @@ pub fn run() {
             #[cfg(desktop)]
             chat::voice::voice_tool_result,
             #[cfg(desktop)]
+            agents::voice_tools::voice_tool_run,
+            #[cfg(desktop)]
             chat::voice::voice_interrupted,
             #[cfg(desktop)]
             chat::voice::voice_stop,

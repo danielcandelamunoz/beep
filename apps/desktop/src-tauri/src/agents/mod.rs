@@ -29,3 +29,5 @@ pub(crate) mod stash;
 pub(crate) mod steer;
 pub(crate) mod steering;
 pub(crate) mod uploads;
+#[cfg(desktop)]
+pub(crate) mod voice_tools;

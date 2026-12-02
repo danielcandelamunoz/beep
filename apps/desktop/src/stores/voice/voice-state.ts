@@ -132,7 +132,8 @@ export function voiceReduce(view: VoiceView, update: VoiceUpdate): VoiceView {
     case "agent_text":
       return { ...view, lines: withText(view.lines, "agent", update.text, update.done) };
     case "tool_call":
-      return update.name === "ask_assistant" || update.name === "answer_assistant" ? { ...view, phase: { kind: "thinking", tool: null } } : view;
+      if (update.name === "cancel_assistant") return view;
+      return { ...view, phase: { kind: "thinking", tool: update.name === "ask_assistant" || update.name === "answer_assistant" ? null : update.name } };
     case "turn_done":
       return view.phase.kind === "speaking" ? { ...view, phase: { kind: "listening" } } : view;
     case "missing_key":

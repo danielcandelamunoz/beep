@@ -14,10 +14,11 @@ test("ready listens, audio speaks, turn_done listens again", () => {
   assert.equal(step(speaking, { kind: "turn_done" }).phase.kind, "listening");
 });
 
-test("ask_assistant thinks, other tools leave the phase", () => {
+test("assistant and direct tools think, cancel leaves the phase", () => {
   const listening = step(connecting, { kind: "ready" });
   assert.deepEqual(step(listening, { kind: "tool_call", callId: "1", name: "ask_assistant", arguments: {} }).phase, { kind: "thinking", tool: null });
-  assert.equal(step(listening, { kind: "tool_call", callId: "1", name: "cancel_assistant", arguments: {} }).phase.kind, "listening");
+  assert.deepEqual(step(listening, { kind: "tool_call", callId: "2", name: "list_sessions", arguments: {} }).phase, { kind: "thinking", tool: "list_sessions" });
+  assert.equal(step(listening, { kind: "tool_call", callId: "3", name: "cancel_assistant", arguments: {} }).phase.kind, "listening");
 });
 
 test("missing_key and error set their phases and survive closed", () => {

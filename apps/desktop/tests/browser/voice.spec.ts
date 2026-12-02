@@ -75,3 +75,12 @@ test("a zoom change fits the window again", async ({ page }) => {
   await page.evaluate(() => window.__navigation.emit("zoom", 125));
   await expect.poll(async () => (await calls(page)).filter(call => call.command === "voice_orb_fit").length).toBeGreaterThan(before);
 });
+
+test("direct Beep tools run through voice_tool_run and return their result", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "ready" }], failure: null }, { voice_tool_run: "2 sessions: alpha, beta" });
+  await expect(page.getByRole("dialog", { name: "Voice" }).getByText("Listening")).toBeVisible();
+
+  await page.evaluate(() => window.__voiceChannel.onmessage({ kind: "tool_call", callId: "call-direct", name: "list_sessions", arguments: { project: "alpha" } }));
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "voice_tool_run" && call.args.name === "list_sessions")).toBe(true);
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "voice_tool_result" && call.args.callId === "call-direct" && call.args.output === "2 sessions: alpha, beta")).toBe(true);
+});

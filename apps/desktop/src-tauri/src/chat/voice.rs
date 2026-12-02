@@ -21,12 +21,12 @@ use flashmind_llm::{
 };
 use futures::StreamExt as _;
 use secrecy::{ExposeSecret as _, SecretString};
-use serde::Serialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -47,7 +47,9 @@ pub(crate) fn window_built() {
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 
 const VOICE_INSTRUCTIONS: &str = "You are the voice of Beep, a tool for running coding agents across the user's machines and projects. Speak in short, plain sentences. Never read out code, paths, markdown or lists longer than three items.
-You know nothing about the user's machines, projects, sessions or code yourself. For anything about them, call ask_assistant with the user's request in their words, and say briefly what you are doing first, like \"Let me check.\" While it works you may keep talking, but never invent results.
+You know nothing about the user's machines, projects, sessions, PRs or issues yourself. Always look them up with your Beep tools before answering, and never invent results.
+Use list_machines, list_projects, list_sessions, read_session, list_project_threads, send_to_session and answer_session directly for querying status, reading transcripts, checking PRs or issues, messaging a session or answering a session's question.
+Use ask_assistant only for heavier or multi-step work like starting new agents, editing code, running commands, syncing repositories or broad investigations. Say briefly what you are doing first, like \"Let me check.\"
 When ask_assistant returns a question from the assistant, ask the user, then send their answer with answer_assistant.
 If the user says stop or cancel while the assistant works, call cancel_assistant.";
 
@@ -513,8 +515,208 @@ async fn connect(
     match (plan.provider, &plan.agent) {
         (VoiceProvider::OpenAi, _) => openai_realtime(secret, config).await,
         (VoiceProvider::Gemini, _) => gemini_live(secret, config).await,
-        (VoiceProvider::ElevenLabs, Some(agent)) => elevenlabs_agent(secret, agent, config).await,
+        (VoiceProvider::ElevenLabs, Some(agent)) => {
+            if let Err(error) = sync_elevenlabs_tools(secret, agent, &config.tools).await {
+                log::warn!(
+                    "syncing ElevenLabs voice tools on agent={agent}: {}",
+                    failure_text(&error, secret)
+                );
+            }
+            elevenlabs_agent(secret, agent, config).await
+        }
         (VoiceProvider::ElevenLabs, None) => anyhow::bail!("No ElevenLabs agent."),
+    }
+}
+
+const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/";
+const ELEVENLABS_TOOL_PAGES: usize = 10;
+
+/// ElevenLabs agents whose client tools have already been synced during this app run.
+fn synced_elevenlabs_agents() -> &'static Mutex<HashSet<String>> {
+    static SYNCED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SYNCED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+#[derive(Deserialize)]
+struct ElevenAgentRead {
+    #[serde(default)]
+    conversation_config: ElevenConversationConfig,
+}
+
+#[derive(Default, Deserialize)]
+struct ElevenConversationConfig {
+    #[serde(default)]
+    agent: ElevenAgentConfig,
+}
+
+#[derive(Default, Deserialize)]
+struct ElevenAgentConfig {
+    #[serde(default)]
+    prompt: ElevenPromptConfig,
+}
+
+#[derive(Default, Deserialize)]
+struct ElevenPromptConfig {
+    #[serde(default)]
+    tool_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ElevenToolsPage {
+    #[serde(default)]
+    tools: Vec<ElevenToolItem>,
+    #[serde(default)]
+    has_more: bool,
+    #[serde(default)]
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ElevenToolItem {
+    id: String,
+    #[serde(default)]
+    tool_config: Value,
+}
+
+/// Ensures an existing ElevenLabs agent has all client tools in `tools` attached.
+async fn sync_elevenlabs_tools(
+    secret: &SecretString,
+    agent_id: &str,
+    tools: &[VoiceTool],
+) -> anyhow::Result<()> {
+    if lock(synced_elevenlabs_agents()).contains(agent_id) {
+        return Ok(());
+    }
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let base = url::Url::parse(ELEVENLABS_BASE)?;
+
+    let agent_url = base.join(&format!("v1/convai/agents/{agent_id}"))?;
+    let current: ElevenAgentRead = client
+        .get(agent_url.clone())
+        .header("xi-api-key", secret.expose_secret())
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let current_ids = current.conversation_config.agent.prompt.tool_ids;
+
+    let mut existing = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..ELEVENLABS_TOOL_PAGES {
+        let mut url = base.join("v1/convai/tools")?;
+        if let Some(c) = &cursor {
+            url.query_pairs_mut().append_pair("cursor", c);
+        }
+        let page: ElevenToolsPage = client
+            .get(url)
+            .header("xi-api-key", secret.expose_secret())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        existing.extend(page.tools);
+        match page.next_cursor {
+            Some(next) if page.has_more && !next.is_empty() => cursor = Some(next),
+            _ => break,
+        }
+    }
+
+    let tools_url = base.join("v1/convai/tools")?;
+    let mut desired_ids = Vec::with_capacity(tools.len());
+    for tool in tools {
+        if let Some(found) = existing
+            .iter()
+            .find(|item| elevenlabs_tool_matches(&item.tool_config, tool))
+        {
+            desired_ids.push(found.id.clone());
+            continue;
+        }
+
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+        }
+        let body = json!({
+            "tool_config": {
+                "type": "client",
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.parameters,
+                "expects_response": true,
+                "response_timeout_secs": 120,
+            }
+        });
+        let created: Created = client
+            .post(tools_url.clone())
+            .header("xi-api-key", secret.expose_secret())
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        desired_ids.push(created.id);
+    }
+
+    if current_ids != desired_ids {
+        client
+            .patch(agent_url)
+            .header("xi-api-key", secret.expose_secret())
+            .json(&json!({
+                "conversation_config": {
+                    "agent": {
+                        "prompt": {
+                            "tool_ids": desired_ids,
+                        }
+                    }
+                }
+            }))
+            .send()
+            .await?
+            .error_for_status()?;
+        log::info!(
+            "updated ElevenLabs voice agent={agent_id} with {} client tools",
+            desired_ids.len()
+        );
+    }
+
+    lock(synced_elevenlabs_agents()).insert(agent_id.to_owned());
+    Ok(())
+}
+
+pub(crate) fn elevenlabs_tool_matches(remote: &Value, tool: &VoiceTool) -> bool {
+    if remote.get("type").and_then(Value::as_str) != Some("client")
+        || remote.get("name").and_then(Value::as_str) != Some(tool.name.as_str())
+        || remote.get("description").and_then(Value::as_str) != Some(tool.description.as_str())
+    {
+        return false;
+    }
+
+    let wanted = tool.parameters.get("properties").and_then(Value::as_object);
+    let actual = remote
+        .get("parameters")
+        .and_then(|p| p.get("properties"))
+        .and_then(Value::as_object);
+
+    match (wanted, actual) {
+        (Some(w), Some(a)) => {
+            w.len() == a.len()
+                && w.iter().all(|(key, schema)| {
+                    a.get(key).is_some_and(|other| {
+                        other.get("type") == schema.get("type")
+                            && other.get("description") == schema.get("description")
+                    })
+                })
+        }
+        (Some(w), None) => w.is_empty(),
+        (None, Some(a)) => a.is_empty(),
+        (None, None) => true,
     }
 }
 
@@ -559,33 +761,182 @@ pub(crate) fn resolve_provider(
 }
 
 pub(crate) fn voice_tools() -> Vec<VoiceTool> {
-    let text = |name: &str, description: &str, field: &str, field_description: &str| VoiceTool {
-        name: name.to_owned(),
-        description: description.to_owned(),
-        parameters: json!({
-            "type": "object",
-            "properties": { field: { "type": "string", "description": field_description } },
-            "required": [field],
-        }),
-    };
-
     vec![
-        text(
-            "ask_assistant",
-            "Send the user's request to the Beep assistant, which can see their machines, projects and sessions.",
-            "request",
-            "What the user asked, in their words.",
-        ),
-        text(
-            "answer_assistant",
-            "Send the user's answer to a question the assistant asked.",
-            "answer",
-            "What the user answered, in their words.",
-        ),
+        VoiceTool {
+            name: "list_machines".to_owned(),
+            description: "List the user's machines, online state, OS, and running session counts."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {},
+            }),
+        },
+        VoiceTool {
+            name: "list_projects".to_owned(),
+            description: "List the user's Beep projects, their groups, and which machines have them."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Optional filter matching project name, display name, or group name.",
+                    },
+                    "machine": {
+                        "type": "string",
+                        "description": "Optional machine name to filter by.",
+                    },
+                },
+            }),
+        },
+        VoiceTool {
+            name: "list_sessions".to_owned(),
+            description: "List open coding-agent sessions and threads across machines, with status, open questions, and last reply."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Optional project or group name to filter sessions by.",
+                    },
+                    "machine": {
+                        "type": "string",
+                        "description": "Optional machine name to filter sessions by.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Optional text matching session title, id, activity, or folder.",
+                    },
+                    "active_only": {
+                        "type": "boolean",
+                        "description": "When true, only return sessions currently working or asking a question.",
+                    },
+                },
+            }),
+        },
+        VoiceTool {
+            name: "read_session".to_owned(),
+            description: "Read the recent messages, open question, and tool outcomes from a specific session."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "session": {
+                        "type": "string",
+                        "description": "Session id or part of its title.",
+                    },
+                    "machine": {
+                        "type": "string",
+                        "description": "Optional machine name when two sessions have similar titles.",
+                    },
+                    "last": {
+                        "type": "integer",
+                        "description": "How many recent entries to read, from 1 to 30 (default 10).",
+                    },
+                },
+                "required": ["session"],
+            }),
+        },
+        VoiceTool {
+            name: "list_project_threads".to_owned(),
+            description: "List open pull requests and issues for a project.".to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Project name, display name, or unique part of it.",
+                    },
+                    "kind": {
+                        "type": "string",
+                        "description": "What to return: all, prs, or issues (default all).",
+                    },
+                },
+                "required": ["project"],
+            }),
+        },
+        VoiceTool {
+            name: "send_to_session".to_owned(),
+            description: "Send a message or steer to an open coding-agent session.".to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "session": {
+                        "type": "string",
+                        "description": "Session id or part of its title.",
+                    },
+                    "message": {
+                        "type": "string",
+                        "description": "The message to send to the session.",
+                    },
+                    "machine": {
+                        "type": "string",
+                        "description": "Optional machine name when two sessions have similar titles.",
+                    },
+                },
+                "required": ["session", "message"],
+            }),
+        },
+        VoiceTool {
+            name: "answer_session".to_owned(),
+            description: "Answer an open question asked by a coding-agent session.".to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "session": {
+                        "type": "string",
+                        "description": "Session id or part of its title.",
+                    },
+                    "answer": {
+                        "type": "string",
+                        "description": "The user's answer to the session's question.",
+                    },
+                    "machine": {
+                        "type": "string",
+                        "description": "Optional machine name when two sessions have similar titles.",
+                    },
+                },
+                "required": ["session", "answer"],
+            }),
+        },
+        VoiceTool {
+            name: "ask_assistant".to_owned(),
+            description: "Send a heavier or multi-step request to the Beep assistant (starting new agents, editing code, running commands, syncing repos, or deep investigations)."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "request": {
+                        "type": "string",
+                        "description": "What the user asked, in their words.",
+                    },
+                },
+                "required": ["request"],
+            }),
+        },
+        VoiceTool {
+            name: "answer_assistant".to_owned(),
+            description: "Send the user's answer to a question the Beep assistant asked."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "answer": {
+                        "type": "string",
+                        "description": "What the user answered, in their words.",
+                    },
+                },
+                "required": ["answer"],
+            }),
+        },
         VoiceTool {
             name: "cancel_assistant".to_owned(),
-            description: "Stop the assistant's current work.".to_owned(),
-            parameters: json!({ "type": "object", "properties": {} }),
+            description: "Stop the Beep assistant's current work.".to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {},
+            }),
         },
     ]
 }

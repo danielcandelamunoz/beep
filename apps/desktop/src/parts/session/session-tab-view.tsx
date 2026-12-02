@@ -104,8 +104,8 @@ export function SessionTabView({ session, hidden, close, links }: { session: Spl
     setSendErr("");
     const failed = await sendOnce(openOf(session), active ? { steer: { text } } : { prompt: { text } }, null);
 
-    // A conflict means the session moved on: the words are dropped, as when sent.
-    if (!failed || conflicted(failed.message)) {
+    // A conflict means the session moved on; waiting/timeout means the outbox owns delivery.
+    if (!failed || failed.kind === "waiting" || failed.kind === "timeout" || conflicted(failed.message)) {
       setDraft("");
       stuck.current = true;
     } else {
@@ -130,7 +130,7 @@ export function SessionTabView({ session, hidden, close, links }: { session: Spl
     const clean = text.trim();
     if (!clean || !writable) return "This session is read-only.";
     const failed = await sendOnce(openOf(session), active ? { steer: { text: clean } } : { prompt: { text: clean } }, null);
-    if (!failed || conflicted(failed.message)) {
+    if (!failed || failed.kind === "waiting" || failed.kind === "timeout" || conflicted(failed.message)) {
       stuck.current = true;
       return "";
     }

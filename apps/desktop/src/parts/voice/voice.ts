@@ -255,7 +255,7 @@ async function tool(r: Run, name: string, args: unknown): Promise<string> {
     case "cancel_assistant":
       return cancel(r);
     default:
-      return `Unknown tool ${name}.`;
+      return invoke<string>("voice_tool_run", { name, arguments: args ?? {} });
   }
 }
 
@@ -467,7 +467,10 @@ async function deliver(key: OpenAgent, text: string, answer: boolean, known?: Ag
   else if (page && AGENT_ACTIVE.has(page.session.status)) failed = await sendOnce(key, { steer: { text } }, null);
   else failed = await sendOnce(key, { prompt: { text } }, null);
 
-  if (failed) throw new Error(`Could not reach the assistant: ${failed.message}`);
+  // Prompts and steers always hand off to the outbox (`waiting`); it delivers them asynchronously.
+  if (failed && (!("kind" in failed) || (failed.kind !== "waiting" && failed.kind !== "timeout"))) {
+    throw new Error(`Could not reach the assistant: ${failed.message}`);
+  }
 }
 
 const SWITCHED = "Switched chats.";
