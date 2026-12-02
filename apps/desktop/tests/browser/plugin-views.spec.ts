@@ -55,8 +55,20 @@ test("enabled plugin views appear as Home sidebar shortcuts and route OpenUI act
   await shortcut.click();
   const host = page.locator('[data-plugin-view="product-dashboard:overview"]');
   await expect(host).toBeVisible();
+  await expect(page.getByText("Not Found")).toHaveCount(0);
   await expect(host).toContainText("Live plugin dashboard");
   await expect(host).toContainText("12");
+
+  // Main column stays beside the sidebar, not pushed below a router Not Found node.
+  const [sideBox, pageBox] = await Promise.all([
+    page.locator("#side").boundingBox(),
+    page.locator(".pluginview-page").boundingBox(),
+  ]);
+  expect(sideBox).not.toBeNull();
+  expect(pageBox).not.toBeNull();
+  expect(pageBox!.x).toBeGreaterThanOrEqual(sideBox!.x + sideBox!.width - 2);
+  expect(pageBox!.y).toBeLessThan(120);
+  expect(pageBox!.width).toBeGreaterThan(500);
 
   await expect.poll(() => page.evaluate(() =>
     window.__navigation.calls()

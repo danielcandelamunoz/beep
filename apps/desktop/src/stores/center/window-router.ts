@@ -8,15 +8,9 @@ declare module "@tanstack/history" {
 const MAX_PAGES = 100;
 const paths = { home: "/", pane: "/pane", projects: "/projects", providers: "/providers", instructions: "/instructions", terminals: "/terminals", timeline: "/timeline", plugin: "/plugin" } satisfies Record<ViewName, string>;
 const root = createRootRoute();
-const routeTree = root.addChildren([
-  createRoute({ getParentRoute: () => root, path: paths.home }),
-  createRoute({ getParentRoute: () => root, path: paths.pane }),
-  createRoute({ getParentRoute: () => root, path: paths.projects }),
-  createRoute({ getParentRoute: () => root, path: paths.providers }),
-  createRoute({ getParentRoute: () => root, path: paths.instructions }),
-  createRoute({ getParentRoute: () => root, path: paths.terminals }),
-  createRoute({ getParentRoute: () => root, path: paths.timeline }),
-]);
+const routeTree = root.addChildren(
+  Object.values(paths).map(path => createRoute({ getParentRoute: () => root, path })),
+);
 
 type ParsedHistoryState = HistoryLocation["state"];
 interface Entry { path: string; state: ParsedHistoryState }
