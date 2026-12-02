@@ -767,7 +767,7 @@ export async function startAgent() {
 export async function startAssistant(prompt: string, pick: AssistantPick, hosts: readonly AgentHost[], machine: string | null, images: readonly SentImage[] = []): Promise<Started> {
   const started = await beginAssistant(prompt, pick, hosts, machine, images);
   const resolved = resolveAssistant(pick, hosts);
-  const model = resolved.model ?? knownModels(machine, resolved.agent)?.current ?? "";
+  const model = resolved.model ?? knownModels(started.session.machine_id, resolved.agent)?.current ?? "";
   recordStartedSession(started.session, withMentions(prompt, [], images.length), images, { model, effort: resolved.effort, fast: resolved.fast ?? null }, true);
 
   return started;
