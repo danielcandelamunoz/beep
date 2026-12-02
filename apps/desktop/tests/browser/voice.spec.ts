@@ -1,59 +1,69 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openDesktop } from "./harness.ts";
+import { openVoice } from "./harness.ts";
 
-/// Stands in for `voice_start`: it sends `events` on the session's channel, then answers with `reply`
-/// or fails with `failure`. A microphone that plays a tone replaces the device.
-async function fakeVoice(page: Page, events: unknown[], failure: string | null) {
-  await page.evaluate(({ events, failure }) => {
-    navigator.mediaDevices.getUserMedia = async () => {
-      const context = new AudioContext(), tone = context.createOscillator(), out = context.createMediaStreamDestination();
-      tone.connect(out);
-      tone.start();
-      return out.stream;
-    };
-    const invoke = window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-      if (command !== "voice_start") return invoke<T>(command, args);
-      const channel = args?.onEvent;
-      if (typeof channel !== "object" || channel === null || !("onmessage" in channel)) throw new Error("no channel");
-      await invoke(command, args);
-      for (const event of events) if (typeof channel.onmessage === "function") channel.onmessage(event);
-      if (failure) throw new Error(failure);
-      return { id: "6f1d3b7e-6c55-4c1a-9a0e-3d2f1b0c9a11", inputRate: 24000, outputRate: 24000 } as T;
-    };
-  }, { events, failure });
-}
+const calls = (page: Page) => page.evaluate(() => window.__navigation.calls());
+const called = async (page: Page, command: string) => (await calls(page)).some(call => call.command === command);
 
-test("a missing key shows how to add it and Esc closes the overlay", async ({ page }) => {
-  await openDesktop(page);
-  await fakeVoice(page, [{ kind: "missing_key", provider: "openai" }], "Add your OpenAI API key in Settings first.");
-  await page.getByRole("button", { name: "Voice" }).click();
-  const overlay = page.getByRole("dialog", { name: "Voice" });
-  await expect(overlay.getByText("Add an OpenAI key in Settings.")).toBeVisible();
-  expect(await overlay.ariaSnapshot()).toMatchSnapshot("voice-missing-key.txt");
-  await page.keyboard.press("Escape");
-  await expect(overlay).toHaveCount(0);
+test("a missing key shows how to add it and Open Keys goes to Settings", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "missing_key", provider: "openai" }], failure: "Add your OpenAI API key in Settings first." });
+  const card = page.getByRole("dialog", { name: "Voice" });
+  await expect(card.getByText("Add an OpenAI key in Settings.")).toBeVisible();
+  expect(await card.ariaSnapshot()).toMatchSnapshot("voice-missing-key.txt");
+  await card.getByRole("button", { name: "Open Keys" }).click();
+  await expect.poll(() => called(page, "voice_orb_keys")).toBe(true);
 });
 
-test("Open Keys leaves the overlay for Settings", async ({ page }) => {
-  await openDesktop(page);
-  await fakeVoice(page, [{ kind: "missing_key", provider: "openai" }], "Add your OpenAI API key in Settings first.");
-  await page.getByRole("button", { name: "Voice" }).click();
-  const overlay = page.getByRole("dialog", { name: "Voice" });
-  await overlay.getByRole("button", { name: "Open Keys" }).click();
-  await expect(overlay).toHaveCount(0);
-  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+test("a live session shows what is heard and End closes the window", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "ready" }, { kind: "user_text", text: "how is beep doing", done: true }], failure: null });
+  const card = page.getByRole("dialog", { name: "Voice" });
+  await expect(card.getByText("how is beep doing")).toBeVisible();
+  await expect(card.getByText("Listening")).toBeVisible();
+  expect(await card.ariaSnapshot()).toMatchSnapshot("voice-listening.txt");
+  await card.getByRole("button", { name: "End" }).click();
+  await expect.poll(() => called(page, "voice_stop")).toBe(true);
+  await expect.poll(() => called(page, "voice_orb_close")).toBe(true);
 });
 
-test("a live session shows what is heard", async ({ page }) => {
-  await openDesktop(page);
-  await fakeVoice(page, [{ kind: "ready" }, { kind: "user_text", text: "how is beep doing", done: true }], null);
-  await page.getByRole("button", { name: "Voice" }).click();
-  const overlay = page.getByRole("dialog", { name: "Voice" });
-  await expect(overlay.getByText("how is beep doing")).toBeVisible();
-  await expect(overlay.getByText("Listening")).toBeVisible();
-  expect(await overlay.ariaSnapshot()).toMatchSnapshot("voice-listening.txt");
-  await page.keyboard.press("Escape");
-  await expect(overlay).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.__navigation.calls().some(call => call.command === "voice_stop"))).toBe(true);
+test("the card drags the window, but a button does not", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "ready" }], failure: null });
+  const card = page.getByRole("dialog", { name: "Voice" });
+  await expect(card.getByText("Listening")).toBeVisible();
+
+  await card.getByText("Listening").hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(async () => (await calls(page)).filter(call => call.command === "startDragging").length).toBe(1);
+
+  await card.getByRole("button", { name: "Mute" }).hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  expect((await calls(page)).filter(call => call.command === "startDragging")).toHaveLength(1);
+});
+
+test("the window is sized to the card", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "ready" }, { kind: "user_text", text: "how is beep doing", done: true }], failure: null });
+  const card = page.getByRole("dialog", { name: "Voice" });
+  await expect(card.getByText("how is beep doing")).toBeVisible();
+  const height = await card.evaluate(el => el instanceof HTMLElement ? el.offsetHeight : 0);
+  await expect.poll(async () => {
+    const fits = (await calls(page)).filter(call => call.command === "voice_orb_fit");
+    const last = fits.at(-1)?.args.height;
+    return typeof last === "number" && last >= height + 48;
+  }).toBe(true);
+});
+
+test("a clean close of the session closes the window", async ({ page }) => {
+  await openVoice(page, { events: [{ kind: "ready" }, { kind: "closed" }], failure: null });
+  await expect.poll(() => called(page, "voice_orb_close")).toBe(true);
+});
+
+test("a pick switches the chat the assistant tool talks to", async ({ page }) => {
+  const chat = { machine_id: "build-box", agent: "codex", session: "chat-one" };
+  await page.addInitScript(value => localStorage.setItem("beep.voice.chats", JSON.stringify([value])), chat);
+  await openVoice(page, { events: [{ kind: "ready" }], failure: null });
+  await expect(page.getByRole("dialog", { name: "Voice" }).getByText("Listening")).toBeVisible();
+
+  await page.evaluate(() => window.__navigation.emit("voice-pick", 1));
+  await page.evaluate(() => window.__voiceChannel.onmessage({ kind: "tool_call", callId: "call-1", name: "ask_assistant", arguments: { request: "how is it going" } }));
+  await expect.poll(async () => (await calls(page)).some(call => call.command === "agent_view" && call.args.session === chat.session)).toBe(true);
 });

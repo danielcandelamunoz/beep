@@ -9,7 +9,7 @@ import { invoke, listen } from "../../ui/tauri.ts";
 /// Whether the voice window is open, as Rust tells it.
 const orbOpen = createStore<{ open: boolean }>(() => ({ open: false }));
 
-void invoke<boolean>("voice_orb_shown").then(open => orbOpen.setState({ open })).catch(() => {});
+void invoke<boolean>("voice_orb_shown").then(open => orbOpen.setState({ open: open === true })).catch(() => {});
 void listen<boolean>("voice-orb", ({ payload }) => orbOpen.setState({ open: payload === true }));
 
 export const orbShown = () => orbOpen.getState().open;

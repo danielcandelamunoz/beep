@@ -62,7 +62,7 @@ type NativeHandler = (event: { payload: unknown }) => void;
 interface NativeBoundary {
   core: { invoke(command: string, args?: Record<string, unknown>): Promise<unknown>; Channel: new <T>() => { id: number; onmessage(message: T): void } };
   event: { listen(name: string, handler: NativeHandler): Promise<() => void> };
-  webviewWindow: { getCurrentWebviewWindow(): { label: string; listen(name: string, handler: NativeHandler): Promise<() => void> } };
+  webviewWindow: { getCurrentWebviewWindow(): { label: string; listen(name: string, handler: NativeHandler): Promise<() => void>; startDragging(): Promise<void> } };
 }
 
 export interface OutboxTestRow {
@@ -85,7 +85,7 @@ export interface OutboxHarness {
   listed(): void;
 }
 
-declare global { interface Window { __navigation: NavigationHarness; __outbox: OutboxHarness } }
+declare global { interface Window { __navigation: NavigationHarness; __outbox: OutboxHarness; __voiceChannel: { onmessage(message: unknown): void } } }
 
 export const projectName = "example/widget";
 const machine = "build-box";
@@ -162,7 +162,7 @@ export async function sessionSettled(page: Page): Promise<void> {
   }), { message: "the session's layout settles" }).toBe(true);
 }
 
-export async function openDesktop(page: Page, streaming = false, responses: Record<string, unknown> = {}, windowLabel = "center"): Promise<void> {
+async function serveDist(page: Page): Promise<void> {
   const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
   const contentTypes = new Map([[".html", "text/html"], [".js", "text/javascript"], [".css", "text/css"], [".svg", "image/svg+xml"], [".woff2", "font/woff2"]]);
   await page.route("https://app.test/**", async route => {
@@ -173,6 +173,10 @@ export async function openDesktop(page: Page, streaming = false, responses: Reco
     try { await route.fulfill({ body: await readFile(path), contentType: contentTypes.get(extname(path)) ?? "application/octet-stream" }); }
     catch { await route.fulfill({ status: 404 }); }
   });
+}
+
+export async function openDesktop(page: Page, streaming = false, responses: Record<string, unknown> = {}, windowLabel = "center"): Promise<void> {
+  await serveDist(page);
   // Most flows here look at Home's lanes: a test of the review picks it before it opens.
   await page.addInitScript(() => {
     try { if (localStorage.getItem("beep.home.grouping") === null) localStorage.setItem("beep.home.grouping", "lanes"); }
@@ -181,6 +185,35 @@ export async function openDesktop(page: Page, streaming = false, responses: Reco
   await page.addInitScript(installNativeBoundary, { ...fixture, streaming, responses, windowLabel });
   await page.goto("https://app.test/center.html");
   await page.waitForFunction(() => window.__navigation.ready());
+}
+
+/// Opens the voice window's page. `voice.events` are what `voice_start` sends on the session's channel
+/// (kept as `window.__voiceChannel`), then it answers, or fails with `voice.failure`. A microphone that
+/// plays a tone replaces the device. The stand-in patches `invoke` before the page starts its session.
+export async function openVoice(page: Page, voice: { events: unknown[]; failure: string | null }, responses: Record<string, unknown> = {}): Promise<void> {
+  await serveDist(page);
+  await page.addInitScript(installNativeBoundary, { ...fixture, streaming: false, responses, windowLabel: "voice" });
+  await page.addInitScript(({ events, failure }) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext(), tone = context.createOscillator(), out = context.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      return out.stream;
+    };
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command !== "voice_start") return invoke<T>(command, args);
+      const channel = args?.onEvent;
+      if (typeof channel !== "object" || channel === null || !("onmessage" in channel)) throw new Error("no channel");
+      Object.defineProperty(window, "__voiceChannel", { value: channel, configurable: true });
+      await invoke(command, args);
+      for (const event of events) if (typeof channel.onmessage === "function") channel.onmessage(event);
+      if (failure) throw new Error(failure);
+      return { id: "6f1d3b7e-6c55-4c1a-9a0e-3d2f1b0c9a11", inputRate: 24000, outputRate: 24000 } as T;
+    };
+  }, voice);
+  await page.goto("https://app.test/voice.html");
+  await expect(page.getByRole("dialog", { name: "Voice" })).toBeVisible();
 }
 
 function installNativeBoundary(data: Fixture & { responses: Record<string, unknown>; windowLabel: string }): void {
@@ -349,7 +382,7 @@ function installNativeBoundary(data: Fixture & { responses: Record<string, unkno
       registered.add(handler);
       return () => { registered.delete(handler); };
     } },
-    webviewWindow: { getCurrentWebviewWindow: () => ({ label: data.windowLabel, listen: (name, handler) => boundary.event.listen(name, handler) }) },
+    webviewWindow: { getCurrentWebviewWindow: () => ({ label: data.windowLabel, listen: (name, handler) => boundary.event.listen(name, handler), startDragging: async () => { calls.push({ command: "startDragging", args: {} }); } }) },
   };
   Object.defineProperty(window, "__TAURI__", { value: boundary });
   // The callbacks Rust's channel messages call; nothing here sends any.

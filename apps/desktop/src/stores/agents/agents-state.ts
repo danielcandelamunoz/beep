@@ -9,7 +9,7 @@ import { preloadModels } from "./model-store.ts";
 import type { CheckoutPick } from "./agentpick.ts";
 import type { Attached, OutboxRow } from "./agentqueue.ts";
 import { type Link, LINKED } from "./reconnect-state.ts";
-import { type AgentReturn } from "../bar/core.ts";
+import type { AgentReturn } from "../bar/core.ts";
 import type { AgentQuestion } from "./running-state.ts";
 import { AGENT_ACTIVE, TAKEOVER } from "./sessionmenu-state.ts";
 import { transcriptKey, transcripts } from "./transcript-cache-state.ts";
