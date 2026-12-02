@@ -11,7 +11,7 @@ import type { ViewName } from "../../stores/center/state.ts";
 
 /// The places of the window that modules fill.
 export type ShellPart = "opening" | "sidebar" | "mobile-back" | "project-back" | "title" | "date" | "scope" | "tools" | "usage" | "notices"
-  | "mobile-settings" | "home" | "home-composer" | "voice" | "voice-overlay" | "pages" | "mobile-tabs" | "palette" | "assistant" | "rail" | "timeline";
+  | "mobile-settings" | "home" | "home-composer" | "voice" | "pages" | "mobile-tabs" | "palette" | "assistant" | "rail" | "timeline";
 
 interface Shell {
   /// The view showing; null before the first.
@@ -321,7 +321,6 @@ export function CenterWindow() {
       {/* The Assistant page sets its chats beside the pane's bar, which `adoptBar` appends after them. */}
       <PaneBox />
       <PartSlot name="pages" />
-      <PartSlot name="voice-overlay" />
     </div>
     <nav className="mb-tabs" id="mb-tabs" aria-label="Sections"><PartSlot name="mobile-tabs" /></nav>
     <PartSlot name="palette" />

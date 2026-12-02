@@ -36,6 +36,9 @@ export class Playback {
   }
 
   push(pcmBase64: string): void {
+    // A window that opened without a gesture may still hold the context suspended.
+    if (this.context.state === "suspended") void this.context.resume().catch(() => {});
+
     const bytes = Uint8Array.from(atob(pcmBase64), ch => ch.charCodeAt(0));
     const view = new DataView(bytes.buffer);
     const samples = Math.floor(bytes.length / 2);

@@ -258,3 +258,8 @@ export function toolText(args: unknown, field: "request" | "answer"): string | n
   const value = args[field];
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
+
+/// Whether `n` is the number of one of the five recent chats, as a switch asks for it.
+export function isVoiceChat(n: unknown): n is 1 | 2 | 3 | 4 | 5 {
+  return n === 1 || n === 2 || n === 3 || n === 4 || n === 5;
+}

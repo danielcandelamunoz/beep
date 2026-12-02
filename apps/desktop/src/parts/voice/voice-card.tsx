@@ -1,15 +1,16 @@
-// The voice overlay: the orb, what the session is doing, the last two lines of the talk and
-// the Mute, New and End buttons. It floats at the bottom of the window while a session shows.
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { placeWindowParts } from "../center/window-root.tsx";
-import { openScreen } from "../center/nav.ts";
+// The voice card: the mound, what the session is doing, the last two lines of the talk and the
+// Mute, New and End buttons. It is the whole page of the voice window.
+import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from "react";
 import { Button } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
+import { invoke } from "../../ui/tauri.ts";
 import type { VoicePhase, VoiceProvider, VoiceView } from "../../stores/voice/voice-state.ts";
 import { Orb } from "./orb.tsx";
 import { voice } from "./voice.ts";
 
 const PROVIDER_NAMES: Record<VoiceProvider, string> = { openai: "OpenAI", gemini: "Gemini", elevenlabs: "ElevenLabs" };
+/// The window's room around the card, for its shadow, on both sides.
+const WINDOW_PADDING = 48;
 
 const useVoice = () => useSyncExternalStore(voice.subscribe, voice.view);
 
@@ -34,7 +35,7 @@ function Body({ view }: { view: VoiceView }) {
     return <>
       <p className="vo-note" role="status">{`Add an ${PROVIDER_NAMES[phase.provider]} key in Settings.`}</p>
       <div className="vo-row">
-        <Button look="primary" onClick={() => { voice.close(); openScreen({ screen: "settings", section: "creds" }); }}>Open Keys</Button>
+        <Button look="primary" onClick={() => void invoke("voice_orb_keys")}>Open Keys</Button>
         <Button onClick={voice.close}>End</Button>
       </div>
     </>;
@@ -63,36 +64,27 @@ function Body({ view }: { view: VoiceView }) {
   </>;
 }
 
-export function VoiceOverlay() {
+export function VoiceCard() {
   const view = useVoice();
   const box = useRef<HTMLDivElement>(null);
-  const kind = view.phase.kind;
-  const open = kind !== "idle";
 
-  // The first button takes focus as the overlay opens or changes its buttons.
-  useEffect(() => { box.current?.querySelector("button")?.focus(); }, [kind]);
-  // Closing hands focus back to the top bar's button.
+  // The window follows the card's height.
   useEffect(() => {
-    if (!open) return;
-    return () => document.querySelector<HTMLElement>(".vo-btn")?.focus();
-  }, [open]);
+    const root = box.current;
+    if (!root) return;
+    const observer = new ResizeObserver(() => { void invoke("voice_orb_fit", { height: Math.ceil(root.offsetHeight) + WINDOW_PADDING }); });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
 
-  if (!open) return null;
+  // The card moves the window, except where a button takes the press.
+  const drag = (e: PointerEvent) => {
+    if (e.button !== 0 || (e.target instanceof Element && e.target.closest("button"))) return;
+    void window.__TAURI__.webviewWindow.getCurrentWebviewWindow().startDragging();
+  };
 
-  return <div className="vo" ref={box} role="dialog" aria-label="Voice" data-phase={view.phase.kind}>
+  return <div className="vo" ref={box} role="dialog" aria-label="Voice" data-phase={view.phase.kind} onPointerDown={drag}>
     <Orb state={view.phase.kind} muted={view.muted} />
     <Body view={view} />
   </div>;
-}
-
-/// The top bar's Voice button: opens the overlay, or ends the session it shows.
-export function VoiceButton() {
-  const view = useVoice();
-  const on = view.phase.kind !== "idle";
-  return <Button look="quiet" className="vo-btn" aria-label="Voice" aria-pressed={on} title="Voice" onClick={() => (on ? voice.close() : void voice.open())}><Icon name="voice" /></Button>;
-}
-
-/// Puts the button in the top bar and the overlay in the window.
-export function mountVoice() {
-  placeWindowParts({ voice: <VoiceButton />, "voice-overlay": <VoiceOverlay /> });
 }

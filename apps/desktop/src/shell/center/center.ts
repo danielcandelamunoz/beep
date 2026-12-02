@@ -27,8 +27,7 @@ import type { UsageView } from "../../stores/center/usage-state.ts";
 import { mountNotices } from "../../screens/center/notices.tsx";
 import { pairing } from "../../screens/center/pairing.tsx";
 import { windowCommand } from "../../ui/windowkeys.ts";
-import { voice } from "../../parts/voice/voice.ts";
-import { mountVoice } from "../../parts/voice/voice-overlay.tsx";
+import { mountVoice, orbShown } from "../../parts/voice/voice-button.tsx";
 import { state, pagesAccount, keepPagesFile, listsChanged, sessionsChanged, sessionsDue, sessionsOf } from "../../stores/center/state.ts";
 import { draw, homeTab, jump } from "../../screens/center/home.tsx";
 import { openDetachedWindow } from "./views.tsx";
@@ -179,10 +178,10 @@ function onWindowKey(e: KeyboardEvent) {
   if (WINDOWS && e.ctrlKey && e.target instanceof Element && e.target.closest(".tm-term")) return;
   if (e.target instanceof Element && e.target.closest(".tm-term") && !isCloseKey(e) && !isNewKey(e)) return;
 
-  // Esc closes the voice overlay first.
-  if (e.key === "Escape" && voice.active() && !e.defaultPrevented) {
+  // Esc ends the voice session first.
+  if (e.key === "Escape" && orbShown() && !e.defaultPrevented) {
     e.preventDefault();
-    return voice.close();
+    return void invoke("voice_orb_close");
   }
 
   // Esc goes up one page: a project's open tile closes, then the Projects page, then Home, then its Overview tab.
@@ -201,7 +200,7 @@ function onWindowKey(e: KeyboardEvent) {
     page: currentLocation()?.view ?? null,
     project: state.picked,
     alone: windowAlone !== null,
-    voice: voice.active(),
+    voice: orbShown(),
   });
   if (!command) return;
 
@@ -215,7 +214,7 @@ function onWindowKey(e: KeyboardEvent) {
   e.preventDefault();
 
   switch (command.kind) {
-    case "voice-chat": return voice.pickChat(command.n);
+    case "voice-chat": return void invoke("voice_orb_pick", { n: command.n });
     case "history": return goHistory(command.forward);
     case "close":
       if (!closeFocusedTab()) invoke("center_close_window").catch(() => window.close());

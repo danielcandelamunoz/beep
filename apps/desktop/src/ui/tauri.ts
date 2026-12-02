@@ -34,6 +34,8 @@ interface TauriGlobal {
       /// The title bar's theme on Windows and Linux; null follows the system. Absent from the tests' stand-ins.
       setTheme?(theme: "light" | "dark" | null): Promise<void>;
       theme?(): Promise<"light" | "dark" | null>;
+      /// Hands the mouse to the system, which moves the window with it.
+      startDragging(): Promise<void>;
     };
   };
 }

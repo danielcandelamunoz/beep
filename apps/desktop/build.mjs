@@ -59,6 +59,7 @@ const options = {
   entryPoints: {
     app: "src/shell/bar/app.ts",
     center: "src/shell/center/center.ts",
+    voice: "src/shell/voice/window.tsx",
   },
   outdir: "dist",
   // Painted scenes kept as SVG files are bundled as their text.

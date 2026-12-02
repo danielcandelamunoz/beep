@@ -7,10 +7,12 @@ import { Playback } from "../../stores/voice/playback.ts";
 import { loadAssistant } from "../../stores/settings/assistant.ts";
 import { AGENT_ACTIVE, ensureAgentHosts, type AgentPage, type OpenAgent } from "../../stores/agents/agents-state.ts";
 import { openOf, where } from "../../stores/agents/conversation-state.ts";
-import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
+import { transcriptKey, transcripts, type TranscriptUpdate } from "../../stores/agents/transcript-cache-state.ts";
 import { became, isStarting, type AgentStarted } from "../../stores/agents/starting-state.ts";
-import { startAssistant } from "../session/agentnew.tsx";
-import { feed } from "../session/session-follow.ts";
+import { beginAssistant } from "../../stores/agents/assistant-start.ts";
+import { AgentFeed } from "../../stores/agents/agentfeed-state.ts";
+import { nativeFeed } from "../../stores/agents/agentfeed-native.ts";
+import { viewRead } from "../../stores/agents/older-state.ts";
 import { replyToQuestion, sendOnce } from "../../stores/agents/agentsend.ts";
 import {
   afterTool, assistantProgress, CANCELLED, namedChat, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
@@ -56,6 +58,17 @@ let view: VoiceView = { ...VOICE_IDLE };
 let run: Run | null = null;
 let chats: SessionKey[] = parseVoiceChats(localStorage.getItem(CHATS_KEY));
 const listeners = new Set<() => void>();
+
+/// Follows the chats a call watches. The window is short, so it asks for as many entries as a
+/// center window would, and a turn's tail is never cut.
+const feed = new AgentFeed<OpenAgent, TranscriptUpdate<AgentPage>>({
+  ...nativeFeed,
+  open: (o, id, receive) => nativeFeed.openWith(o, id, receive, viewRead(900)),
+  unfollowed() {},
+  receive: (o, update) => { if (!transcripts.receive(transcriptKey(o), update)) feed.drop(o); },
+  disconnected() {},
+  failed() {},
+});
 
 function show(next: VoiceView) {
   view = next;
@@ -135,6 +148,7 @@ function close() {
   const r = run;
   if (r) finish(r);
   show({ ...VOICE_IDLE, session: view.session, muted: view.muted });
+  void invoke("voice_orb_close");
 }
 
 function handle(r: Run, update: VoiceUpdate) {
@@ -173,6 +187,8 @@ function handle(r: Run, update: VoiceUpdate) {
     case "closed":
       apply(update);
       finish(r);
+      // A clean close would leave an empty card with live buttons.
+      if (view.phase.kind === "idle") void invoke("voice_orb_close");
       return;
     default:
       apply(update);
@@ -423,7 +439,7 @@ async function begin(r: Run, text: string, answer: boolean): Promise<Turn> {
   const [pick, hosts] = await Promise.all([loadAssistant(), ensureAgentHosts()]);
   if (r.chats !== epoch) throw new Error(SWITCHED);
 
-  const started = await startAssistant(text, pick, hosts, null);
+  const started = await beginAssistant(text, pick, hosts, null);
   // A start is watched as it is, so a failed one still ends the turn; watch follows it once named.
   const chat = openOf(started.session);
   if (!isStarting(chat.session)) listChat(chat);
@@ -456,8 +472,6 @@ const ENDED = "The voice session ended.";
 
 export const voice = {
   view: () => view,
-  /// The overlay shows: a session is starting, running or has something to tell.
-  active: () => view.phase.kind !== "idle",
   /// The live meters of the microphone and the speaker, for the orb.
   levels: (): { mic: AnalyserNode | null; out: AnalyserNode | null } => ({ mic: run?.mic?.level ?? null, out: run?.playback?.level ?? null }),
   subscribe(listener: () => void) {
