@@ -77,8 +77,8 @@ pub enum SessionsRequest {
         agent: String,
     },
     /// What the node finds of each coding agent harness it knows, answered with
-    /// `Harnesses`. `refresh` looks the newest versions up again instead of
-    /// using the ones found lately.
+    /// `Harnesses`. `refresh` re-runs agent detection and looks the newest
+    /// versions up again instead of reusing what was found before.
     Harnesses {
         #[serde(default)]
         refresh: bool,

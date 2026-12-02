@@ -130,16 +130,21 @@ pub(super) struct Detection {
 }
 
 impl Detection {
-    fn record(&mut self, known: &'static Known, launch: Option<Launch>, home: Option<&Path>) {
+    fn record(
+        &mut self,
+        known: &'static Known,
+        launch: Option<Launch>,
+        find: &dyn Fn(&str) -> Option<PathBuf>,
+    ) {
         match launch {
-            Some(Launch::Ready(kind)) => self.kinds.push(anchored(kind, home)),
+            Some(Launch::Ready(kind)) => self.kinds.push(anchored(kind, find)),
             Some(Launch::ViaNpx(kind)) => {
                 self.lacking.push(known);
-                self.kinds.push(anchored(kind, home));
+                self.kinds.push(anchored(kind, find));
             }
             Some(Launch::OnOwnNode(kind)) => {
                 self.on_own_node.push(known.name);
-                self.kinds.push(beside_cli(kind, known, home));
+                self.kinds.push(beside_cli(kind, known, find));
             }
             Some(Launch::Direct(kind)) => {
                 self.lacking.push(known);
@@ -175,7 +180,18 @@ impl Detection {
 /// `detect` without the logging.
 pub(super) fn detection(extra: &[AgentKind], node_dir: Option<&Path>) -> Detection {
     let home = dirs::home_dir();
-    let found = |program: &str| locate::find(program, home.as_deref()).is_some();
+    let find = |program: &str| locate::find(program, home.as_deref());
+    detection_with(extra, node_dir, &find, true)
+}
+
+/// `detection` with program lookup supplied by the caller.
+pub(super) fn detection_with(
+    extra: &[AgentKind],
+    node_dir: Option<&Path>,
+    find: &dyn Fn(&str) -> Option<PathBuf>,
+    include_wsl: bool,
+) -> Detection {
+    let found = |program: &str| find(program).is_some();
     let mut detection = Detection {
         kinds: Vec::new(),
         lacking: Vec::new(),
@@ -188,19 +204,21 @@ pub(super) fn detection(extra: &[AgentKind], node_dir: Option<&Path>) -> Detecti
         // An outdated adapter of the node's own runs until its new one is in.
         let outdated = own.as_ref().is_some_and(|own| !own.current)
             && matches!(launch, Some(Launch::OnOwnNode(_)));
-        detection.record(known, launch, home.as_deref());
+        detection.record(known, launch, find);
 
         if outdated {
             detection.lacking.push(known);
         }
     }
 
-    let wsl: Vec<AgentKind> = KNOWN
-        .iter()
-        .filter(|known| !detection.kinds.iter().any(|kind| kind.name == known.name))
-        .filter_map(in_wsl_kind)
-        .collect();
-    detection.kinds.extend(wsl);
+    if include_wsl {
+        let wsl: Vec<AgentKind> = KNOWN
+            .iter()
+            .filter(|known| !detection.kinds.iter().any(|kind| kind.name == known.name))
+            .filter_map(in_wsl_kind)
+            .collect();
+        detection.kinds.extend(wsl);
+    }
 
     for kind in extra {
         detection.kinds.retain(|known| known.name != kind.name);
@@ -270,15 +288,15 @@ fn env(known: &Known) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// `kind` set to start the program where `locate` found it when `PATH` does
+/// `kind` set to start the program where `find` located it when `PATH` does
 /// not have it, with that folder in front of the agent's own `PATH` so what
 /// it starts (`node`, the agent's CLI) is found beside it.
-fn anchored(mut kind: AgentKind, home: Option<&Path>) -> AgentKind {
+fn anchored(mut kind: AgentKind, find: &dyn Fn(&str) -> Option<PathBuf>) -> AgentKind {
     if which::which(&kind.program).is_ok() {
         return kind;
     }
 
-    let Some(path) = locate::find(&kind.program, home) else {
+    let Some(path) = find(&kind.program) else {
         return kind;
     };
     log::info!("{} found at {}", kind.name, path.display());
@@ -292,9 +310,13 @@ fn anchored(mut kind: AgentKind, home: Option<&Path>) -> AgentKind {
 
 /// `kind`, which runs on the node's own `node`, with that Node and the
 /// agent's CLI first on its `PATH`: the adapter starts both.
-fn beside_cli(mut kind: AgentKind, known: &Known, home: Option<&Path>) -> AgentKind {
+fn beside_cli(
+    mut kind: AgentKind,
+    known: &Known,
+    find: &dyn Fn(&str) -> Option<PathBuf>,
+) -> AgentKind {
     let node = PathBuf::from(&kind.program);
-    let cli = locate::find(known.cli, home);
+    let cli = find(known.cli);
     let mut programs = vec![node.as_path()];
     programs.extend(cli.as_deref());
     if let Some(with) = locate::path_with(&programs) {

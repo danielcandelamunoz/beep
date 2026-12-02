@@ -100,6 +100,8 @@ pub async fn serve(
     let mcp = tools::bind(&state.dir);
     let parts = Parts {
         kinds: detect(&state.agents, Some(provision.dir())),
+        node_dir: Some(state.dir.clone()),
+        extra_agents: state.agents.clone(),
         launch: mcp.as_ref().map(tools::Socket::launch),
         skills_dir: crate::machine::provision::skills_dir(),
         folders: shared.clone(),

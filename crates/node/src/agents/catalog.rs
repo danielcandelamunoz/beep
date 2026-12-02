@@ -129,10 +129,19 @@ impl Installs {
     }
 }
 
+/// Runs agent detection and returns what it found.
+pub(super) type Detector = Arc<dyn Fn() -> Detection + Send + Sync>;
+
 #[derive(Default)]
 pub struct Catalog {
     /// The agents it can start, replaced when detection finds others.
     pub(super) kinds: watch::Sender<Arc<Vec<AgentKind>>>,
+    /// Runs agent detection again; `None` for a catalog with a fixed list of
+    /// agents, as in tests.
+    pub(super) detector: Mutex<Option<Detector>>,
+    /// Serializes detection passes so an older detection never overwrites a
+    /// newer one.
+    pub(super) detecting: crate::AsyncMutex<()>,
     /// The adapters the node installs itself.
     pub(super) adapters: Installs,
     /// The models each agent offers, found lately.
@@ -156,15 +165,27 @@ pub struct Catalog {
 impl Catalog {
     pub(crate) fn new(
         kinds: Vec<AgentKind>,
+        node_dir: Option<PathBuf>,
+        extra_agents: Vec<AgentKind>,
         mcp: Option<Arc<Launch>>,
         skills_dir: Option<PathBuf>,
     ) -> Self {
+        let detector = node_dir.map(|dir| Self::host_detector(dir, extra_agents));
         Self {
             kinds: watch::Sender::new(Arc::new(kinds)),
+            detector: Mutex::new(detector),
             mcp,
             skills_dir,
             ..Self::default()
         }
+    }
+
+    pub(super) fn host_detector(node_dir: PathBuf, extra: Vec<AgentKind>) -> Detector {
+        Arc::new(move || super::kinds::detection(&extra, Some(&node_dir)))
+    }
+
+    pub(super) fn set_detector(&self, node_dir: PathBuf, extra: Vec<AgentKind>) {
+        *crate::lock(&self.detector) = Some(Self::host_detector(node_dir, extra));
     }
 
     /// The CLI of agent `name`, with `args`, as a plan read starts it: signed
@@ -192,9 +213,20 @@ impl Catalog {
 
     /// What this node finds of each agent harness it knows.
     pub(super) async fn harnesses(&self, refresh: bool) -> HarnessReport {
-        let kinds = watched::read_sent(&self.kinds, Clone::clone);
+        self.harnesses_with(refresh, harnesses::find).await
+    }
 
-        harnesses::report(&kinds, &self.settings, &self.latest, refresh).await
+    pub(super) async fn harnesses_with(
+        &self,
+        refresh: bool,
+        find: impl Fn(&str) -> Option<PathBuf> + Sync,
+    ) -> HarnessReport {
+        if refresh {
+            self.redetect().await;
+        }
+        let kinds = self.kinds();
+
+        harnesses::report_with(&kinds, &self.settings, &self.latest, refresh, find).await
     }
 
     /// Applies the saved Beep instructions to sessions started or resumed from now on.
@@ -214,8 +246,9 @@ impl Catalog {
         self.settled.send_replace(true);
     }
 
-    /// Takes the agents a new detection found, when they differ.
-    pub(super) fn set_kinds(&self, kinds: Vec<AgentKind>) {
+    /// Takes the agents a new detection found, when they differ. Returns
+    /// whether the list changed.
+    pub(super) fn set_kinds(&self, kinds: Vec<AgentKind>) -> bool {
         let changed = self.kinds.send_if_modified(|current| {
             if **current == kinds {
                 return false;
@@ -230,6 +263,8 @@ impl Catalog {
             });
             log::info!("coding agents now: {}", names.join(", "));
         }
+
+        changed
     }
 
     /// Readies what `kind` reads before it starts: for flsh, the user's

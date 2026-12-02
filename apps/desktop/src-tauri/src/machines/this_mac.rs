@@ -62,6 +62,7 @@ impl Machine {
         let mcp = async_runtime::block_on(async { tools::bind(dir) });
         let parts = Parts {
             kinds: detect(&[], Some(dir)),
+            node_dir: Some(dir.to_path_buf()),
             launch: mcp.as_ref().map(Socket::launch),
             skills_dir: provision::skills_dir(),
             search: Some(dir.join("search.sqlite")),

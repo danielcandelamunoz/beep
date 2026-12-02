@@ -5,7 +5,7 @@
 use super::{
     adapters::{install, layout},
     catalog::{Catalog, Install},
-    kinds::{self, AgentKind, Detection},
+    kinds::{AgentKind, Detection},
 };
 use crate::{known::Known, status::Agent};
 use beep_proto::node::AdapterInstall;
@@ -32,10 +32,11 @@ impl Catalog {
         node_dir: PathBuf,
         extra: Vec<AgentKind>,
     ) -> AbortOnDropHandle<()> {
+        self.set_detector(node_dir.clone(), extra);
         let catalog = self.clone();
         AbortOnDropHandle::new(tokio::spawn(async move {
             loop {
-                catalog.keep_adapters(&node_dir, &extra).await;
+                catalog.keep_adapters(&node_dir).await;
                 tokio::select! {
                     () = tokio::time::sleep(RECHECK) => {}
                     () = catalog.adapters.again.notified() => {}
@@ -46,19 +47,50 @@ impl Catalog {
     }
 
     /// Records what `detection` found and sets the agents it can start;
-    /// the known agents still lacking an adapter come back.
-    fn apply(&self, detection: Detection) -> Vec<&'static Known> {
+    /// the known agents still lacking an adapter and whether the offered
+    /// agents changed come back.
+    fn apply(&self, detection: Detection) -> (Vec<&'static Known>, bool) {
         self.adapters.saw(&detection);
-        self.set_kinds(detection.kinds);
-        detection.lacking
+        let changed = self.set_kinds(detection.kinds);
+        (detection.lacking, changed)
+    }
+
+    /// Runs one detection off the async workers, updates adapter states and
+    /// offered agents, and returns any known agents still lacking an adapter.
+    pub(super) async fn detect_now(&self) -> Option<Vec<&'static Known>> {
+        let detector = crate::lock(&self.detector).clone()?;
+        let _one = self.detecting.lock().await;
+        let detection = match spawn_blocking(move || detector()).await {
+            Ok(detection) => detection,
+            Err(e) => {
+                log::warn!("detecting the coding agents failed: {e}");
+                return None;
+            }
+        };
+        let (lacking, changed) = self.apply(detection);
+
+        if changed {
+            crate::machine::env::changed();
+        }
+
+        Some(lacking)
+    }
+
+    /// Re-runs agent detection now and wakes the adapter installer if any
+    /// newly found agent lacks an adapter.
+    pub(crate) async fn redetect(&self) {
+        if let Some(lacking) = self.detect_now().await
+            && !lacking.is_empty()
+        {
+            self.adapters.again.notify_one();
+        }
     }
 
     /// One detection, and the installs it calls for, one at a time.
-    async fn keep_adapters(&self, node_dir: &Path, extra: &[AgentKind]) {
-        let Some(detection) = detect(node_dir, extra).await else {
+    async fn keep_adapters(&self, node_dir: &Path) {
+        let Some(lacking) = self.detect_now().await else {
             return;
         };
-        let lacking = self.apply(detection);
 
         if lacking.is_empty() {
             return;
@@ -78,10 +110,7 @@ impl Catalog {
                         installed.script.display()
                     );
                     self.adapters.set(known.name, Install::Done);
-
-                    if let Some(after) = detect(node_dir, extra).await {
-                        self.apply(after);
-                    }
+                    self.detect_now().await;
                 }
                 Err(e) => {
                     log::warn!(
@@ -127,20 +156,6 @@ impl Catalog {
     /// Changes each time an adapter install starts, ends or is forgotten.
     pub(crate) fn adapters_changed(&self) -> watch::Receiver<BTreeMap<&'static str, Install>> {
         self.adapters.states.subscribe()
-    }
-}
-
-/// `kinds::detection` off the async workers: it looks on disk.
-async fn detect(node_dir: &Path, extra: &[AgentKind]) -> Option<Detection> {
-    let node_dir = node_dir.to_owned();
-    let extra = extra.to_vec();
-
-    match spawn_blocking(move || kinds::detection(&extra, Some(&node_dir))).await {
-        Ok(detection) => Some(detection),
-        Err(e) => {
-            log::warn!("detecting the coding agents failed: {e}");
-            None
-        }
     }
 }
 

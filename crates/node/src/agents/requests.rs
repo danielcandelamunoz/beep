@@ -553,6 +553,7 @@ pub async fn serve_sessions(
         SessionsRequest::UpdateHarness { agent } => {
             match harnesses::update(&agents.catalog.kinds(), &agents.catalog.latest, &agent).await {
                 Ok(()) => {
+                    agents.catalog.redetect().await;
                     agents.catalog.install_adapters_now();
                     crate::machine::env::changed();
                     SessionsReply::Harnesses {

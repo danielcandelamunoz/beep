@@ -392,6 +392,10 @@ struct Found {
 
 /// The harnesses Beep knows, then any other `kinds` holds.
 fn found(kinds: &[AgentKind]) -> Vec<Found> {
+    found_with(kinds, &find)
+}
+
+fn found_with(kinds: &[AgentKind], locate: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<Found> {
     let known = HARNESSES.iter().map(|harness| harness.agent);
     let extra = kinds
         .iter()
@@ -401,7 +405,7 @@ fn found(kinds: &[AgentKind]) -> Vec<Found> {
         .chain(extra)
         .map(|agent| Found {
             agent: agent.to_owned(),
-            cli: find(agent),
+            cli: locate(agent),
             kind: kinds.iter().find(|kind| kind.name == agent).cloned(),
         })
         .collect()
@@ -420,14 +424,18 @@ fn adapter_package(agent: &str) -> Option<&'static str> {
 
 /// The commands that install `found` when it is missing and update it
 /// after, in the order to try them.
-fn update_steps(found: &Found, npm: &install::Npm) -> Vec<install::Step> {
+fn update_steps(
+    found: &Found,
+    npm: &install::Npm,
+    locate: &dyn Fn(&str) -> Option<PathBuf>,
+) -> Vec<install::Step> {
     // Its ACP adapter goes along when npm installed that too.
     let npm_adapter = adapter_package(&found.agent).filter(|_| {
         found
             .kind
             .as_ref()
             .filter(|kind| kind.program != "npx")
-            .and_then(|kind| find(&kind.program))
+            .and_then(|kind| locate(&kind.program))
             .is_some_and(|bin| {
                 install::method(&found.agent, &bin, npm) == Some(install::Method::Npm)
             })
@@ -457,11 +465,12 @@ fn npm_packages(found: &[Found]) -> Vec<&'static str> {
 /// What the node finds of every harness, with the newest versions and
 /// sign-in status looked up again when `refresh` says so or the cached
 /// report is stale.
-pub(super) async fn report(
+pub(super) async fn report_with(
     kinds: &[AgentKind],
     settings: &Settings,
     latest: &Latest,
     refresh: bool,
+    locate: impl Fn(&str) -> Option<PathBuf> + Sync,
 ) -> HarnessReport {
     let key = ReportKey::of(kinds, settings);
 
@@ -475,7 +484,7 @@ pub(super) async fn report(
         return cached;
     }
 
-    let found = found(kinds);
+    let found = found_with(kinds, &locate);
     let npm = latest.npm().await;
     let packages = npm_packages(&found);
     let flsh_installed = found
@@ -496,7 +505,8 @@ pub(super) async fn report(
         futures::future::join_all(found.iter().map(|found| info(
             found,
             settings.get(&found.agent),
-            &npm
+            &npm,
+            &locate,
         )))
     );
     let harnesses = harnesses
@@ -522,8 +532,15 @@ pub(super) async fn report(
 
 /// One harness as the node finds it, its sign-in read with `config`'s
 /// home and env vars.
-async fn info(found: &Found, config: Option<HarnessConfig>, npm: &install::Npm) -> HarnessInfo {
-    let install = update_steps(found, npm).first().map(ToString::to_string);
+async fn info(
+    found: &Found,
+    config: Option<HarnessConfig>,
+    npm: &install::Npm,
+    locate: &(dyn Fn(&str) -> Option<PathBuf> + Sync),
+) -> HarnessInfo {
+    let install = update_steps(found, npm, locate)
+        .first()
+        .map(ToString::to_string);
     let Some(cli) = &found.cli else {
         return HarnessInfo {
             agent: found.agent.clone(),
@@ -538,7 +555,7 @@ async fn info(found: &Found, config: Option<HarnessConfig>, npm: &install::Npm) 
         .as_deref()
         .and_then(parse_version);
     let program = found.kind.as_ref().map(|kind| {
-        find(&kind.program).map_or_else(|| kind.program.clone(), |p| p.display().to_string())
+        locate(&kind.program).map_or_else(|| kind.program.clone(), |p| p.display().to_string())
     });
     let base = found.kind.clone().unwrap_or_else(|| AgentKind {
         name: found.agent.clone(),
@@ -648,7 +665,7 @@ pub(super) async fn update(kinds: &[AgentKind], latest: &Latest, agent: &str) ->
         .into_iter()
         .find(|found| found.agent == agent)
         .with_context(|| format!("this node knows no agent {agent}"))?;
-    let steps = update_steps(&found, &latest.npm().await);
+    let steps = update_steps(&found, &latest.npm().await, &find);
     let result = install::run(&install::Processes, agent, &steps, UPDATE_TIMEOUT).await;
     latest.invalidate_report();
     result

@@ -85,7 +85,9 @@ fn npx_fallback_is_offered_while_the_direct_adapter_is_installed() {
         lacking: Vec::new(),
         on_own_node: Vec::new(),
     };
-    detection.record(codex, launch(codex, &has(&["codex", "npx"]), None), None);
+    detection.record(codex, launch(codex, &has(&["codex", "npx"]), None), &|_| {
+        None
+    });
     assert_eq!(detection.kinds.len(), 1);
     assert_eq!(detection.kinds[0].program, "npx");
     assert_eq!(detection.lacking.len(), 1);

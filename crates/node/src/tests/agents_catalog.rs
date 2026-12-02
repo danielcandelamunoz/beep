@@ -139,7 +139,119 @@ fn auto_picks_what_the_desktop_picks_from_the_catalog_alone() {
     };
     let picked = beep_mesh::machine::pick_agent(&host, None).expect("an agent is picked");
 
-    let catalog = Catalog::new(kinds, None, None);
+    let catalog = Catalog::new(kinds, None, Vec::new(), None, None);
 
     assert_eq!(catalog.auto_harness().map(|kind| kind.name), Some(picked));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn refreshing_harnesses_detects_a_harness_installed_while_running() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin_dir = tempfile::tempdir().expect("a temp bin folder");
+    let node_dir = tempfile::tempdir().expect("a temp node folder");
+    let bin = bin_dir.path().to_path_buf();
+    let find_in_bin = move |program: &str| {
+        let candidate = bin.join(program);
+        candidate.is_file().then_some(candidate)
+    };
+    let extra = vec![kind("custom")];
+    let detector_bin = bin_dir.path().to_path_buf();
+    let detector_node = node_dir.path().to_path_buf();
+    let detector_extra = extra.clone();
+    let detector: Detector = Arc::new(move || {
+        let find = |program: &str| {
+            let candidate = detector_bin.join(program);
+            candidate.is_file().then_some(candidate)
+        };
+        super::super::kinds::detection_with(&detector_extra, Some(&detector_node), &find, false)
+    });
+
+    let initial = detector();
+    let catalog = Catalog::new(initial.kinds, None, Vec::new(), None, None);
+    *crate::lock(&catalog.detector) = Some(detector);
+
+    let before = catalog.harnesses_with(false, &find_in_bin).await;
+    let hermes_before = before
+        .harnesses
+        .iter()
+        .find(|info| info.agent == "hermes")
+        .expect("hermes in report");
+    assert!(!hermes_before.installed);
+    assert!(!hermes_before.runnable);
+    assert!(catalog.named("hermes").is_none());
+    assert!(!catalog.offers().iter().any(|offer| offer == "hermes/1"));
+
+    let mut changed = catalog.kinds_changed();
+    watched::read_and_update(&mut changed, |_| ());
+
+    // Install hermes while the node is running.
+    let cli = bin_dir.path().join("hermes");
+    std::fs::write(&cli, "#!/bin/sh\necho 'hermes 1.2.3'\n").expect("write hermes");
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("chmod hermes");
+
+    // Non-refresh read uses the cached report and does not re-detect.
+    let cached = catalog.harnesses_with(false, &find_in_bin).await;
+    let hermes_cached = cached
+        .harnesses
+        .iter()
+        .find(|info| info.agent == "hermes")
+        .expect("hermes in cached report");
+    assert!(!hermes_cached.runnable);
+    assert!(!changed.has_changed().unwrap());
+    assert!(catalog.named("hermes").is_none());
+
+    // Refresh re-runs detection, updates the offered list, and reports it runnable.
+    let after = catalog.harnesses_with(true, &find_in_bin).await;
+    let hermes_after = after
+        .harnesses
+        .iter()
+        .find(|info| info.agent == "hermes")
+        .expect("hermes in refreshed report");
+    assert!(hermes_after.installed);
+    assert!(hermes_after.runnable);
+    assert_eq!(hermes_after.version.as_deref(), Some("1.2.3"));
+    assert!(hermes_after.program.is_some());
+    assert!(changed.has_changed().unwrap());
+    assert!(catalog.named("hermes").is_some());
+    assert!(catalog.named("custom").is_some());
+    assert!(catalog.offers().iter().any(|offer| offer == "hermes/1"));
+}
+
+#[tokio::test]
+async fn redetect_wakes_adapter_install_when_a_new_harness_lacks_an_adapter() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let installed = Arc::new(AtomicBool::new(false));
+    let seen = installed.clone();
+    let detector: Detector = Arc::new(move || {
+        let has_pi = seen.load(Ordering::SeqCst);
+        let find = |program: &str| (has_pi && program == "pi").then(|| PathBuf::from("/bin/pi"));
+        super::super::kinds::detection_with(&[], None, &find, false)
+    });
+
+    let catalog = Catalog::new(Vec::new(), None, Vec::new(), None, None);
+    *crate::lock(&catalog.detector) = Some(detector);
+
+    // Nothing installed yet: redetect does not wake adapter install.
+    catalog.redetect().await;
+    assert!(
+        tokio::time::timeout(
+            std::time::Duration::from_millis(20),
+            catalog.adapters.again.notified(),
+        )
+        .await
+        .is_err()
+    );
+
+    // Install pi without its adapter: redetect wakes the adapter installer.
+    installed.store(true, Ordering::SeqCst);
+    catalog.redetect().await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        catalog.adapters.again.notified(),
+    )
+    .await
+    .expect("adapter installer woken for pi");
 }

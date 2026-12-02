@@ -250,6 +250,10 @@ pub struct Agents {
 pub struct Parts {
     /// The agents it can start.
     pub kinds: Vec<AgentKind>,
+    /// The node's folder, for its own adapters when detecting agents again.
+    pub node_dir: Option<PathBuf>,
+    /// The extra agents from `node.toml`, kept when detecting agents again.
+    pub extra_agents: Vec<AgentKind>,
     /// Who works in which folder here, shared with sync.
     pub occupancy: Occupancy,
     /// The mesh the node belongs to, once it does.
@@ -271,6 +275,8 @@ impl Agents {
         let sessions = Arc::new(sessions::Sessions::default());
         let catalog = Arc::new(catalog::Catalog::new(
             parts.kinds,
+            parts.node_dir,
+            parts.extra_agents,
             parts.launch,
             parts.skills_dir,
         ));
