@@ -109,11 +109,13 @@ export function OpenUiBlock({ source, streaming = false }: { source: string; str
   return (
     <div className="oui-block" data-openui={streaming ? "streaming" : "ready"}>
       <div className="oui-chrome">
-        <span className="oui-label">
-          {streaming && <Spinner dot />}
-          {streaming ? "Streaming UI" : "OpenUI"}
-        </span>
-        <div className="oui-tools">
+        {streaming && (
+          <span className="oui-label">
+            <Spinner dot />
+            Streaming UI
+          </span>
+        )}
+        <div className="oui-tools" data-active={status !== null || showSource ? "true" : undefined}>
           {status && <span className={`oui-status ${status.kind}`}>{status.text}</span>}
           <Button look="quiet" small onClick={() => setShowSource(open => !open)}>
             {showSource ? "View UI" : "Source"}

@@ -117,16 +117,8 @@ pub(crate) fn chat(image_titling: bool) -> String {
          - **Diagrams over text**: for flows, architecture, plans or status, prefer a small \
          fenced `mermaid` diagram plus a line or two over long prose or nested lists. Use plain \
          labels (no init directives, HTML, links or external resources).\n\
-         - **Interactive UI (`openui`)**: for dashboards, status cards, comparisons, tables, \
-         charts, or quick forms where clicking an action helps, emit a fenced `openui` block in \
-         OpenUI Lang (`root = Stack([...])`). Supported components: `Stack(children, dir?, gap?)`, \
-         `Grid(children, cols?)`, `Card(children)`, `Divider()`, `Heading(title, sub?)`, \
-         `Text(text, tone?)`, `Badge(text, tone?)`, `Callout(tone, text, title?)`, \
-         `Stat(label, value, detail?, tone?)`, `List(items)`, `Row(title, sub?, badge?, tone?)`, \
-         `KV(label, value, tone?)`, `Table(cols, rows)`, `BarChart(title, [Bar(label, val, prev?, tone?)])`, \
-         `Actions([Button(label, @ToAssistant(prompt), variant?)])`, and \
-         `Form(name, [Input|TextArea|Select|Toggle], submitLabel?)`. Button clicks and form submits \
-         send a follow-up message to this session.",
+         - **Interactive UI**: for status cards, tables, charts, or quick forms with clickable \
+         actions, read the `openui` skill and emit a fenced `openui` block.",
     );
 
     if image_titling {

@@ -69,12 +69,21 @@ test("openui blocks render natively in chat, follow Appearance skins, and send b
   await expect(streamingBlock).toContainText("Streaming preview");
   await expect(streamingBlock.getByRole("button", { name: "Pending action" })).toBeDisabled();
 
-  // Switching Appearance skin updates the OpenUI block surface color immediately.
-  const darkBg = await readyBlock.evaluate(el => getComputedStyle(el).backgroundColor);
+  // Switching Appearance skin updates the OpenUI component colors immediately,
+  // and tables span the full container width rather than inheriting markdown's centered max-content rule.
+  const stat = readyBlock.locator(".oui-stat").first();
+  const darkFg = await stat.evaluate(el => getComputedStyle(el).color);
   await page.evaluate(() => document.documentElement.setAttribute("data-skin", "paper"));
-  const lightBg = await readyBlock.evaluate(el => getComputedStyle(el).backgroundColor);
-  expect(lightBg).not.toEqual(darkBg);
+  const lightFg = await stat.evaluate(el => getComputedStyle(el).color);
+  expect(lightFg).not.toEqual(darkFg);
   await page.evaluate(() => document.documentElement.removeAttribute("data-skin"));
+
+  const [wrapW, tableW] = await readyBlock.evaluate(el => {
+    const wrap = el.querySelector(".oui-table-wrap");
+    const tbl = el.querySelector(".oui-table");
+    return [wrap?.getBoundingClientRect().width ?? 0, tbl?.getBoundingClientRect().width ?? 0];
+  });
+  expect(tableW).toBeGreaterThan(wrapW * 0.9);
 
   // Picker dropdown opens, Escape closes it without leaving the session, and selecting updates the value.
   const picker = readyBlock.getByRole("button", { name: /Target/ });
