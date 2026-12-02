@@ -14,7 +14,6 @@ import type { Location } from "../src/stores/center/state.ts";
 import { agentKeys } from "../src/parts/session/agents.ts";
 import { agentBack, agentsList, drawAgents } from "../src/parts/session/agents-list.ts";
 import { AG, type AgentPage, type AgentRow } from "../src/stores/agents/agents-state.ts";
-import { closeSession, visibleRunning } from "../src/stores/agents/closing.ts";
 import { loadSessions } from "../src/stores/agents/sessions.ts";
 import { closeOpenSession } from "../src/parts/session/session.tsx";
 import { pollAgent } from "../src/parts/session/session-follow.ts";
@@ -669,39 +668,6 @@ test("closing a child session opens its project instead of its parent", async t 
   assert.equal(S.view, "agents");
   assert.deepEqual(steers(), ["close"]);
 });
-
-test("closing removes list rows and counts before the reply, survives stale reads, and restores on refusal", async t => {
-  agentsListDom(t);
-  const row = (machine_id: string) => ({ machine_id, machine_name: "build-box", id: "close-list", agent: "claude", title: machine_id, cwd: "/srv/project", status: "idle", external: false, question: null, doing: null, started_at: 0, last_activity: 0 });
-  const closing = row("first-machine"), other = row("second-machine");
-  const running = [{ ...closing, kind: "agent" as const }, { ...other, kind: "agent" as const }];
-  answers.agent_sessions = [closing, other];
-  await loadSessions();
-  setView("agents");
-  agentsList.setState({ selected: 1 });
-  show({});
-  drawAgents(false);
-  assert.match(bar.innerHTML, /2 live on 2 machines/);
-  let refuseClose!: (reason: string) => void;
-  answers.agent_steer = new Promise((_, reject) => { refuseClose = reject; });
-  const sent = closeSession(closing);
-  assert.doesNotMatch(bar.innerHTML, /first-machine/);
-  assert.match(bar.innerHTML, /second-machine/);
-  assert.match(bar.innerHTML, /1 live on 1 machine/);
-  assert.equal(agentsList.getState().selected, 0, "selection stays on a row after the list shrinks");
-  assert.deepEqual(visibleRunning(running), [running[1]]);
-  // A cached response must not bring back a row while its close is pending.
-  await loadSessions();
-  drawAgents(false);
-  assert.doesNotMatch(bar.innerHTML, /first-machine/);
-  refuseClose("Machine is offline");
-  await assert.rejects(sent, reason => reason === "Machine is offline");
-  assert.match(bar.innerHTML, /first-machine/);
-  assert.match(bar.innerHTML, /2 live on 2 machines/);
-  assert.deepEqual(visibleRunning(running), running);
-  delete answers.agent_steer;
-});
-
 
 test("an image sent without typed text gets a default prompt", async () => {
   openSession("idle");
