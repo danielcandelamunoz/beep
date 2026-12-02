@@ -229,7 +229,7 @@ body.cbody
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="studio"] "Studio"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
-                  button.dskin [aria-pressed="false" data-skin-pick="glass"] "Glass"
+                  button.dskin [aria-pressed="false" data-skin-pick="glass"] "Glass dark"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="glass-clear"] "Glass clear"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)

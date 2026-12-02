@@ -20,7 +20,7 @@ export const SKINS: readonly Skin[] = [
   { id: "flashmind", name: "Flashmind", swatch: "#0d161e" },
   { id: "linear", name: "Linear", swatch: "#151617" },
   { id: "studio", name: "Studio", swatch: "#151922" },
-  { id: "glass", name: "Glass", swatch: "linear-gradient(135deg, #2b354a, #0e1118)" },
+  { id: "glass", name: "Glass dark", swatch: "linear-gradient(135deg, #2b354a, #0e1118)" },
   { id: "glass-clear", name: "Glass clear", swatch: "linear-gradient(135deg, #4b6185, #121826)" },
   { id: "classic", name: "Classic", swatch: "#1a2a23" },
   { id: "quiet", name: "Quiet", swatch: "#161b18" },

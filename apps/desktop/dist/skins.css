@@ -57,7 +57,7 @@
   --radius: 11px; --radius-sm: 8px; --ctl-h: 28px;
   --glass: blur(32px) saturate(1.85);
   --lit-edge: color-mix(in srgb, #fff 24%, transparent);
-  --glass-win: 69%; --glass-pane: 72%; --glass-card: 56%; --glass-rim: 24%;
+  --glass-win: 38%; --glass-pane: 50%; --glass-card: 44%; --glass-rim: 24%;
 }
 :root[data-skin="glass-clear"] {
   --ink: #0d111a; --surface: #131824; --elev: #1c2333; --border: #333c52; --border-hi: #556280;
@@ -67,7 +67,7 @@
   --radius: 11px; --radius-sm: 8px; --ctl-h: 28px;
   --glass: blur(36px) saturate(2);
   --lit-edge: color-mix(in srgb, #fff 34%, transparent);
-  --glass-win: 42%; --glass-pane: 48%; --glass-card: 40%; --glass-rim: 34%;
+  --glass-win: 20%; --glass-pane: 32%; --glass-card: 28%; --glass-rim: 34%;
 }
 /* Beep's look before skins: green-tinted, rounded, Rubik and Bricolage. */
 :root[data-skin="classic"] {
@@ -177,7 +177,7 @@
   --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", sans-serif;
   --radius: 11px; --radius-sm: 8px; --ctl-h: 28px;
   --glass: blur(32px) saturate(1.85);
-  --glass-win: 76%; --glass-pane: 82%; --glass-card: 66%; --glass-rim: 85%;
+  --glass-win: 44%; --glass-pane: 54%; --glass-card: 48%; --glass-rim: 85%;
   color-scheme: light;
 }
 :root[data-skin="warm"] {
