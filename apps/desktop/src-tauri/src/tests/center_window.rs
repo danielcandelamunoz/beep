@@ -163,3 +163,58 @@ fn macos_windows_keep_their_webview_layers_attached_when_occluded() {
         Some(BackgroundThrottlingPolicy::Disabled)
     );
 }
+
+#[cfg(desktop)]
+#[test]
+fn window_material_maps_glass_skins_to_liquid_glass_with_fallbacks() {
+    let parsed: Vec<WindowMaterial> =
+        serde_json::from_str(r#"["sidebar","glass","glass-clear","glass-light"]"#)
+            .expect("valid window material names");
+    assert_eq!(
+        parsed,
+        vec![
+            WindowMaterial::Sidebar,
+            WindowMaterial::Glass,
+            WindowMaterial::GlassClear,
+            WindowMaterial::GlassLight,
+        ]
+    );
+
+    let sidebar = material_effects(WindowMaterial::Sidebar);
+    assert_eq!(sidebar.effects, vec![Effect::Sidebar]);
+    assert_eq!(sidebar.state, Some(EffectState::FollowsWindowActiveState));
+    assert_eq!(material_theme(WindowMaterial::Sidebar), None);
+
+    let glass = material_effects(WindowMaterial::Glass);
+    assert_eq!(
+        glass.effects,
+        vec![Effect::LiquidGlassRegular, Effect::HudWindow]
+    );
+    assert_eq!(glass.state, Some(EffectState::Active));
+    assert_eq!(
+        material_theme(WindowMaterial::Glass),
+        Some(tauri::Theme::Dark)
+    );
+
+    let clear = material_effects(WindowMaterial::GlassClear);
+    assert_eq!(
+        clear.effects,
+        vec![Effect::LiquidGlassClear, Effect::UnderWindowBackground]
+    );
+    assert_eq!(clear.state, Some(EffectState::Active));
+    assert_eq!(
+        material_theme(WindowMaterial::GlassClear),
+        Some(tauri::Theme::Dark)
+    );
+
+    let light = material_effects(WindowMaterial::GlassLight);
+    assert_eq!(
+        light.effects,
+        vec![Effect::LiquidGlassRegular, Effect::UnderWindowBackground]
+    );
+    assert_eq!(light.state, Some(EffectState::Active));
+    assert_eq!(
+        material_theme(WindowMaterial::GlassLight),
+        Some(tauri::Theme::Light)
+    );
+}

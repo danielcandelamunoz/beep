@@ -47,6 +47,28 @@
   --radius: 10px; --radius-sm: 8px; --ctl-h: 28px;
   --label-case: none; --label-track: 0; --label-size: 12px;
 }
+/* Translucent macOS glass skins: solid base tokens keep terminals, diagrams and non-macOS
+   windows crisp, while vibrant macOS windows mix them over native glass (dist/native.css). */
+:root[data-skin="glass"] {
+  --ink: #0f1219; --surface: #151924; --elev: #1e2433; --border: #2c3344; --border-hi: #48536b;
+  --fg: #f1f4f8; --muted: #a6b0c3; --dim: #79849a; --accent: #68a8ff; --on-accent: #08101c; --hot: #fb923c;
+  --ok: #5ee6a6; --err: #f87171; --warn: #fbbf24; --link: #8cc2ff; --deep: #0b0e15;
+  --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", sans-serif;
+  --radius: 11px; --radius-sm: 8px; --ctl-h: 28px;
+  --glass: blur(32px) saturate(1.85);
+  --lit-edge: color-mix(in srgb, #fff 24%, transparent);
+  --glass-win: 69%; --glass-pane: 72%; --glass-card: 56%; --glass-rim: 24%;
+}
+:root[data-skin="glass-clear"] {
+  --ink: #0d111a; --surface: #131824; --elev: #1c2333; --border: #333c52; --border-hi: #556280;
+  --fg: #f7f9fc; --muted: #b9c5da; --dim: #8a97b0; --accent: #7cd4ff; --on-accent: #07131c; --hot: #fb923c;
+  --ok: #5ee6a6; --err: #f87171; --warn: #fbbf24; --link: #9ae0ff; --deep: #0a0e17;
+  --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", sans-serif;
+  --radius: 11px; --radius-sm: 8px; --ctl-h: 28px;
+  --glass: blur(36px) saturate(2);
+  --lit-edge: color-mix(in srgb, #fff 34%, transparent);
+  --glass-win: 42%; --glass-pane: 48%; --glass-card: 40%; --glass-rim: 34%;
+}
 /* Beep's look before skins: green-tinted, rounded, Rubik and Bricolage. */
 :root[data-skin="classic"] {
   --ink: #0A0E0C; --surface: #121916; --elev: #1A231E; --border: #243028;
@@ -148,6 +170,16 @@
   --radius: 8px; --label-size: 11px;
   color-scheme: light;
 }
+:root[data-skin="glass-light"] {
+  --ink: #f8faff; --surface: #ffffff; --elev: #eef3fb; --border: #d5deec; --border-hi: #b5c3d9;
+  --fg: #14171f; --muted: #586174; --dim: #7b8499; --accent: #007aff; --on-accent: #fff; --hot: #d97706;
+  --ok: #15803d; --err: #dc2626; --warn: #b45309; --link: #0066db; --deep: #edf2fa;
+  --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", sans-serif;
+  --radius: 11px; --radius-sm: 8px; --ctl-h: 28px;
+  --glass: blur(32px) saturate(1.85);
+  --glass-win: 76%; --glass-pane: 82%; --glass-card: 66%; --glass-rim: 85%;
+  color-scheme: light;
+}
 :root[data-skin="warm"] {
   --ink: #fbf9f6; --surface: #fffdf9; --elev: #f0ebe2; --border: #e8e1d4;
   --fg: #2b2824; --muted: #857d72; --accent: #d4524c; --on-accent: #fff; --hot: #d4524c;
@@ -155,10 +187,13 @@
   --radius: 9px;
   color-scheme: light;
 }
-:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="warm"]) {
+:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="glass-light"], [data-skin="warm"]) {
   --shade: color-mix(in srgb, var(--fg) 18%, transparent);
   --card-fill: var(--surface);
   --card-fill-hi: color-mix(in srgb, var(--fg) 4%, var(--surface));
   --lit-edge: color-mix(in srgb, var(--border-hi) 45%, transparent);
   --lit-peak: color-mix(in srgb, var(--accent) 55%, var(--surface));
+}
+:root[data-skin="glass-light"] {
+  --lit-edge: color-mix(in srgb, #fff 82%, transparent);
 }

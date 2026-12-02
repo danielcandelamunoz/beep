@@ -277,7 +277,7 @@ body.mobile :is(.bd-card .sub, .bd-card .ft, .pj-card .f, .cc-mstrip > .m > span
 body.mobile :is(.bd-lane > h4, .cc-set .dset-h, .cc-set .dsec) { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase }
 body.mobile .pj-org h3 { font-size: 12.5px; font-weight: 500; color: var(--muted) }
 body.mobile :is(.bd-card, .pj-card, .mcard, .cc-mstrip > .m, .cc-tabs, .cc-set .dbox, .cc-set .dset-box) { border-color: transparent; background: var(--lit), var(--card-fill) }
-:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="warm"]) body.mobile :is(.bd-card, .pj-card, .mcard, .cc-mstrip > .m, .cc-set .dbox, .cc-set .dset-box) { box-shadow: inset 0 0 0 1px var(--border) }
+:root:is([data-skin="paper"], [data-skin="solarized"], [data-skin="macos"], [data-skin="glass-light"], [data-skin="warm"]) body.mobile :is(.bd-card, .pj-card, .mcard, .cc-mstrip > .m, .cc-set .dbox, .cc-set .dset-box) { box-shadow: inset 0 0 0 1px var(--border) }
 body.mobile .cc-tabs { background: color-mix(in srgb, var(--fg) 4%, transparent) }
 body.mobile .cc-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--fg) 9%, transparent) }
 body.mobile .cc-view:has(.painted-art.haze) { position: relative; isolation: isolate }

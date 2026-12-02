@@ -123,3 +123,43 @@ test("Studio skin applies rounded shapes and airier spacing on desktop", async (
   });
   expect(radii).toEqual({ lane: "14px", cellBorder: "none", card: "12px", composer: "14px" });
 });
+
+test("Glass skins apply translucent surfaces and switch macOS window material", async ({ page }, info) => {
+  await openDesktop(page, false, responses);
+  await page.evaluate(() => { document.documentElement.dataset.material = "vibrant"; });
+  await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+
+  for (const id of ["glass", "glass-clear", "glass-light"] as const) {
+    const pick = settings.locator(`[data-skin-pick="${id}"]`);
+    await pick.click();
+    await expect(pick).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.dataset.skin)).toBe(id);
+  }
+
+  await settings.locator('[data-skin-pick="glass"]').click();
+  await page.keyboard.press("Escape");
+
+  const surface = await page.evaluate(() => {
+    const win = document.querySelector(".cwin");
+    const box = document.querySelector(".cc-box");
+    return {
+      winBg: win ? getComputedStyle(win).backgroundColor : null,
+      boxBg: box ? getComputedStyle(box).backgroundColor : null,
+      paneVar: getComputedStyle(document.body).getPropertyValue("--pane-bg").trim(),
+    };
+  });
+  expect(surface.paneVar).toBe("transparent");
+  expect(surface.winBg).not.toBe("rgb(11, 14, 21)");
+  expect(surface.boxBg).not.toBe("rgb(15, 18, 25)");
+
+  if (info.project.name === "macOS") {
+    await page.locator("#side").getByRole("button", { name: "Settings", exact: true }).click();
+    const reopened = page.getByRole("dialog", { name: "Settings" });
+    await reopened.getByRole("button", { name: "Appearance", exact: true }).click();
+    await reopened.locator('[data-skin-pick="linear"]').click();
+    const materials = await page.evaluate(() => window.__navigation.calls().filter(call => call.command === "center_window_material").map(call => call.args.material));
+    expect(materials).toEqual(["glass", "glass-clear", "glass-light", "glass", "sidebar"]);
+  }
+});

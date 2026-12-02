@@ -229,6 +229,10 @@ body.cbody
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="studio"] "Studio"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
+                  button.dskin [aria-pressed="false" data-skin-pick="glass"] "Glass"
+                    i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
+                  button.dskin [aria-pressed="false" data-skin-pick="glass-clear"] "Glass clear"
+                    i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="classic"] "Classic"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="quiet"] "Quiet"
@@ -259,6 +263,8 @@ body.cbody
                   button.dskin [aria-pressed="false" data-skin-pick="solarized"] "Solarized"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="macos"] "macOS"
+                    i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
+                  button.dskin [aria-pressed="false" data-skin-pick="glass-light"] "Glass light"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)
                   button.dskin [aria-pressed="false" data-skin-pick="warm"] "Warm"
                     i style(background-attachment,background-clip,background-color,background-image,background-origin,background-position-x,background-position-y,background-repeat,background-size)

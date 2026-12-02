@@ -20,6 +20,8 @@ export const SKINS: readonly Skin[] = [
   { id: "flashmind", name: "Flashmind", swatch: "#0d161e" },
   { id: "linear", name: "Linear", swatch: "#151617" },
   { id: "studio", name: "Studio", swatch: "#151922" },
+  { id: "glass", name: "Glass", swatch: "linear-gradient(135deg, #2b354a, #0e1118)" },
+  { id: "glass-clear", name: "Glass clear", swatch: "linear-gradient(135deg, #4b6185, #121826)" },
   { id: "classic", name: "Classic", swatch: "#1a2a23" },
   { id: "quiet", name: "Quiet", swatch: "#161b18" },
   { id: "github", name: "GitHub dark", swatch: "#161b22" },
@@ -34,6 +36,7 @@ export const SKINS: readonly Skin[] = [
   { id: "paper", name: "Light", swatch: "#f3f3f1", light: true },
   { id: "solarized", name: "Solarized", swatch: "#eee8d5", light: true },
   { id: "macos", name: "macOS", swatch: "#e9e7ea", light: true },
+  { id: "glass-light", name: "Glass light", swatch: "linear-gradient(135deg, #ffffff, #d9e4f5)", light: true },
   { id: "warm", name: "Warm", swatch: "#f3efe8", light: true },
 ];
 
@@ -135,8 +138,22 @@ export const skinChanged = new Set<() => void>();
 /// The tokens this window set from a plugin skin, to clear them on the next pick.
 let pluginTokens: readonly string[] = [];
 type WindowTheme = "light" | "dark" | "system";
+type WindowMaterial = "sidebar" | "glass" | "glass-clear" | "glass-light";
 let appliedWindowTheme: WindowTheme | null = null;
+let appliedWindowMaterial: WindowMaterial = "sidebar";
 let themeSync = 0;
+
+function materialOf(builtin: string): WindowMaterial {
+  return builtin === "glass" || builtin === "glass-clear" || builtin === "glass-light" ? builtin : "sidebar";
+}
+
+function syncWindowMaterial(builtin: string) {
+  if (!APPLE || onPhone()) return;
+  const desired = materialOf(builtin);
+  if (desired === appliedWindowMaterial) return;
+  appliedWindowMaterial = desired;
+  void invoke("center_window_material", { material: desired }).catch(() => {});
+}
 
 function syncWindowTheme(system: boolean, builtin: string) {
   if (APPLE || onPhone()) return;
@@ -182,6 +199,8 @@ function apply() {
 
   // Windows and Linux draw the title bar: it follows the system or takes the skin's light or dark.
   syncWindowTheme(system, builtin);
+  // macOS swaps between sidebar vibrancy and Liquid Glass / HUD materials for glass skins.
+  syncWindowMaterial(builtin);
 }
 
 /// A plugin skin's tokens: from the plugins once read, and kept for the next launch.

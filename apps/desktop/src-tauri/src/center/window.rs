@@ -5,15 +5,17 @@
 use crate::store::window_label::{Alone, alone};
 use crate::{bar, beep::state::Prefs, error::Result};
 use beep_proto::watched;
+use serde::Deserialize;
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard},
 };
-#[cfg(target_os = "macos")]
+#[cfg(desktop)]
 use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent, utils::config::BackgroundThrottlingPolicy,
+    WebviewWindowBuilder, Window, WindowEvent,
+    utils::config::{BackgroundThrottlingPolicy, WindowEffectsConfig},
 };
 use tokio::sync::watch;
 
@@ -148,18 +150,13 @@ fn build<R: Runtime>(
     }
     #[cfg(target_os = "macos")]
     {
-        // The window is the system's sidebar material; the page tells its styles so
-        // before they load, and draws the sidebar straight on it (dist/native.css).
+        // The window starts on the system's sidebar material; the page tells its
+        // styles so before they load, and switches to glass when a glass skin is active.
         builder = builder
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
             .transparent(true)
-            .effects(
-                EffectsBuilder::new()
-                    .effect(Effect::Sidebar)
-                    .state(EffectState::FollowsWindowActiveState)
-                    .build(),
-            )
+            .effects(material_effects(WindowMaterial::Sidebar))
             .initialization_script("document.documentElement.dataset.material = 'vibrant';");
     }
     // Windows and Linux draw their own title bar, light when the system is: it
@@ -355,6 +352,66 @@ pub(crate) fn restore_detached(app: &AppHandle) {
             log::warn!("reopening a detached window: {error}");
         }
     }
+}
+
+/// Backing window material requested by the active skin on macOS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowMaterial {
+    /// Standard translucent sidebar material; page panes stay opaque.
+    Sidebar,
+    /// Frosted dark glass (macOS 26 Liquid Glass Regular, HudWindow fallback).
+    Glass,
+    /// High-transparency dark glass (macOS 26 Liquid Glass Clear, UnderWindowBackground fallback).
+    GlassClear,
+    /// Frosted light glass (macOS 26 Liquid Glass Regular, UnderWindowBackground fallback).
+    GlassLight,
+}
+
+#[cfg(desktop)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn material_effects(material: WindowMaterial) -> WindowEffectsConfig {
+    match material {
+        WindowMaterial::Sidebar => EffectsBuilder::new()
+            .effect(Effect::Sidebar)
+            .state(EffectState::FollowsWindowActiveState)
+            .build(),
+        WindowMaterial::Glass => EffectsBuilder::new()
+            .effects([Effect::LiquidGlassRegular, Effect::HudWindow])
+            .state(EffectState::Active)
+            .build(),
+        WindowMaterial::GlassClear => EffectsBuilder::new()
+            .effects([Effect::LiquidGlassClear, Effect::UnderWindowBackground])
+            .state(EffectState::Active)
+            .build(),
+        WindowMaterial::GlassLight => EffectsBuilder::new()
+            .effects([Effect::LiquidGlassRegular, Effect::UnderWindowBackground])
+            .state(EffectState::Active)
+            .build(),
+    }
+}
+
+#[cfg(desktop)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const fn material_theme(material: WindowMaterial) -> Option<tauri::Theme> {
+    match material {
+        WindowMaterial::Sidebar => None,
+        WindowMaterial::Glass | WindowMaterial::GlassClear => Some(tauri::Theme::Dark),
+        WindowMaterial::GlassLight => Some(tauri::Theme::Light),
+    }
+}
+
+/// Switches a command center window's macOS glass material and appearance to
+/// match the active skin; no-op off macOS.
+#[tauri::command]
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn center_window_material(window: WebviewWindow, material: WindowMaterial) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        window.set_theme(material_theme(material))?;
+        window.set_effects(material_effects(material))?;
+    }
+    Ok(())
 }
 
 /// What the calling window shows alone, `None` in the main window.

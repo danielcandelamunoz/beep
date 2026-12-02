@@ -364,6 +364,7 @@ pub fn run() {
             center::window::center_close_window,
             center::window::center_open_window,
             center::window::center_window_alone,
+            center::window::center_window_material,
             chat::files::copy_diagram_image,
             chat::files::reveal_file,
             chat::files::save_picture,
