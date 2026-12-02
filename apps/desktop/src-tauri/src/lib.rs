@@ -184,6 +184,14 @@ pub fn run() {
                 app.state::<center::Pending>().clear(label);
                 center::window::forget(app, label);
                 center::closed(app, label);
+                #[cfg(desktop)]
+                chat::voice_window::closed(app, label);
+            }
+            // The voice window's spot is noted as it moves; the command center hears moves too.
+            #[cfg(desktop)]
+            WindowEvent::Moved(pos) => {
+                chat::voice_window::moved(window, *pos);
+                center::window::on_window_event(window, event);
             }
             // Minimizing, covering and backgrounding pause the page.
             _ => center::window::on_window_event(window, event),
@@ -570,6 +578,18 @@ pub fn run() {
             chat::voice::voice_interrupted,
             #[cfg(desktop)]
             chat::voice::voice_stop,
+            #[cfg(desktop)]
+            chat::voice_window::voice_orb_open,
+            #[cfg(desktop)]
+            chat::voice_window::voice_orb_close,
+            #[cfg(desktop)]
+            chat::voice_window::voice_orb_shown,
+            #[cfg(desktop)]
+            chat::voice_window::voice_orb_pick,
+            #[cfg(desktop)]
+            chat::voice_window::voice_orb_keys,
+            #[cfg(desktop)]
+            chat::voice_window::voice_orb_fit,
             settings::skill_sync::skill_sync_get,
             settings::skill_sync::skill_sync_set,
             settings::skill_sync::project_sync_get,

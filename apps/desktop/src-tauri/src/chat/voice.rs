@@ -142,15 +142,17 @@ impl Voices {
         spawn: impl FnOnce() -> tauri::async_runtime::JoinHandle<()>,
     ) {
         let mut sessions = lock(&self.sessions);
-        stop_window(&mut sessions, &window);
+        let ended = stop_window(&mut sessions, &window);
         let task = spawn();
         sessions.insert(id, Running { window, sink, task });
+        drop(sessions);
+        end_all(ended);
     }
 
     /// Ends every session owned by `window`.
     pub fn clear(&self, window: &str) {
-        let mut sessions = lock(&self.sessions);
-        stop_window(&mut sessions, window);
+        let ended = stop_window(&mut lock(&self.sessions), window);
+        end_all(ended);
     }
 
     fn sink(&self, id: Uuid) -> Option<VoiceSink> {
@@ -169,14 +171,26 @@ impl Voices {
     }
 }
 
-fn stop_window(sessions: &mut HashMap<Uuid, Running>, window: &str) {
-    sessions.retain(|_, running| {
-        let owned = running.window == window;
-        if owned {
+/// Removes the sessions owned by `window`, for `end_all` to close once the lock is released.
+fn stop_window(sessions: &mut HashMap<Uuid, Running>, window: &str) -> Vec<Running> {
+    let ids: Vec<Uuid> = sessions
+        .iter()
+        .filter(|(_, running)| running.window == window)
+        .map(|(id, _)| *id)
+        .collect();
+
+    ids.iter().filter_map(|id| sessions.remove(id)).collect()
+}
+
+/// Ends each session gracefully: its provider channel closes, and the task is aborted if that
+/// gets stuck.
+fn end_all(ended: Vec<Running>) {
+    for running in ended {
+        tauri::async_runtime::spawn(async move {
+            let _ = running.sink.close().await;
             running.task.abort();
-        }
-        !owned
-    });
+        });
+    }
 }
 
 #[tauri::command]
