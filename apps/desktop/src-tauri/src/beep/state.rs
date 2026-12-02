@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
 };
-use tauri::{LogicalPosition, LogicalSize};
+use tauri::{LogicalSize, PhysicalPosition};
 
 /// The page zoom of every window, in percent, from 70 to 200.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,7 +84,7 @@ pub struct Saved {
     pub project_window: Option<LogicalSize<f64>>,
     /// Where the voice window was last left.
     #[serde(default)]
-    pub voice_window: Option<LogicalPosition<f64>>,
+    pub voice_window: Option<PhysicalPosition<i32>>,
 }
 
 fn on() -> bool {
@@ -276,14 +276,14 @@ impl Prefs {
 
     /// Where the voice window was last left.
     #[cfg(desktop)]
-    pub fn voice_window(&self) -> Option<LogicalPosition<f64>> {
+    pub fn voice_window(&self) -> Option<PhysicalPosition<i32>> {
         self.saved().voice_window
     }
 
     /// Notes where the voice window was moved to, without writing it: `save` does when the
     /// window closes or Beep quits.
     #[cfg(desktop)]
-    pub fn note_voice_window(&self, pos: LogicalPosition<f64>) {
+    pub fn note_voice_window(&self, pos: PhysicalPosition<i32>) {
         self.saved().voice_window = Some(pos);
     }
 

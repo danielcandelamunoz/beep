@@ -23,10 +23,26 @@ use futures::StreamExt as _;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Serialize;
 use serde_json::json;
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 use tauri::{Manager as _, State, Window, ipc::Channel};
 use tokio::time::timeout;
 use uuid::Uuid;
+
+/// Counts the voice windows built, so a start begun in one that closed is not taken for a start
+/// in the one that replaced it, which has the same label.
+static WINDOWS: AtomicU64 = AtomicU64::new(0);
+
+/// A voice window was built: starts begun before it are for a window that is gone.
+pub(crate) fn window_built() {
+    WINDOWS.fetch_add(1, Ordering::SeqCst);
+}
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -305,6 +321,8 @@ pub async fn voice_start(
     voices: State<'_, Voices>,
     on_event: Channel<VoiceUpdate>,
 ) -> Result<VoiceStarted> {
+    // The voice window this start belongs to: a close and reopen while it connects is another.
+    let generation = WINDOWS.load(Ordering::SeqCst);
     let desk = desk(&fleet).await?;
     let settings = desk.voice();
     let has_key = |provider: VoiceProvider| desk.api_key_secret(api_key(provider)).is_some();
@@ -346,7 +364,8 @@ pub async fn voice_start(
         })?;
 
     let app = window.app_handle().clone();
-    if app.get_webview_window(window.label()).is_none() {
+    let replaced = WINDOWS.load(Ordering::SeqCst) != generation;
+    if replaced || app.get_webview_window(window.label()).is_none() {
         let (sink, _events) = session.split();
         let _ = sink.close().await;
         return Err(DesktopError::BadRequest("The window was closed.".into()));

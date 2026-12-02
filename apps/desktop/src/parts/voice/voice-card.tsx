@@ -3,7 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from "react";
 import { Button } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/icons.tsx";
-import { invoke } from "../../ui/tauri.ts";
+import { invoke, listen } from "../../ui/tauri.ts";
 import type { VoicePhase, VoiceProvider, VoiceView } from "../../stores/voice/voice-state.ts";
 import { Orb } from "./orb.tsx";
 import { voice } from "./voice.ts";
@@ -68,13 +68,15 @@ export function VoiceCard() {
   const view = useVoice();
   const box = useRef<HTMLDivElement>(null);
 
-  // The window follows the card's height.
+  // The window follows the card's height, and again when the page zoom changes its scale.
   useEffect(() => {
     const root = box.current;
     if (!root) return;
-    const observer = new ResizeObserver(() => { void invoke("voice_orb_fit", { height: Math.ceil(root.offsetHeight) + WINDOW_PADDING }); });
+    const fit = () => { void invoke("voice_orb_fit", { height: Math.ceil(root.offsetHeight) + WINDOW_PADDING }); };
+    const observer = new ResizeObserver(fit);
     observer.observe(root);
-    return () => observer.disconnect();
+    const zoomed = listen<unknown>("zoom", fit);
+    return () => { observer.disconnect(); void zoomed.then(off => off()); };
   }, []);
 
   // The card moves the window, except where a button takes the press.

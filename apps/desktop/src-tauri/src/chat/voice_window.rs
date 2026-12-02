@@ -2,11 +2,15 @@
 //! and owns the whole voice session (microphone, playback, provider channel and the assistant
 //! tools). The command center only asks it to open, close or switch chats.
 
-use crate::{beep::state::Prefs, chat::voice::Voices, error::Result};
+use crate::{
+    beep::state::Prefs,
+    chat::voice::{self, Voices},
+    error::Result,
+};
 #[cfg(target_os = "macos")]
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, Window,
 };
 
@@ -19,8 +23,21 @@ const EVENT: &str = "voice-orb";
 /// Told to the voice window: the number of the recent chat to switch to, 1 to 5.
 const PICK_EVENT: &str = "voice-pick";
 
-/// The part of a screen a window may sit in, in logical pixels.
-type Area = (LogicalPosition<f64>, LogicalSize<f64>);
+/// The part of a screen a window may sit in, in physical pixels.
+type Area = (PhysicalPosition<i32>, PhysicalSize<u32>);
+
+/// The card's size in physical pixels for a page `height` tall, at the page zoom and the scale of
+/// `window`'s screen.
+fn physical_size(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    height: f64,
+) -> Result<PhysicalSize<u32>> {
+    let zoom = app.state::<Prefs>().zoom().factor();
+    let size = LogicalSize::new(WIDTH * zoom, height.max(MIN_HEIGHT) * zoom);
+
+    Ok(size.to_physical(window.scale_factor()?))
+}
 
 /// Shows the voice window, building it the first time. The page starts the session itself.
 pub(crate) fn open(app: &AppHandle) -> Result<()> {
@@ -29,13 +46,14 @@ pub(crate) fn open(app: &AppHandle) -> Result<()> {
         return Ok(());
     }
 
+    let zoom = app.state::<Prefs>().zoom().factor();
     let builder = crate::navigation::guard(WebviewWindowBuilder::new(
         app,
         LABEL,
         WebviewUrl::App("voice.html".into()),
     ))
     .title("Voice")
-    .inner_size(WIDTH, MIN_HEIGHT)
+    .inner_size(WIDTH * zoom, MIN_HEIGHT * zoom)
     .decorations(false)
     .transparent(true)
     .shadow(false)
@@ -49,86 +67,92 @@ pub(crate) fn open(app: &AppHandle) -> Result<()> {
     .visible(false);
     #[cfg(target_os = "macos")]
     let builder = builder.background_throttling(BackgroundThrottlingPolicy::Disabled);
+    voice::window_built();
     let window = builder.build()?;
 
     window.set_focusable(false)?;
     let wanted = app.state::<Prefs>().voice_window();
-    place(app, &window, wanted, LogicalSize::new(WIDTH, MIN_HEIGHT))?;
+    let size = physical_size(app, &window, MIN_HEIGHT)?;
+    place(app, &window, wanted, size)?;
     window.show()?;
     app.emit(EVENT, true)?;
 
     Ok(())
 }
 
-/// Puts `window`, of `size`, at `wanted`, or in the top right corner of the screen when there
-/// is none, kept inside that screen's work area.
+/// Puts `window`, of `size`, at `wanted`, or in the top right corner of the primary screen when
+/// there is none, kept inside the work area of the screen that holds its centre.
 fn place(
     app: &AppHandle,
     window: &WebviewWindow,
-    wanted: Option<LogicalPosition<f64>>,
-    size: LogicalSize<f64>,
+    wanted: Option<PhysicalPosition<i32>>,
+    size: PhysicalSize<u32>,
 ) -> Result<()> {
-    let Some(area) = screen_of(app, wanted)? else {
+    let Some(start) = wanted else {
+        let Some(monitor) = app.primary_monitor()? else {
+            return Ok(());
+        };
+        let area = monitor.work_area();
+        let x = area.position.x + px(area.size.width) - px(size.width);
+        window.set_position(clamp(
+            PhysicalPosition::new(x, area.position.y),
+            size,
+            (area.position, area.size),
+        ))?;
+
         return Ok(());
     };
-    let start = wanted
-        .unwrap_or_else(|| LogicalPosition::new(area.0.x + area.1.width - size.width, area.0.y));
-    window.set_position(clamp(start, size, area))?;
+    let centre = PhysicalPosition::new(start.x + px(size.width / 2), start.y + px(size.height / 2));
+    let monitor = match app
+        .available_monitors()?
+        .into_iter()
+        .find(|monitor| holds(monitor.position(), monitor.size(), centre))
+    {
+        Some(monitor) => Some(monitor),
+        None => window.current_monitor()?,
+    };
+    let Some(monitor) = monitor.or(app.primary_monitor()?) else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    window.set_position(clamp(start, size, (area.position, area.size)))?;
 
     Ok(())
 }
 
-/// The work area of the screen holding `wanted`, else the primary screen's.
-fn screen_of(app: &AppHandle, wanted: Option<LogicalPosition<f64>>) -> Result<Option<Area>> {
-    let monitors = app.available_monitors()?;
-    let holding = wanted.and_then(|point| {
-        monitors.iter().find(|monitor| {
-            let scale = monitor.scale_factor();
-            let area = monitor.work_area();
-            let (x, y) = (point.x * scale, point.y * scale);
-            x >= f64::from(area.position.x)
-                && y >= f64::from(area.position.y)
-                && x < f64::from(area.position.x) + f64::from(area.size.width)
-                && y < f64::from(area.position.y) + f64::from(area.size.height)
-        })
-    });
-    let monitor = match holding {
-        Some(monitor) => monitor.clone(),
-        None => match app.primary_monitor()? {
-            Some(monitor) => monitor,
-            None => return Ok(None),
-        },
-    };
-    let scale = monitor.scale_factor();
-    let work = monitor.work_area();
-    let area = (
-        LogicalPosition::new(
-            f64::from(work.position.x) / scale,
-            f64::from(work.position.y) / scale,
-        ),
-        LogicalSize::new(
-            f64::from(work.size.width) / scale,
-            f64::from(work.size.height) / scale,
-        ),
-    );
+/// A length in physical pixels as a coordinate offset; a screen is never wider than `i32::MAX`.
+fn px(length: u32) -> i32 {
+    i32::try_from(length).unwrap_or(i32::MAX)
+}
 
-    Ok(Some(area))
+/// Whether `point` is inside the rectangle at `origin` of `extent`.
+fn holds(
+    origin: &PhysicalPosition<i32>,
+    extent: &PhysicalSize<u32>,
+    point: PhysicalPosition<i32>,
+) -> bool {
+    let right = i64::from(origin.x) + i64::from(extent.width);
+    let bottom = i64::from(origin.y) + i64::from(extent.height);
+
+    point.x >= origin.x
+        && point.y >= origin.y
+        && i64::from(point.x) < right
+        && i64::from(point.y) < bottom
 }
 
 /// Keeps a window of `size` at `pos` inside `area`, pinning it to the top left when it does not
-/// fit.
-fn clamp(pos: LogicalPosition<f64>, size: LogicalSize<f64>, area: Area) -> LogicalPosition<f64> {
+/// fit. All in physical pixels.
+fn clamp(pos: PhysicalPosition<i32>, size: PhysicalSize<u32>, area: Area) -> PhysicalPosition<i32> {
     let (origin, extent) = area;
-    let x = pos
-        .x
-        .min(origin.x + extent.width - size.width)
-        .max(origin.x);
-    let y = pos
-        .y
-        .min(origin.y + extent.height - size.height)
-        .max(origin.y);
+    let right = i64::from(origin.x) + i64::from(extent.width) - i64::from(size.width);
+    let bottom = i64::from(origin.y) + i64::from(extent.height) - i64::from(size.height);
+    let x = i64::from(pos.x).min(right).max(i64::from(origin.x));
+    let y = i64::from(pos.y).min(bottom).max(i64::from(origin.y));
 
-    LogicalPosition::new(x, y)
+    PhysicalPosition::new(
+        i32::try_from(x).unwrap_or(origin.x),
+        i32::try_from(y).unwrap_or(origin.y),
+    )
 }
 
 /// Notes where the voice window was dragged to; `closed` writes it.
@@ -137,11 +161,8 @@ pub(crate) fn moved(window: &Window, pos: PhysicalPosition<i32>) {
         return;
     }
 
-    if let (Some(prefs), Ok(scale)) = (
-        window.app_handle().try_state::<Prefs>(),
-        window.scale_factor(),
-    ) {
-        prefs.note_voice_window(pos.to_logical(scale));
+    if let Some(prefs) = window.app_handle().try_state::<Prefs>() {
+        prefs.note_voice_window(pos);
     }
 }
 
@@ -191,15 +212,20 @@ pub fn voice_orb_pick(app: AppHandle, n: u8) -> Result<()> {
     Ok(app.emit_to(LABEL, PICK_EVENT, n)?)
 }
 
-/// Sizes the window to `height`, never under the minimum, and keeps it on screen.
+/// Sizes the window to the page's `height` at the page zoom, never under the minimum, and keeps
+/// it on screen. A window that already has the size stays where it is.
 #[tauri::command]
 pub fn voice_orb_fit(app: AppHandle, height: f64) -> Result<()> {
     let Some(window) = app.get_webview_window(LABEL) else {
         return Ok(());
     };
-    let scale = window.scale_factor()?;
-    let at = window.outer_position()?.to_logical::<f64>(scale);
-    let size = LogicalSize::new(WIDTH, height.max(MIN_HEIGHT));
+    let size = physical_size(&app, &window, height)?;
+
+    if window.inner_size()? == size {
+        return Ok(());
+    }
+
+    let at = window.outer_position()?;
     window.set_size(size)?;
 
     place(&app, &window, Some(at), size)
