@@ -11,7 +11,7 @@ import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache
 import { became, isStarting, type AgentStarted } from "../../stores/agents/starting-state.ts";
 import { startAssistant } from "../session/agentnew.tsx";
 import { feed } from "../session/session-follow.ts";
-import { replyToQuestion, sendOnce } from "../session/messages.ts";
+import { replyToQuestion, sendOnce } from "../../stores/agents/agentsend.ts";
 import {
   afterTool, assistantProgress, CANCELLED, namedChat, parseVoiceChats, parseVoiceStarted, parseVoiceUpdate, rememberVoiceChat, replyText, resetsResponse, STILL_WORKING, toolText, voiceReduce, VOICE_IDLE, withTool,
   type AssistantProgress, type SessionKey, type VoiceUpdate, type VoiceView,

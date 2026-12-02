@@ -14,6 +14,7 @@ import { renderAgents } from "./agents-list.ts";
 import { AG, accountsOf, type AgentHost, ensureAgentHosts, loadAccountNames, onAgentHosts, sentImage, type SentImage, type Started } from "../../stores/agents/agents-state.ts";
 import { agentKind } from "../../stores/agents/agent-kind.ts";
 import { ASSISTANT_WORDS, TASK_WORDS, assistantHost, resolveAssistant } from "../../stores/agents/assistant-state.ts";
+import { beginAssistant, keepAssistantMachine, lastAssistantMachine } from "../../stores/agents/assistant-start.ts";
 import { loadAssistant, type AssistantPick } from "../../stores/settings/assistant.ts";
 import { ensureSessions, sessions } from "../../stores/agents/sessions.ts";
 import { ensureMachines, MACHINES } from "../../stores/machines/machine-store.ts";
@@ -100,19 +101,6 @@ export function keepMachine(project: string | null | undefined, machine: string)
     localStorage.setItem(LAST_MACHINE, JSON.stringify({ ...lastMachines(), [project ?? ""]: machine }));
   } catch {
     // Only a convenience: the form then opens without a machine.
-  }
-}
-
-/// The machine the assistant last ran on, so the next one starts there.
-const ASSISTANT_MACHINE = "beep.assistantMachine.v1";
-
-export const lastAssistantMachine = () => localStorage.getItem(ASSISTANT_MACHINE) ?? "";
-
-function keepAssistantMachine(machine: string) {
-  try {
-    localStorage.setItem(ASSISTANT_MACHINE, machine);
-  } catch {
-    // Only a convenience: the assistant then starts where Auto puts it.
   }
 }
 
@@ -775,17 +763,12 @@ export async function startAgent() {
   }
 }
 
-/// Starts the Home assistant in a machine's home folder with `pick`, the
-/// setting as `loadAssistant` reads it, resolved against `hosts`: on `machine`
-/// when the user picked one, else on the one it last ran on while that offers
-/// the harness, else on the one Auto picks, this computer first. Remembers
-/// where it ran.
+/// Starts the Home assistant (see `beginAssistant`) and records what it started on and with.
 export async function startAssistant(prompt: string, pick: AssistantPick, hosts: readonly AgentHost[], machine: string | null, images: readonly SentImage[] = []): Promise<Started> {
+  const started = await beginAssistant(prompt, pick, hosts, machine, images);
   const resolved = resolveAssistant(pick, hosts);
-  const last = hosts.find(host => host.machine_id === lastAssistantMachine());
-  const lastOffers = !!resolved.agent && !!last?.assistant && last.agents.includes(resolved.agent);
-  const started = await start({ machine: machine ?? (lastOffers ? last.machine_id : null), agent: resolved.agent, cwd: null, prompt, images, model: resolved.model, effort: resolved.effort, fast: resolved.fast ?? null, checkout: null, assistant: true, account: null });
-  keepAssistantMachine(started.session.machine_id);
+  const model = resolved.model ?? knownModels(machine, resolved.agent)?.current ?? "";
+  recordStartedSession(started.session, withMentions(prompt, [], images.length), images, { model, effort: resolved.effort, fast: resolved.fast ?? null }, true);
 
   return started;
 }

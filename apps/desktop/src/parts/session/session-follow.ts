@@ -1,6 +1,7 @@
 // The sessions followed by stream: the open one and, off screen, those that
 // run or ask, and the pushed updates held until the next frame.
 import { createStore } from "zustand/vanilla";
+import { nativeFeed } from "../../stores/agents/agentfeed-native.ts";
 import { AgentFeed, BACKGROUND_FOLLOWS, type Activity } from "../../stores/agents/agentfeed-state.ts";
 import { transcripts, transcriptKey, type TranscriptCursor, type TranscriptUpdate } from "../../stores/agents/transcript-cache-state.ts";
 import { $, PANE, S, changeListeners } from "../../stores/bar/core.ts";
@@ -8,8 +9,8 @@ import { currentLocation, go } from "../center/nav.ts";
 import { type AgentRow, type AgentPage, type OpenAgent, type AgentModes, type AgentTask, AG, AGENT_ACTIVE, AGENT_LAST, AGENT_READ_WAIT_MS, openModes, openTasks, where } from "../../stores/agents/agents-state.ts";
 import { drawAgentBody } from "./logview.tsx";
 import { disposeQueue } from "./composer-ui.tsx";
-import { Channel, invoke, listen, logError, logInfo, recordTiming } from "../../ui/tauri.ts";
-import { joinRuns, newestRead, viewRead } from "../../stores/agents/older-state.ts";
+import { invoke, listen, logError, logInfo, recordTiming } from "../../ui/tauri.ts";
+import { joinRuns, newestRead } from "../../stores/agents/older-state.ts";
 import { hasNews, LINKED, noteAfterRead, readFailed, RETRY_MS, viewError } from "../../stores/agents/reconnect-state.ts";
 import { endPage, mergePage, setPageQueued } from "../../stores/agents/open-page.ts";
 import { followStale, followsOnly, forgetLog, isOpen, setNote, setReadNote, openSession, staleFrame, stoppingNow } from "./open-state.ts";
@@ -39,24 +40,10 @@ interface FeedUpdate extends TranscriptUpdate<AgentPage> {
 const activityOf = (s: AgentRow): Activity =>
   s.question || s.status === "asking" ? "asking" : AGENT_ACTIVE.has(s.status) ? "running" : "idle";
 
-/// The cursor a follow goes on from. A page with no fingerprint has none to match, and any `after`
-/// makes the node read its whole tail, so it asks for the newest page instead.
-const followFrom = (cursor: TranscriptCursor | undefined): TranscriptCursor | null => cursor?.fingerprint ? cursor : null;
-
 /// Follows the open session and, off screen, those that run or ask, so they
 /// show at once when opened again. Off screen an update only joins its model.
 export const feed = new AgentFeed<OpenAgent, FeedUpdate>({
-  id: () => crypto.randomUUID(),
-  now: () => Date.now(),
-  name: transcriptKey,
-  later: (ms, run) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
-  show: id => { void invoke("agent_follow_show", { id }).catch(e => console.warn("session shown:", e)); },
-  open: (o, id, receive) => {
-    const onEvent = new Channel<FeedUpdate>();
-    onEvent.onmessage = receive;
-    return invoke<void>("agent_follow", { ...where(o), id, last: viewRead(window.innerHeight), after: followFrom(transcripts.get(transcriptKey(o))?.cursor), onEvent });
-  },
-  close: id => { void invoke("agent_unfollow", { id }).catch(e => console.warn("session detach:", e)); },
+  ...nativeFeed,
   // What it said of its modes and tasks goes stale unless it is the open session, read again after a gap.
   unfollowed: o => { if (!AG.open || transcriptKey(AG.open) !== transcriptKey(o)) transcripts.clearExtras(transcriptKey(o)); },
   receive: (o, update) => {

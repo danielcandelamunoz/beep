@@ -8,7 +8,7 @@ import type { AgentEntry, AgentPage, AgentQuestion, AgentRow } from "../../store
 import { openOf, where } from "../../stores/agents/conversation-state.ts";
 import { AGENT_ACTIVE } from "../../stores/agents/sessionmenu-state.ts";
 import { parseTool } from "../../stores/agents/agentlog.ts";
-import type { replyToQuestion, sendOnce } from "./messages.ts";
+import type { replyToQuestion, sendOnce } from "../../stores/agents/agentsend.ts";
 import type { feed, keptTranscript } from "./session-follow.ts";
 import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
 import { agentName } from "../../stores/agents/running-state.ts";

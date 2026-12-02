@@ -30,7 +30,7 @@ import { ImageView } from "./image-view.tsx";
 import { ModelView, PdfView, PendingView, PlayerView } from "./media-view.tsx";
 import { TermView } from "./term-footer.tsx";
 import { SessionTabView, type SessionTabLinks } from "./session-tab-view.tsx";
-import { replyToQuestion, sendOnce } from "./messages.ts";
+import { replyToQuestion, sendOnce } from "../../stores/agents/agentsend.ts";
 import { feed, keptTranscript } from "./session-follow.ts";
 
 /// The session's shell: the conversation with the bottom dock under it, and the right column.
