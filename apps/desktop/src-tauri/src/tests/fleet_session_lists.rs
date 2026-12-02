@@ -97,6 +97,44 @@ fn a_list_holds_until_every_machine_answered_and_keeps_rows_on_failure() {
     assert_eq!(ids(&sent[0].1), ["mine"]);
 }
 
+/// A machine whose read failed does not hold the list back, and is asked again at the next want.
+#[test]
+fn a_failed_answer_is_asked_again_while_the_other_machine_stays_fresh() {
+    let me = machine(1);
+    let other = machine(2);
+    let local = (me, vec!["/srv/project".to_owned()]);
+    let remote = (other, vec!["/srv/project".to_owned()]);
+    let list = ListId::Project("project".into());
+    let keep = |_: &[MachineFolders], rows: Vec<MachineSession>| rows;
+    let mut lists = Lists::new(me);
+    let now = Instant::now();
+
+    let (_, moved) = lists.want(
+        list.clone(),
+        "main",
+        vec![local.clone(), remote.clone()],
+        now,
+        keep,
+    );
+    let (mine, theirs) = (moved.fetch[0].clone(), moved.fetch[1].clone());
+
+    assert!(
+        lists
+            .answered(mine, Some(vec![session("mine")]), now, keep)
+            .sent
+            .is_empty()
+    );
+
+    // The remote machine did not answer: the list still draws with this Mac's rows.
+    let sent = lists.answered(theirs, None, now, keep).sent;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(ids(&sent[0].1), ["mine"]);
+
+    // Within `FRESH`, the failed machine is asked again, as this Mac always is.
+    let (_, moved) = lists.want(list, "main", vec![local.clone(), remote.clone()], now, keep);
+    assert_eq!(keys(&moved.fetch), [local, remote]);
+}
+
 /// An answer asked before a session was deleted is dropped and the machine asked again.
 #[test]
 fn an_answer_from_before_a_delete_is_asked_again() {

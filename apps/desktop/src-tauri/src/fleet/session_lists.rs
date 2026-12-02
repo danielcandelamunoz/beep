@@ -270,16 +270,22 @@ async fn serve(
 }
 
 /// Holds `key`'s history read, which the machine's node pushes as it changes, and sends each
-/// value to the lists. Ends, telling them, when the machine does not push it or the history
-/// is too long for one read.
+/// value to the lists. Waits for the machine's stream to connect, and follows it again after
+/// it ends, telling the lists each time. Ends, telling them, when the history is too long for
+/// one read, the read fails, the machine pushes something else, or no stream can carry it.
 async fn feed(fleet: Arc<Fleet>, asks: mpsc::UnboundedSender<Ask>, key: MachineFolders) {
     let (machine, folders) = key.clone();
     let limit = u32::try_from(MAX_PROJECT_SESSIONS).unwrap_or(u32::MAX);
     let read = Read::Sessions(Box::new(SessionsRequest::InFolders { folders, limit }));
+    let _hold = fleet.reach().snapshots().hold(machine, &read);
+    let host = fleet.host_of(machine);
 
-    if let Some(Ok(mut current)) = fleet.reach().snapshots().register(machine, read) {
-        let host = fleet.host_of(machine);
-
+    'follow: while let Some(mut current) = fleet
+        .reach()
+        .snapshots()
+        .subscribe(machine, read.clone())
+        .await
+    {
         loop {
             match watched::read(&current, Clone::clone) {
                 Some(Ok(Value::Sessions(reply))) => match *reply {
@@ -301,14 +307,19 @@ async fn feed(fleet: Arc<Fleet>, asks: mpsc::UnboundedSender<Ask>, key: MachineF
                             return;
                         }
                     }
-                    _ => break,
+                    _ => break 'follow,
                 },
-                Some(_) => break,
+                Some(_) => break 'follow,
                 None => {}
             }
 
             if current.changed().await.is_err() {
-                break;
+                // The stream ended: read in the meantime, and follow it after it reconnects.
+                if asks.send(Ask::Unfed(key.clone())).is_err() {
+                    return;
+                }
+
+                continue 'follow;
             }
         }
     }
@@ -588,8 +599,9 @@ impl Lists {
         (rows, moved)
     }
 
-    /// A machine answered, or failed with `None`, which keeps what it said before. An answer
-    /// asked before its sessions changed here is dropped and the machine asked again.
+    /// A machine answered, or failed with `None`, which keeps what it said before and is asked
+    /// again on the next want. An answer asked before its sessions changed here is dropped and
+    /// the machine asked again.
     pub(crate) fn answered(
         &mut self,
         asked: Asked,
@@ -618,9 +630,11 @@ impl Lists {
             };
         }
 
-        answer.at = Some(now);
         match rows {
-            Some(rows) => answer.rows = Some(rows),
+            Some(rows) => {
+                answer.at = Some(now);
+                answer.rows = Some(rows);
+            }
             None => {
                 answer.rows.get_or_insert_with(Vec::new);
             }
