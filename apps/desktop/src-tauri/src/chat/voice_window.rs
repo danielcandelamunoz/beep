@@ -225,18 +225,18 @@ fn clamp(pos: PhysicalPosition<i32>, size: PhysicalSize<u32>, area: Area) -> Phy
 }
 
 /// Notes where the voice window was dragged to, in desktop units; `closed` writes it.
-pub(crate) fn moved(window: &Window, pos: PhysicalPosition<i32>) {
-    // Moves while it is built and placed, before it shows, are Beep's own and can be read at the
-    // wrong scale.
+pub(crate) fn moved(window: &Window) {
+    // Moves while it is built and placed, before it shows, are Beep's own. The spot is read
+    // with the scale it has now: the one the event carried may have changed since.
     if window.label() != LABEL || !window.is_visible().unwrap_or(false) {
         return;
     }
-    let Ok(scale) = window.scale_factor() else {
+    let (Ok(at), Ok(scale)) = (window.outer_position(), window.scale_factor()) else {
         return;
     };
 
     if let Some(prefs) = window.app_handle().try_state::<Prefs>() {
-        prefs.note_voice_window(desk_position(pos, scale));
+        prefs.note_voice_window(desk_position(at, scale));
     }
 }
 

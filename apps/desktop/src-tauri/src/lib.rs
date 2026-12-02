@@ -189,8 +189,8 @@ pub fn run() {
             }
             // The voice window's spot is noted as it moves; the command center hears moves too.
             #[cfg(desktop)]
-            WindowEvent::Moved(pos) => {
-                chat::voice_window::moved(window, *pos);
+            WindowEvent::Moved(_) => {
+                chat::voice_window::moved(window);
                 center::window::on_window_event(window, event);
             }
             // Minimizing, covering and backgrounding pause the page.
