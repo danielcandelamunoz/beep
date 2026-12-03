@@ -59,8 +59,11 @@ export interface Written {
   published: boolean;
 }
 
-const TITLE = /^(Artifact|Write|Edit|MultiEdit|Create|Update)\b:?\s+(\S.*)$/;
+const TITLE = /^(Artifact|Write(?:_?(?:to_)?file)?|Edit(?:_?file)?|MultiEdit|Create(?:_?file)?|Update|(?:multi_)?replace_file_content)\b:?\s+(\S.*)$/i;
+const EDIT_TOOL = /^(?:write(?:_?(?:to_)?file)?|edit(?:_?file)?|multiedit|create(?:_?file)?|update|(?:multi_)?replace_file_content)$/i;
+const FILE_TITLE = /^File\s+(\S.*)$/;
 const CHANGED = /^\(changed (.+)\)$/;
+const DIFF = /^\[diff\] (.+) \+\d+ -\d+$/;
 const MADE = /^\(made (.+)\)$/;
 const LINK = /https:\/\/claude\.ai\/[^\s"'<>)\]`]*artifact\/[^\s"'<>)\]`]+/;
 
@@ -72,7 +75,7 @@ function link(text: string) {
 
 /// The artifact files a tool entry's text names, each once, and its
 /// status: a call that failed, or has not finished, wrote nothing yet.
-export function toolArtifacts(text: string, cwd: string): { status: string; files: Written[] } {
+export function toolArtifacts(text: string, cwd: string, toolName?: string | null): { status: string; files: Written[] } {
   const { title, status, output } = parseTool(imageLines(text).text);
   if (status === "failed" || status === "pending" || status === "in_progress") return { status, files: [] };
   const files: Written[] = [];
@@ -84,15 +87,19 @@ export function toolArtifacts(text: string, cwd: string): { status: string; file
     if (had) { had.published ||= published; had.url ??= url; return; }
     files.push({ path, url, published });
   };
-  const named = TITLE.exec(title.split("\n")[0]);
+  const first = title.split("\n")[0];
+  const named = TITLE.exec(first);
 
   if (named) {
     const published = named[1] === "Artifact";
     add(named[2], published ? link(output) : null, published);
+  } else if (toolName && EDIT_TOOL.test(toolName)) {
+    const file = FILE_TITLE.exec(first);
+    if (file) add(file[1], null, false);
   }
 
   for (const line of output.split("\n")) {
-    const m = CHANGED.exec(line.trim());
+    const m = CHANGED.exec(line.trim()) ?? DIFF.exec(line);
     if (m) add(m[1], null, false);
   }
 
@@ -173,6 +180,7 @@ export function madeFiles(text: string, cwd: string): MadeFiles | null {
 export interface LogEntry {
   kind: string;
   text: string;
+  tool?: { name?: string | null } | null;
 }
 
 /// Every artifact among `entries`, the newest first; `earlier` is the place of
@@ -187,7 +195,7 @@ export function collectArtifacts(entries: LogEntry[], earlier: number, cwd: stri
     if (en.kind === "user") { turn = at; turnNo++; written = new Set(); return; }
     let status = "completed", files: Written[] = [], made = false;
 
-    if (en.kind === "tool") ({ status, files } = toolArtifacts(en.text, cwd));
+    if (en.kind === "tool") ({ status, files } = toolArtifacts(en.text, cwd, en.tool?.name));
     else if (en.kind === "other") {
       files = madeArtifacts(en.text, cwd).filter(path => !written.has(path)).map(path => ({ path, url: null, published: false }));
       made = true;

@@ -95,3 +95,30 @@ test("artifact list updates retain focus and the selected preview frame", async 
   await expect(page.locator(".agartframe")).toBeHidden();
   await expect(page.locator(".agpview.arts")).toHaveClass(/folded/);
 });
+
+test("diff-written artifacts outside the folder appear in Artifacts and open from chat links", async ({ page }) => {
+  const artifact = "/home/user/.gemini/antigravity-cli/brain/session-1/mock.html";
+  const src = `data:text/html,${encodeURIComponent("<p>Mock preview</p>")}`;
+  await openDesktop(page, true, { agent_sessions: [], agent_artifact: { kind: "html", size: 20, src } });
+  await page.evaluate(path => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command !== "agent_follow") return invoke<T>(command, args);
+      const channel = args?.onEvent as { onmessage(value: unknown): void };
+      const base = await invoke<Record<string, unknown>>("agent_view", { session: "notice-one" });
+      const entries = [
+        { kind: "user", text: "make a mock" },
+        { kind: "tool", text: `File ../../.gemini/antigravity-cli/brain/session-1/mock.html [completed]\n[diff] ${path} +1 -0\n+<p>Mock preview</p>` },
+        { kind: "agent", text: `Preview: \`${path}\``, html: `<p>Preview: <code>${path}</code></p>` },
+      ];
+      channel.onmessage({ kind: "snapshot", resumed: false, cursor: { start: 0, next: entries.length, fingerprint: "diff-1" }, page: { ...base, session: { ...(base.session as Record<string, unknown>), cwd: "/home/user/work/repo" }, entries }, modes: null, tasks: [] });
+      return new Promise<T>(() => {});
+    };
+  }, artifact);
+  await page.evaluate(() => window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "antigravity", title: "Mock session", cwd: "/home/user/work/repo", status: "idle", doing: null, started_at: 1, last_activity: 1, external: false } }));
+  await expect(page.getByRole("tab", { name: /Artifacts/ })).toBeVisible();
+  await page.locator("code.fref[data-file]").click();
+  await expect(page.getByRole("tab", { name: /Artifacts/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("listbox", { name: "Artifacts" }).getByRole("option", { name: /mock.html/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".agartframe")).toBeVisible();
+});

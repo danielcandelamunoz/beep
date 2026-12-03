@@ -231,3 +231,36 @@ fn the_root_folder_is_never_a_reach() {
     };
     assert!(!reach.holds(Path::new("/etc/passwd"), Access::Read));
 }
+
+#[test]
+fn antigravity_brain_is_read_only_and_sibling_files_stay_refused() {
+    let agy_root = TempDir::new().unwrap();
+    let brain = agy_root.path().join("brain");
+    let session = brain.join("session-1");
+    fs::create_dir_all(&session).unwrap();
+    let artifact = session.join("mock.html");
+    let token = agy_root.path().join("antigravity-oauth-token");
+    fs::write(&artifact, "<p>mock</p>").unwrap();
+    fs::write(&token, "secret").unwrap();
+
+    let reach = Reached {
+        work: vec![brain.clone()],
+        read: vec![brain.clone()],
+        no_write: vec![brain],
+        sessions: Vec::new(),
+    };
+    assert!(check(&reach, &artifact, Access::Read).is_ok());
+    assert!(check(&reach, &artifact, Access::Write).is_err());
+    assert!(check(&reach, &token, Access::Read).is_err());
+
+    let live = Reach::default().reached(Vec::new());
+    let expected = crate::logs::found::agy::brain_dir();
+    assert_eq!(
+        expected.as_ref().map(|dir| live.read.contains(dir)),
+        expected.as_ref().map(|_| true)
+    );
+    assert_eq!(
+        expected.as_ref().map(|dir| live.no_write.contains(dir)),
+        expected.as_ref().map(|_| true)
+    );
+}

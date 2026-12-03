@@ -20,6 +20,39 @@ test("a Write of an .html file is an artifact; other files are not", () => {
   assert.deepEqual(toolArtifacts("Bash: open chart.html", CWD).files, []);
 });
 
+test("diff output, snake_case file-edit titles, and File titles with edit tool names are artifacts", () => {
+  const outside = "/tmp/agy-brain/session/mock.html";
+  assert.deepEqual(
+    toolArtifacts(`File ../../tmp/agy-brain/session/mock.html [completed]\n[diff] ${outside} +42 -0\n+<!doctype html>\n [diff] /tmp/ignored.html +1 -0`, CWD).files,
+    [{ path: outside, url: null, published: false }],
+  );
+  assert.deepEqual(
+    toolArtifacts(`write_file: ${outside}`, CWD).files,
+    [{ path: outside, url: null, published: false }],
+  );
+  assert.deepEqual(
+    toolArtifacts(`edit_file: ${outside}`, CWD).files,
+    [{ path: outside, url: null, published: false }],
+  );
+  assert.deepEqual(
+    toolArtifacts(`File ${outside} [completed]\nWrote file`, CWD, "write_file").files,
+    [{ path: outside, url: null, published: false }],
+  );
+  assert.deepEqual(
+    toolArtifacts(`File ${outside} [completed]\nShowing lines 1-20`, CWD, "read_file").files,
+    [],
+  );
+  const all = collectArtifacts(
+    [
+      { kind: "user", text: "make a mock" },
+      { kind: "tool", text: `File ../../tmp/agy-brain/session/mock.html [completed]\n[diff] ${outside} +42 -0\n+<p>hi</p>`, tool: { name: "write_file" } },
+    ],
+    0,
+    CWD,
+  );
+  assert.deepEqual(all.map(a => [a.path, a.name, a.kind]), [[outside, "mock.html", "html"]]);
+});
+
 test("a call that failed or has not finished wrote nothing yet", () => {
   assert.deepEqual(toolArtifacts("Write: /srv/project/a.html (failed)", CWD).files, []);
   assert.deepEqual(toolArtifacts("Write a.html [in_progress]", CWD).files, []);

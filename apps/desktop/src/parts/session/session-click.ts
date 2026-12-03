@@ -2,7 +2,7 @@
 import { PANE, S, windowRequests } from "../../stores/bar/core.ts";
 import { shell } from "../center/window-shell.tsx";
 import { openFileViewer, openViewer } from "./media.tsx";
-import { linkedPath, resolvePath } from "../../stores/agentpane/media-state.ts";
+import { linkedPath, resolvePath, type FileRef } from "../../stores/agentpane/media-state.ts";
 import { openSessionBeside, showArtifact, showRunning, showSubagents } from "./media.ts";
 import { openLinked, openPath, openPicture } from "./pane-open.ts";
 import { paneSession } from "../../stores/agentpane/pane-state.ts";
@@ -27,6 +27,14 @@ import { agentMessage, sessionBody } from "../../stores/agents/session-frame-sta
 
 /// How long a card waits for the machine to list a child that is not in the list yet.
 const KID_WAIT_MS = 3000;
+
+/// Opens a linked file in the Artifacts tab when it is listed there without a
+/// line target, else in its own pane tab.
+function openLinkedOrArtifact(ref: FileRef) {
+  const cwd = AG.page?.session.cwd;
+  if (cwd && ref.line === null && showArtifact(resolvePath(cwd, ref.path))) return;
+  openLinked(ref);
+}
 
 /// A chat on the Assistant page without a pane beside it opens its files over
 /// the window, read from its machine. False elsewhere: the pane shows them.
@@ -170,11 +178,11 @@ export function agentClick(e: MouseEvent) {
   // A markdown link to a file opens it in the pane; bar/events.ts sends web links out.
   const fileLink = inLogOrSub<HTMLAnchorElement>("a[href]");
   const linkedFile = fileLink && linkedPath(fileLink.getAttribute("href")!);
-  if (linkedFile) { if (!openOver(linkedFile.path)) openLinked(linkedFile); return; }
+  if (linkedFile) { if (!openOver(linkedFile.path)) openLinkedOrArtifact(linkedFile); return; }
   // Inline code that names a file opens it the same way.
   const codeRef = inLogOrSub("code.fref[data-file]");
   const codeFile = codeRef && linkedPath(codeRef.dataset.file ?? "");
-  if (codeFile) { if (!openOver(codeFile.path)) openLinked(codeFile); return; }
+  if (codeFile) { if (!openOver(codeFile.path)) openLinkedOrArtifact(codeFile); return; }
   // A file the reply names opens its picture, as its thumbnail does, or
   // else the file itself from the machine, in the media pane.
   const link = inLogOrSub<HTMLElement>("a.imgl");

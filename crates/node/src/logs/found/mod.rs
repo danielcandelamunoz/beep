@@ -421,6 +421,8 @@ pub(crate) struct LogRoots {
     pub(crate) opencode: Option<PathBuf>,
     /// pi's agent dir, which holds its `auth.json`.
     pub(crate) pi_agent: Option<PathBuf>,
+    /// Antigravity's conversation artifacts folder (`~/.gemini/antigravity-cli/brain`).
+    pub(crate) agy_brain: Option<PathBuf>,
 }
 
 impl LogRoots {
@@ -431,6 +433,7 @@ impl LogRoots {
             flsh: flsh::locate(),
             opencode: opencode::locate(),
             pi_agent: pi::agent_dir(),
+            agy_brain: agy::brain_dir(),
         }
     }
 }

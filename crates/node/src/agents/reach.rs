@@ -136,6 +136,7 @@ impl Reach {
             logs.flsh,
             // OpenCode's database, or its folder of them.
             logs.opencode,
+            logs.agy_brain.clone(),
             temp.clone(),
             uploads.clone(),
         ]
@@ -145,7 +146,11 @@ impl Reach {
         Reached {
             work,
             read,
-            no_write: temp.into_iter().chain(uploads).collect(),
+            no_write: temp
+                .into_iter()
+                .chain(uploads)
+                .chain(logs.agy_brain)
+                .collect(),
             sessions,
         }
     }

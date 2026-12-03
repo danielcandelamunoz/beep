@@ -108,9 +108,10 @@ pub(crate) fn chat(image_titling: bool) -> String {
          `[session title](beep://session/<id>)`). Clicking opens that session directly in Beep.\n\
          - **Media & artifacts**: naming image, video, audio, 3D (`glb`, `gltf`, `obj`, `stl`), \
          or PDF paths opens them in the pane (media plays, 3D opens in a viewer with clips). \
-         HTML, Markdown, SVG, image, and PDF files you write appear in the Artifacts tab \
-         (HTML runs with sandboxed scripts—prefer an artifact over a wall of text when visual \
-         output helps).\n\
+         HTML, Markdown, SVG, image, and PDF files you write outside the session folder, make \
+         with a command, or publish with the Artifact tool appear in the Artifacts tab (HTML \
+         runs with sandboxed scripts; prefer an artifact over a wall of text when visual output \
+         helps). Repo files you edit with file tools stay in Files.\n\
          - **Copyable text**: put prompts, messages, or handoffs meant to be copied in a \
          Markdown blockquote (`>`), keeping explanations outside. Use fenced code blocks for \
          code and commands.\n\

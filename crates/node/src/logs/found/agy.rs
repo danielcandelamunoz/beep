@@ -56,6 +56,16 @@ pub(crate) fn conversations_dir() -> Option<PathBuf> {
     )
 }
 
+/// Where Antigravity writes conversation artifacts: `~/.gemini/antigravity-cli/brain`.
+pub(crate) fn brain_dir() -> Option<PathBuf> {
+    Some(
+        dirs::home_dir()?
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("brain"),
+    )
+}
+
 pub(crate) fn is_conversation(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "db")
 }
