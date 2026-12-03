@@ -15,7 +15,14 @@ export const memory = { released: false };
 
 export function savedPane(key: string): unknown {
   const scoped = windowPreferenceKey(key);
-  return readView(scoped) ?? (scoped === key ? null : readView(key));
+  const own = readView(scoped);
+  if (own !== null || scoped === key) return own;
+
+  const shared = readView(key);
+  if (!shared || typeof shared !== "object" || Array.isArray(shared)) return shared;
+
+  const { layout: _, zoom: __, ...rest } = shared as Record<string, unknown>;
+  return rest;
 }
 
 /// Terminals still starting, by session.
@@ -75,7 +82,18 @@ function keptLayout(): PaneLayout {
   return wideFolded === null ? layout : withFolded(layout, "right", wideFolded);
 }
 
+/// Pins this window's layout preference on first open so a later fold in the
+/// main window does not flip an already-open detached window.
+export function ensureWindowLayout() {
+  if (memory.released || !PANE) return;
+  try {
+    const key = windowPreferenceKey(KEY);
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(keptLayout()));
+  } catch { /* kept while the window is open */ }
+}
+
 export function saveLayout() {
+  if (memory.released) return;
   try { writeWindowPreference(KEY, JSON.stringify(keptLayout())); } catch { /* kept while the window is open */ }
   rememberPane();
 }

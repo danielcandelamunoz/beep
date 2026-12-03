@@ -20,6 +20,7 @@ import {
   tabDock,
   withFolded,
   withTabOrder,
+  withWindowFold,
   zoomAt,
   type Touches,
 } from "../src/stores/agentpane/media-state.ts";
@@ -163,4 +164,12 @@ test("folding a dock leaves the layout it came from as it was", () => {
   const folded = withFolded(DEFAULT_LAYOUT, "right", true);
   assert.deepEqual(folded.hidden, { right: true, rightBottom: false, bottom: false });
   assert.deepEqual(DEFAULT_LAYOUT.hidden, { right: false, rightBottom: false, bottom: false });
+
+  const sessionLayout = { ...moveTab(DEFAULT_LAYOUT, "term:shell", "bottom"), right: 420 };
+  const windowLayout = { ...DEFAULT_LAYOUT, hidden: { right: true, rightBottom: false, bottom: true } };
+  const merged = withWindowFold(sessionLayout, windowLayout);
+  assert.equal(merged.right, 420);
+  assert.equal(tabDock(merged, "term:shell"), "bottom");
+  assert.deepEqual(merged.hidden, { right: true, rightBottom: false, bottom: true });
+  assert.deepEqual(sessionLayout.hidden, { right: false, rightBottom: false, bottom: false });
 });

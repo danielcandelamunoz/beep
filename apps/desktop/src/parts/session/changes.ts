@@ -12,7 +12,7 @@ import { CHANGES } from "../../stores/agentpane/media-state.ts";
 import { paneSession, redraw } from "../../stores/agentpane/pane-state.ts";
 import { dockOf, drawPaneNow, paneModel, place, setOn, shell } from "./media-layout.ts";
 import { openWorkFile, setFolded } from "./pane-open.ts";
-import { rememberPane } from "./pane-memory.ts";
+import { saveLayout } from "./pane-memory.ts";
 import { localFileItems } from "./localfile.ts";
 import { touchesRepo } from "../../stores/agentpane/touched.ts";
 import { paneLinked, paneRoot, removedBranch, watchRoot, worktreesReady, worktreesSettled } from "../../stores/agentpane/worktree.ts";
@@ -267,5 +267,5 @@ export function showChanges(zoomed = true) {
     focusChanges();
   }
 
-  rememberPane();
+  saveLayout();
 }

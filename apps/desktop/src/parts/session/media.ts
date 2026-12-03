@@ -6,7 +6,7 @@
 // media-layout.ts.
 import { viewKey } from "../../stores/agentpane/view-memory.ts";
 import { hasPreview } from "../../stores/agentpane/html-preview-state.ts";
-import { ARTS, FILES, RUNNING, SUBS, baseName, type Dock, DOCKS, isDock, moveTab, type PaneLayout, readLayout, SIDE_BY_SIDE_MIN, tabDock } from "../../stores/agentpane/media-state.ts";
+import { ARTS, FILES, RUNNING, SUBS, baseName, type Dock, DOCKS, isDock, moveTab, type PaneLayout, readLayout, SIDE_BY_SIDE_MIN, tabDock, withWindowFold } from "../../stores/agentpane/media-state.ts";
 import { terminalName } from "../../stores/agentpane/files-state.ts";
 import { artifactCount, pickArtifact } from "./artifacts.ts";
 import { changeListeners, PANE, S } from "../../stores/bar/core.ts";
@@ -24,7 +24,7 @@ import { readingFrom } from "../../stores/agentpane/read-file.ts";
 import { frameResize } from "../../ui/dom.ts";
 import { draw, flipTab, pickPhoneTab, syncCounts } from "./media-draw.ts";
 import { dockHolding, dockOf, docked, dockWidth, drawPaneNow, openTabs, paneModel, paneOf, place, setOn, shell, shellResized, shownDocks, watchShell, tabIds } from "./media-layout.ts";
-import { loadLayout, memory, readTerminal, rememberPane, savedPane, saveLayout, startingTerminals } from "./pane-memory.ts";
+import { ensureWindowLayout, loadLayout, memory, readTerminal, rememberPane, savedPane, saveLayout, startingTerminals } from "./pane-memory.ts";
 import { P, type MediaTab, type PaneSession, type SplitSession } from "../../stores/agentpane/pane-state.ts";
 import { closeTab, dropTab, touchTab } from "./pane-tabs.ts";
 import { addTab, focusTab, leaveLog, open, openIn, openPath, openPicture, previewTab, requestRightPane, setFolded } from "./pane-open.ts";
@@ -42,8 +42,10 @@ export function startPane(s: PaneSession, drawNow = true) {
   const showPhoneLog = !!paneModel.getState().phone && !paneModel.getState().log;
   const key = viewKey(s.machine_id, s.id);
   const saved = savedPane(key);
-  const layout = saved && typeof saved === "object" && "layout" in saved ? readLayout(JSON.stringify(saved.layout)) : loadLayout();
-  paneModel.setState({ on: { right: FILES, rightBottom: FILES, bottom: FILES }, layout: inBar(layout), zoom: null, wideFolded: null, log: true, phoneShown: false, subs: [], subCount: 0 });
+  const windowLayout = loadLayout();
+  const savedLayout = saved && typeof saved === "object" && "layout" in saved ? readLayout(JSON.stringify(saved.layout)) : null;
+  const layout = inBar(savedLayout ? withWindowFold(savedLayout, windowLayout) : windowLayout);
+  paneModel.setState({ on: { right: FILES, rightBottom: FILES, bottom: FILES }, layout, zoom: null, wideFolded: null, log: true, phoneShown: false, subs: [], subCount: 0 });
   P.moved.clear();
   P.order = [];
   P.rightRequested = false;
@@ -84,14 +86,15 @@ export function startPane(s: PaneSession, drawNow = true) {
         if (typeof id === "string" && tabIds().includes(id)) setOn(dock, id);
       }
     }
-    if ("layout" in saved) paneModel.setState({ layout: inBar(readLayout(JSON.stringify(saved.layout))) });
     if ("zoom" in saved && isDock(saved.zoom)) paneModel.setState({ zoom: saved.zoom });
   }
-  // Each tab reopened above took the phone's screen; a session still opens on its chat.
-  paneModel.setState({ log: true, phoneShown: false });
+  // Each tab reopened above took the phone's screen; a session still opens on its chat
+  // with this window's dock fold intact.
+  paneModel.setState({ layout, wideFolded: null, log: true, phoneShown: false });
   if (drawNow) draw();
   else if (showPhoneLog) drawPaneNow();
   memory.released = false;
+  ensureWindowLayout();
   rememberPane();
 }
 

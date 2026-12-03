@@ -128,3 +128,41 @@ test("a restored project window returns to its conversation and divider size", a
   await expect.poll(() => page.locator("#agpane-right").evaluate(el => el.getBoundingClientRect().width)).toBe(width);
   await expect(page.locator("#rail .pj-li[aria-current=true]")).toContainText("First notification");
 });
+
+test("each window remembers whether its tabs were collapsed or expanded", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const label = "project-sample";
+  const agent_tree = { folders: [{ path: "", entries: [{ name: "sample.ts", folder: false, size: 10, ignored: false, change: null }], more: 0 }], truncated: false };
+  await openDesktop(page, false, { center_window_alone: { kind: "project", project: projectName }, agent_tree }, label);
+  const openIn = (target: Page, id: string) => target.evaluate(id => window.__navigation.open({ agent: {
+    kind: "agent", machine_id: "build-box", machine_name: "build-box", id, agent: "codex", title: id,
+    cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false,
+  } }), id);
+  await openIn(page, "notice-one");
+  await page.locator('[data-fpath="sample.ts"]').click();
+  await expect(page.locator("#agpane-right").getByRole("tab", { name: /^sample.ts Close/ })).toBeVisible();
+  await page.locator("#agpane-right").getByRole("button", { name: "Hide the pane", exact: true }).click();
+  await expect(page.locator("#agpane-right")).toBeHidden();
+  await expect(page.locator("#agpstrip-right")).toBeVisible();
+
+  // Another window viewing the same session keeps its own expanded state.
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1600, height: 1000 });
+  await openDesktop(other, false, { center_window_alone: { kind: "chat", machine_id: "build-box", session: "notice-one" } }, "chat-sample");
+  await expect(other.locator("#agpane-right")).toBeVisible();
+  await expect(other.locator("#agpstrip-right")).toBeHidden();
+
+  // Switching sessions and reloading the project window keeps its tabs collapsed, even with a saved file tab.
+  await openIn(page, "notice-two");
+  await expect(page.locator("#agpane-right")).toBeHidden();
+  await expect(page.locator("#agpstrip-right")).toBeVisible();
+  await openIn(page, "notice-one");
+  await expect(page.locator("#agpane-right")).toBeHidden();
+  await expect(page.locator("#agpstrip-right").getByRole("tab", { name: /^sample.ts Close/ })).toBeVisible();
+
+  await page.addInitScript(() => { window.__BEEP_RESTORING_WINDOW__ = true; });
+  await page.reload();
+  await expect(page.locator("#agpane-right")).toBeHidden();
+  await expect(page.locator("#agpstrip-right").getByRole("tab", { name: /^sample.ts Close/ })).toBeVisible();
+  await expect(other.locator("#agpane-right")).toBeVisible();
+});

@@ -200,6 +200,11 @@ export function withFolded(l: PaneLayout, d: Dock, folded: boolean): PaneLayout 
   return { ...l, hidden: { ...l.hidden, [d]: folded } };
 }
 
+/// `l` with each dock's folded state taken from `windowLayout`.
+export function withWindowFold(l: PaneLayout, windowLayout: PaneLayout): PaneLayout {
+  return { ...l, hidden: { ...windowLayout.hidden } };
+}
+
 /// The dock tab `id` sits in, before the window's width has a say.
 export function tabDock(l: PaneLayout, id: string): Dock {
   return l.tabs[id] ?? l.dock;

@@ -83,7 +83,7 @@ test("diff context can be expanded and reviewed", async ({ page }) => {
   await expect(page.locator(".dv-l").filter({ hasText: "const value17 = 17;" })).toBeVisible();
 });
 
-test("returning to a session restores its expanded diff and pane layout", async ({ page }) => {
+test("returning to a session restores its expanded diff, zoom and window fold", async ({ page }) => {
   await openDesktop(page, true);
   const open = async (id: string) => page.evaluate(id => window.__navigation.open({ agent: {
     kind: "agent", machine_id: "build-box", machine_name: "build-box", id, agent: "codex", title: id,
@@ -95,7 +95,7 @@ test("returning to a session restores its expanded diff and pane layout", async 
   await expect(page.locator("#agshell")).toHaveClass(/zoomed/);
   await open("notice-two");
   await expect(page.getByRole("tab", { name: "Files", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("button", { name: "Hide the pane", exact: true }).click();
+  await expect(page.locator("#agshell")).not.toHaveClass(/zoomed/);
   await open("notice-one");
   await expect(page.getByRole("tab", { name: "Changes", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#agshell")).toHaveClass(/zoomed/);
@@ -105,6 +105,19 @@ test("returning to a session restores its expanded diff and pane layout", async 
   await open("notice-one");
   await expect(page.getByRole("tab", { name: "Changes", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#agshell")).toHaveClass(/zoomed/);
+
+  // Collapsing or expanding the tabs applies across sessions in this window.
+  await open("notice-two");
+  await page.getByRole("button", { name: "Hide the pane", exact: true }).click();
+  await expect(page.locator("#agpane-right")).toBeHidden();
+  await expect(page.locator("#agpstrip-right")).toBeVisible();
+  await open("notice-one");
+  await expect(page.locator("#agpane-right")).toBeHidden();
+  await expect(page.locator("#agpstrip-right").getByRole("tab", { name: "Changes", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.locator("#agpstrip-right").getByRole("tab", { name: "Changes", exact: true }).click();
+  await expect(page.locator("#agpane-right")).toBeVisible();
+  await open("notice-two");
+  await expect(page.locator("#agpane-right")).toBeVisible();
 });
 
 test("returning and reloading reconnects the same terminal without stopping it", async ({ page }) => {

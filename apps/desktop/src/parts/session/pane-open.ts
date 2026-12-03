@@ -6,7 +6,7 @@ import { paneRoot, checkoutTop } from "../../stores/agentpane/worktree.ts";
 import type { LspLocation } from "../../stores/agentpane/lsp-state.ts";
 import { load, loadText, startTerminal, togglePreview } from "./read.ts";
 import { dockOf, desktopChatPane, openTabs, paneModel, paneOf, setHidden, setOn } from "./media-layout.ts";
-import { rememberPane, saveLayout } from "./pane-memory.ts";
+import { memory, rememberPane, saveLayout } from "./pane-memory.ts";
 import { P, newFileEdit, redraw, type MediaTab, type WorkFile } from "../../stores/agentpane/pane-state.ts";
 import { onPhone } from "../../ui/platform.ts";
 
@@ -34,6 +34,11 @@ export function leaveLog() {
 /// Shows tab `id`, unfolding its dock, and gives the pane the keys.
 export function focusTab(id: string) {
   const d = dockOf(id);
+  if (memory.released) {
+    setOn(d, id);
+    return;
+  }
+
   leaveLog();
   setFolded(d, false);
   saveLayout();
@@ -199,5 +204,6 @@ export function showFiles() {
   requestRightPane(d);
   setOn(d, FILES);
   setFolded(d, false);
+  saveLayout();
   redraw();
 }
