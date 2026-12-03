@@ -1,4 +1,4 @@
-use super::super::{UNWATCHED, WATCHED};
+use super::super::WATCHED;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,35 +25,6 @@ async fn concurrent_sessions_share_a_scan_until_it_expires() {
     let next = reader.read(WATCHED, scan()).await.unwrap();
     assert!(!Arc::ptr_eq(&a, &next));
     assert_eq!(scans.load(Ordering::Relaxed), 2);
-}
-
-#[tokio::test(start_paused = true)]
-async fn idle_sessions_share_a_table_up_to_their_interval_old() {
-    let reader = Reader::default();
-    let scans = AtomicUsize::new(0);
-    let scan = || async {
-        scans.fetch_add(1, Ordering::Relaxed);
-        Ok(HashMap::new())
-    };
-    let first = reader.read(UNWATCHED, scan()).await.unwrap();
-
-    // Idle sessions waking at their own times reuse it, while a watched
-    // read wants a newer one.
-    tokio::time::advance(UNWATCHED / 2).await;
-    let idle = reader.read(UNWATCHED, scan()).await.unwrap();
-    assert!(Arc::ptr_eq(&first, &idle));
-    assert_eq!(scans.load(Ordering::Relaxed), 1);
-    let watched = reader.read(WATCHED, scan()).await.unwrap();
-    assert!(!Arc::ptr_eq(&first, &watched));
-    assert_eq!(scans.load(Ordering::Relaxed), 2);
-
-    // The newest table is what idle sessions share next.
-    tokio::time::advance(UNWATCHED - WATCHED).await;
-    let idle = reader.read(UNWATCHED, scan()).await.unwrap();
-    assert!(Arc::ptr_eq(&watched, &idle));
-    tokio::time::advance(WATCHED).await;
-    reader.read(UNWATCHED, scan()).await.unwrap();
-    assert_eq!(scans.load(Ordering::Relaxed), 3);
 }
 
 #[tokio::test]

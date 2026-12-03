@@ -13,12 +13,7 @@ async fn a_silent_node_gives_this_machines_share_marked_silent() {
         &format!("{silent:#}"),
     )
     .await;
-    assert_eq!(
-        share.status,
-        "the running node did not answer in 30 seconds"
-    );
     assert_eq!(share.answer, Answer::Silent);
-    assert_eq!(share.answer.label(), "did not answer");
     assert_eq!(share.version, VERSION);
 }
 

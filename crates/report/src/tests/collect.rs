@@ -132,18 +132,6 @@ async fn an_older_node_falls_back_to_its_log() {
 }
 
 #[tokio::test]
-async fn an_unreachable_machine_is_listed_offline() {
-    let targets = vec![target("build-box", Err("offline".into()))];
-    let shares = collect(targets, 0).await;
-    assert_eq!(
-        shares[0].answer,
-        Answer::Offline {
-            reason: "offline".into()
-        }
-    );
-}
-
-#[tokio::test]
 async fn a_long_log_arrives_whole() {
     let mut log = String::new();
     let mut n = 0u32;

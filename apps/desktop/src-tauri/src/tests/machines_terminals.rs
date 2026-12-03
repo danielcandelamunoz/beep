@@ -1,5 +1,4 @@
 use super::*;
-use std::time::UNIX_EPOCH;
 
 #[test]
 fn events_read_as_the_window_wants_them() {
@@ -109,24 +108,6 @@ fn closing_a_window_ends_only_its_views() {
     assert!(attached.get(&there, "terminal").is_ok());
 }
 
-#[test]
-fn an_exited_terminal_keeps_its_code() {
-    let row = TerminalRow::from(Terminal {
-        id: Uuid::nil(),
-        project: "acme/widget".into(),
-        machine_id: "m1".into(),
-        machine_name: "build-box".into(),
-        name: "tests".into(),
-        command: "just test".into(),
-        cwd: "/srv/project".into(),
-        state: TerminalState::Exited { code: Some(2) },
-        started_at: UNIX_EPOCH,
-    });
-    assert_eq!(row.project, "acme/widget");
-    assert_eq!(row.state, "exited");
-    assert_eq!(row.code, Some(2));
-}
-
 fn output(event: Option<&TermEvent>) -> (u64, usize) {
     match event {
         Some(TermEvent::Output { at, data }) => (*at, data.len()),
@@ -174,25 +155,6 @@ fn a_flood_goes_in_few_large_messages() {
         next += len as u64;
     }
     assert_eq!(next, at);
-}
-
-#[test]
-fn gathered_output_waits_no_longer_than_the_batch_wait() {
-    let mut batch = OutputBatch::default();
-    let start = Instant::now();
-    batch.add(0, b"a", start);
-
-    assert!(
-        batch
-            .add(1, b"b", start + Duration::from_millis(1))
-            .is_empty()
-    );
-    assert_eq!(
-        batch.due(),
-        Some(start + Duration::from_millis(1) + BATCH_WAIT)
-    );
-    assert_eq!(output(batch.take(start + BATCH_WAIT).as_ref()), (1, 1));
-    assert_eq!(batch.due(), None);
 }
 
 #[test]

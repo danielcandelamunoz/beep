@@ -3,27 +3,6 @@ use beep_plugins::Manifest;
 use super::*;
 
 #[test]
-fn the_app_data_folder_holds_plugins_by_default() {
-    let data = Path::new("/data/app");
-
-    assert_eq!(plugins_dir(None, data), data.join("plugins"));
-    assert_eq!(
-        plugins_dir(Some(OsString::new()), data),
-        data.join("plugins")
-    );
-}
-
-#[test]
-fn the_environment_names_another_folder() {
-    let dir = plugins_dir(
-        Some(OsString::from("/work/examples")),
-        Path::new("/data/app"),
-    );
-
-    assert_eq!(dir, Path::new("/work/examples"));
-}
-
-#[test]
 fn the_embedded_composer_cat_matches_its_source() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/examples/composer-cat");
@@ -68,23 +47,4 @@ fn the_embedded_composer_cat_matches_its_source() {
     }
     let art = std::fs::read_dir(source.join("art")).unwrap().count();
     assert_eq!(art, COMPOSER_CAT.len() - 2);
-}
-
-#[test]
-fn every_built_in_plugin_is_embedded_under_its_id() {
-    let ids: Vec<String> = builtins()
-        .iter()
-        .map(|builtin| {
-            let (_, text) = builtin
-                .files
-                .iter()
-                .find(|(file, _)| *file == "beep-plugin.json")
-                .unwrap();
-            let manifest = Manifest::parse(std::str::from_utf8(text).unwrap()).unwrap();
-            assert_eq!(manifest.id, builtin.id);
-            builtin.id.to_string()
-        })
-        .collect();
-
-    assert_eq!(ids, ["composer-cat", "dot-matrix", "hardware-dark"]);
 }

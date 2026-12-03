@@ -526,52 +526,5 @@ fn watch_dirs(inner: &mut Inner, key: Key, watched: &mut Watched, dirs: &[PathBu
 }
 
 #[cfg(test)]
-use crate::events::{ChangeKind, Touched};
-#[cfg(test)]
-use beep_proto::node::events::Topic;
-#[cfg(test)]
-const ANNOUNCE_GAP: Duration = Duration::from_millis(250);
-
-#[cfg(test)]
-#[derive(Default)]
-struct Announcer {
-    pending: Mutex<HashMap<PathBuf, (ChangeKind, Touched)>>,
-    wake: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-impl Announcer {
-    fn start() -> (Arc<Self>, Option<tokio_util::task::AbortOnDropHandle<()>>) {
-        let announcer = Arc::new(Self::default());
-        let paced = announcer.clone();
-        let task = tokio::spawn(async move {
-            loop {
-                paced.wake.notified().await;
-                for (root, (kind, touched)) in std::mem::take(&mut *lock(&paced.pending)) {
-                    let topic = Topic::keyed("files", root.to_string_lossy());
-                    crate::events::system().changed_touching(topic, kind, touched);
-                }
-                tokio::time::sleep(ANNOUNCE_GAP).await;
-            }
-        });
-        (
-            announcer,
-            Some(tokio_util::task::AbortOnDropHandle::new(task)),
-        )
-    }
-
-    fn changed(&self, root: &Path, kind: ChangeKind, touched: Touched) {
-        let mut pending = lock(&self.pending);
-        let held = pending
-            .entry(root.to_owned())
-            .or_insert((kind, Touched::Nothing));
-        held.0 = held.0.max(kind);
-        held.1.add(touched);
-        drop(pending);
-        self.wake.notify_one();
-    }
-}
-
-#[cfg(test)]
 #[path = "../../tests/files_sync_watch.rs"]
 mod tests;

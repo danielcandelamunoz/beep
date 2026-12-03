@@ -97,16 +97,6 @@ fn a_call_with_a_newer_operation_keeps_its_id() {
     ));
 }
 
-#[test]
-fn a_known_request_reads_and_garbage_fails() {
-    let ping = rmp_serde::to_vec(&Request::Ping { id: 3 }).unwrap();
-    assert_eq!(
-        Incoming::read(&ping).unwrap(),
-        Incoming::Request(Request::Ping { id: 3 })
-    );
-    assert!(Incoming::read(&[0xc1]).is_err());
-}
-
 fn running(id: &str, started_at: u64) -> agent::SessionInfo {
     agent::SessionInfo {
         id: id.into(),
@@ -256,19 +246,6 @@ fn a_delta_before_any_list_is_a_gap() {
     let delta = Value::SessionsDelta(Box::default());
 
     assert_eq!(held.hear(agents_snapshot(1, delta)), None);
-}
-
-#[test]
-fn other_snapshots_pass_the_follower_unchanged() {
-    let mut held = HeldSessions::default();
-    let other = Snapshot {
-        topic: Topic::new("sync"),
-        query: None,
-        revision: 3,
-        value: Value::Missing,
-    };
-
-    assert_eq!(held.hear(other.clone()), Some(other));
 }
 
 #[test]

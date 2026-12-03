@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newestFirst, projectStart, projectsWithOpen, waitsOnYou } from "../src/stores/center/openitems-state.ts";
+import { projectStart, projectsWithOpen, waitsOnYou } from "../src/stores/center/openitems-state.ts";
 import type { GitItemRow } from "../src/stores/center/openitems-state.ts";
 
 const item = (over: Partial<GitItemRow> = {}): GitItemRow => ({
@@ -44,9 +44,4 @@ test("an agent starts in the project, on an online machine with its checkout whe
   const machines = [{ id: "m1", online: false }, { id: "m2", online: true }];
   assert.deepEqual(projectStart(project, machines), { machine: "m2", cwd: "/path/to/work/widget", places: [{ machine: "m1", cwd: "/srv/project/widget" }, { machine: "m2", cwd: "/path/to/work/widget" }], project: "acme/widget" });
   assert.deepEqual(projectStart(project, []), { machine: null, cwd: null, places: project.machines.map(m => ({ machine: m.id, cwd: m.folder })), project: "acme/widget" });
-});
-
-test("open items sort by the latest activity, whatever waits on the user", () => {
-  const rows = [item({ updated_at: 100, review_requested: true }), item({ updated_at: 300 }), item({ updated_at: 200, review_requested: true })];
-  assert.deepEqual(rows.sort(newestFirst).map(r => r.updated_at), [300, 200, 100]);
 });

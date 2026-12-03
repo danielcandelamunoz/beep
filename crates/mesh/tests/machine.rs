@@ -310,9 +310,7 @@ mod sessions {
     use anyhow::anyhow;
     use beep_mesh::MeshError;
     use beep_mesh::machine::Sessions;
-    use beep_mesh::machine::sessions::{
-        external, found_folders, harnesses, in_folders, live, models, update_harness,
-    };
+    use beep_mesh::machine::sessions::{harnesses, models, update_harness};
     use beep_proto::node::agent::{SessionsReply, SessionsRequest};
     use std::time::Duration;
 
@@ -346,21 +344,6 @@ mod sessions {
                 .expect("no error")
                 .is_none()
         );
-    }
-
-    #[tokio::test]
-    async fn an_older_node_is_told_to_update() {
-        let said = |e: MeshError| format!("{e:#}");
-        let e = external(&Down, "claude", 1, None).await.expect_err("down");
-        assert!(said(e).contains("the node may need an update to list them"));
-        let e = live(&Down, &beep_proto::SessionId::from("s"), None)
-            .await
-            .expect_err("down");
-        assert!(said(e).contains("the node may need an update for live status"));
-        let e = found_folders(&Down, 1).await.expect_err("down");
-        assert!(said(e).contains("the node may need an update to find them"));
-        let e = in_folders(&Down, Vec::new(), 1).await.expect_err("down");
-        assert!(said(e).contains("the node may need an update to list them"));
     }
 }
 

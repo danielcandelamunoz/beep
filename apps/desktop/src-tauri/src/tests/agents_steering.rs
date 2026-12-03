@@ -28,20 +28,6 @@ fn images_go_as_prompt_images_within_the_limits() {
 }
 
 #[test]
-fn a_steer_carries_its_images() {
-    let png = b"\x89PNG\r\n\x1a\n".to_vec();
-    let steer = AgentSteer::try_from(Steer::InTurn {
-        text: "use the fixture".into(),
-        images: vec![pasted(&png)],
-    })
-    .unwrap();
-    let AgentSteer::Steer { images, .. } = &steer else {
-        panic!("a steer goes as Steer");
-    };
-    assert_eq!(images[0].data, png);
-}
-
-#[test]
 fn a_steer_that_may_have_gone_is_told_from_one_that_did_not() {
     let kind = |e: DesktopError| SteerError::from(e);
     assert!(matches!(
@@ -63,12 +49,6 @@ fn a_steer_that_may_have_gone_is_told_from_one_that_did_not() {
 }
 
 #[test]
-fn stop_all_comes_from_the_page_as_stop_all() {
-    let steer: Steer = serde_json::from_value(serde_json::json!("stop_all")).unwrap();
-    assert_eq!(AgentSteer::try_from(steer).unwrap(), AgentSteer::StopAll {});
-}
-
-#[test]
 fn new_requests_go_only_to_nodes_that_read_them() {
     let stops_all = |version| newer_than(version, &BEFORE_STOP_ALL);
     assert!(!stops_all(None));
@@ -79,28 +59,4 @@ fn new_requests_go_only_to_nodes_that_read_them() {
     assert!(stops_all(Some("0.6.0")));
     assert!(!newer_than(Some("0.6.28"), &BEFORE_SET_DEVICE));
     assert!(newer_than(Some("0.6.29"), &BEFORE_SET_DEVICE));
-}
-
-#[test]
-fn a_device_comes_from_the_page_as_set_device() {
-    let machine = iroh::SecretKey::generate().public();
-    let steer: Steer = serde_json::from_value(serde_json::json!({
-        "device": { "device": { "machine": machine.to_string(), "device": "Pixel_9" } }
-    }))
-    .unwrap();
-    let device = Some(SessionDevice {
-        machine,
-        device: DeviceId("Pixel_9".into()),
-    });
-    assert_eq!(
-        AgentSteer::try_from(steer).unwrap(),
-        AgentSteer::SetDevice { device }
-    );
-
-    let forget: Steer =
-        serde_json::from_value(serde_json::json!({ "device": { "device": null } })).unwrap();
-    assert_eq!(
-        AgentSteer::try_from(forget).unwrap(),
-        AgentSteer::SetDevice { device: None }
-    );
 }

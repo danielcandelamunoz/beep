@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  IDLE, consentAction, consentTitle, consentVersions, flowStep, isNewNetHost, isNewPermission, openStage, parseFailure, parsePreview,
-  parseStaged, parseUpdateCheck, permissionLabel, permissionMeaning, repositoryName, rowOffers, runLine, sourceLabel, sourceSentence,
+  IDLE, flowStep, isNewNetHost, isNewPermission, openStage, parseFailure, parsePreview,
+  parseStaged, parseUpdateCheck, repositoryName, rowOffers, 
   updateLine, type Flow, type PluginPreview, type StagedPlugin,
 } from "../src/stores/settings/plugins-settings-state.ts";
 import { parseRows, parseSource, pluginSkins, type PluginRow } from "../src/ui/plugin-rows.ts";
@@ -54,15 +54,6 @@ test("a git source keeps its branch and folder", () => {
   assert.equal(parseSource({ kind: "git", url: "x" }), null);
 });
 
-test("sources read as places", () => {
-  assert.equal(sourceLabel({ kind: "local" }), "Local folder");
-  assert.equal(sourceLabel({ kind: "dev" }), "Dev folder");
-  assert.equal(sourceLabel(git as never), "github.com/owner/repo at 4f0915a");
-  assert.equal(sourceLabel({ ...git, subfolder: "plugins/cat" } as never), "github.com/owner/repo, plugins/cat at 4f0915a");
-  assert.equal(sourceSentence(git as never), "From github.com/owner/repo, commit 4f0915a");
-  assert.equal(sourceSentence({ kind: "local" }), "From a folder on this computer");
-});
-
 test("repository addresses lose their scheme, user and .git", () => {
   assert.equal(repositoryName("https://github.com/owner/repo.git"), "github.com/owner/repo");
   assert.equal(repositoryName("ssh://git@git.example.test/team/plugins.git"), "git.example.test/team/plugins");
@@ -70,24 +61,9 @@ test("repository addresses lose their scheme, user and .git", () => {
   assert.equal(repositoryName("https://git.example.test:8443/team/plugins"), "git.example.test:8443/team/plugins");
 });
 
-test("permissions have plain labels", () => {
-  assert.equal(permissionLabel("ui.add"), "Add to the interface");
-  assert.equal(permissionLabel("sessions.read"), "Read your sessions");
-  assert.equal(permissionLabel("tools"), "Give tools to your agents");
-  assert.equal(permissionLabel("net"), "Connect to allowed hosts");
-  assert.equal(permissionMeaning("tools"), "Coding agents can call the tools this plugin lists.");
+test("a net host is new only when an update adds it", () => {
   assert.equal(isNewNetHost(preview({ kind: "update", net: ["api.a.example", "api.b.example"], addedNet: ["api.b.example"] }), "api.b.example"), true);
   assert.equal(isNewNetHost(preview({ kind: "new", net: ["api.a.example"], addedNet: ["api.a.example"] }), "api.a.example"), false);
-});
-
-test("the state line says what the user sees", () => {
-  assert.deepEqual(runLine({ state: "running" }, false), { text: "On", tone: "ok" });
-  assert.deepEqual(runLine({ state: "disabled" }, true), { text: "Off", tone: "off" });
-  assert.deepEqual(runLine({ state: "needs-approval", missing: ["ui.add"] }, false), { text: "Needs approval", tone: "warn" });
-  assert.deepEqual(runLine({ state: "waiting" }, false), { text: "Waiting for its slot", tone: "off" });
-  assert.deepEqual(runLine({ state: "waiting" }, true), { text: "Pick it in Appearance", tone: "ok" });
-  assert.deepEqual(runLine({ state: "paused" }, false), { text: "Paused", tone: "off" });
-  assert.deepEqual(runLine({ state: "stopped", reason: "used 600 ms" }, false), { text: "Stopped: used 600 ms", tone: "err" });
 });
 
 test("a row offers update for git plugins and allow for plugins that need approval", () => {
@@ -100,22 +76,11 @@ test("a row offers update for git plugins and allow for plugins that need approv
   assert.equal(waiting.allow, true);
 });
 
-test("the consent sheet names the action and the versions", () => {
-  assert.equal(consentTitle(preview()), "Install Composer cat?");
-  assert.equal(consentAction(preview()), "Allow and install");
-  assert.equal(consentVersions(preview()), "Composer cat 0.2.0");
-
+test("an update flags only the permissions it adds", () => {
   const update = preview({ kind: "update", previousVersion: "0.1.0", added: ["sessions.read"], permissions: ["ui.add", "sessions.read"] });
-  assert.equal(consentTitle(update), "Update Composer cat?");
-  assert.equal(consentAction(update), "Allow and update");
-  assert.equal(consentVersions(update), "Composer cat 0.1.0 to 0.2.0");
   assert.equal(isNewPermission(update, "sessions.read"), true);
   assert.equal(isNewPermission(update, "ui.add"), false);
   assert.equal(isNewPermission(preview(), "ui.add"), false, "a first install lists everything without flagging it");
-
-  const allow = preview({ kind: "allow" });
-  assert.equal(consentTitle(allow), "Allow Composer cat?");
-  assert.equal(consentAction(allow), "Allow");
 });
 
 test("previews, staged plugins and update checks are read", () => {

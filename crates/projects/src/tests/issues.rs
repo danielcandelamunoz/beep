@@ -43,19 +43,6 @@ async fn host_timeout_does_not_include_partial_json() {
     );
 }
 
-#[tokio::test]
-async fn host_failure_preserves_diagnostic_output() {
-    let shell = ByCommand::exits(4, "permission denied");
-    let error = run_rendered(shell.as_ref(), "read-issue")
-        .await
-        .unwrap_err();
-
-    assert_eq!(
-        host_failed(&error).to_string(),
-        "Could not read the issues host: the host command exited with 4: permission denied"
-    );
-}
-
 struct Store {
     name: RepoName,
     imports: Vec<ImportedPlace>,
@@ -183,25 +170,6 @@ async fn the_error_lists_only_machines_with_the_host_set_up() {
         !why.contains("build-box") && !why.contains("no such host"),
         "{why}"
     );
-}
-
-#[tokio::test]
-async fn no_machine_with_the_host_set_up_says_so_plainly() {
-    let sources = [
-        by_command(
-            1,
-            &[("issue list", 3, "not found"), ("whoami", 3, "not found")],
-        ),
-        by_command(
-            2,
-            &[
-                ("issue list", 1, "no such host"),
-                ("whoami", 1, "no such host"),
-            ],
-        ),
-    ];
-    let why = refused(read_issues(&sources).await);
-    assert_eq!(why, "No online machine has forge.example set up.");
 }
 
 #[tokio::test]

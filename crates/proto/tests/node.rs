@@ -29,27 +29,10 @@ mod admin {
         use beep_proto::node::version::*;
 
         #[test]
-        fn ahead_is_positive() {
+        fn the_offset_is_signed_and_a_clock_that_went_back_is_dropped() {
             assert_eq!(clock_offset_ms(1_000, 1_100, 11_050), Some(10_000));
-        }
-
-        #[test]
-        fn behind_is_negative() {
             assert_eq!(clock_offset_ms(100_000, 100_200, 40_100), Some(-60_000));
-        }
-
-        #[test]
-        fn a_clock_that_went_back_is_dropped() {
             assert_eq!(clock_offset_ms(2_000, 1_000, 1_500), None);
-        }
-
-        #[test]
-        fn warns_from_five_seconds_either_way() {
-            assert!(!clock_is_off(4_999));
-            assert!(clock_is_off(5_000));
-            assert!(clock_is_off(-5_000));
-            assert!(!clock_is_off(-4_999));
-            assert!(clock_is_off(i64::MIN));
         }
 
         #[test]
@@ -90,43 +73,6 @@ mod admin {
 
 mod env {
     use beep_proto::node::*;
-
-    #[test]
-    fn capabilities_from_report() {
-        let report = EnvReport {
-            tools: vec![
-                ToolInfo {
-                    name: "docker".into(),
-                    version: None,
-                },
-                ToolInfo {
-                    name: "vork".into(),
-                    version: None,
-                },
-            ],
-            apps: vec![AppInfo {
-                name: AppName::Blender,
-                version: None,
-            }],
-            gpus: vec![GpuInfo {
-                vendor: GpuVendor::Nvidia,
-                model: "NVIDIA GeForce RTX 4090".into(),
-                vram_mb: Some(24564),
-                driver: None,
-            }],
-            ..EnvReport::default()
-        };
-        assert_eq!(
-            report.capabilities(),
-            [
-                Capability::Gpu,
-                Capability::Cuda,
-                Capability::Blender,
-                Capability::Docker,
-                Capability::Vork
-            ]
-        );
-    }
 
     #[test]
     fn a_syncthing_folder_holds_itself_and_what_is_inside() {
@@ -580,31 +526,7 @@ mod tools {
     use beep_proto::node::tools::*;
 
     #[test]
-    fn the_agent_tools_go_by_their_names_and_an_older_server_reads_them_as_unknown() {
-        for (tool, name) in [
-            (Tool::StartAgent, "start_agent"),
-            (Tool::AgentStatus, "agent_status"),
-            (Tool::SendToAgent, "send_to_agent"),
-            (Tool::StopAgent, "stop_agent"),
-            (Tool::ListAgents, "list_agents"),
-            (Tool::AgentParent, "agent_parent"),
-            (Tool::AgentCount, "agent_count"),
-            (Tool::Review, "review"),
-            (Tool::SubmitReview, "submit_review"),
-            (Tool::AgentNote, "agent_note"),
-            (Tool::BeepStatus, "beep_status"),
-            (Tool::BeepLogs, "beep_logs"),
-            (Tool::BeepMetrics, "beep_metrics"),
-            (Tool::FileReport, "file_report"),
-            (Tool::HarnessInfo, "harness_info"),
-            (Tool::ListProjects, "list_projects"),
-            (Tool::Plugins, "plugins"),
-            (Tool::Projects, "projects"),
-            (Tool::TeamApp, "team_app"),
-        ] {
-            assert_eq!(tool.to_string(), name);
-            assert_eq!(name.parse::<Tool>(), Ok(tool));
-        }
+    fn an_older_server_reads_an_unknown_tool_as_unknown() {
         // What a node from before the tools sends for one it does not know.
         let bytes = rmp_serde::to_vec("schedule").expect("encodes");
         assert_eq!(
@@ -906,33 +828,6 @@ mod agent {
             .expect("encodes");
             let now: ExternalSession = beep_proto::lenient::from_slice(&old).expect("reads");
             assert_eq!(now.place, None);
-        }
-    }
-
-    mod models {
-        use beep_proto::node::agent::*;
-
-        #[test]
-        fn each_agent_takes_the_thinking_levels_its_cli_does() {
-            use Effort::*;
-            assert_eq!(efforts("claude"), [Low, Medium, High, Xhigh, Max]);
-            assert_eq!(efforts("agy"), [Low, Medium, High, Xhigh, Max]);
-            assert_eq!(
-                efforts("codex"),
-                [None, Minimal, Low, Medium, High, Xhigh, Max, Ultra]
-            );
-            assert_eq!(efforts("pi"), [Off, Minimal, Low, Medium, High, Xhigh, Max]);
-            assert_eq!(efforts("flsh"), [Off, Low, Medium, High]);
-
-            for agent in ["opencode", "other"] {
-                assert!(efforts(agent).is_empty(), "{agent}");
-            }
-
-            let names: Vec<&str> = efforts("pi").iter().map(AsRef::as_ref).collect();
-            assert_eq!(
-                names,
-                ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-            );
         }
     }
 

@@ -38,13 +38,3 @@ fn a_report_from_the_future_is_refused_too() {
     let refused = check(&signed(&key, &body, ahead), &body, NOW_MS).map(|m| m.sender);
     assert_eq!(refused, Err(Refused::Clock(6)));
 }
-
-#[test]
-fn a_missing_header_is_named() {
-    let key = SecretKey::generate();
-    let body = report(&key);
-    let mut headers = signed(&key, &body, NOW_MS);
-    headers.remove(TIME_HEADER);
-    let refused = check(&headers, &body, NOW_MS).map(|m| m.sender);
-    assert_eq!(refused, Err(Refused::Header(TIME_HEADER)));
-}

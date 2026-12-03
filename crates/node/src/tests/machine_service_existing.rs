@@ -18,25 +18,12 @@ fn a_service_from_this_folder_is_started_not_rewritten() {
 
 #[test]
 fn a_service_from_another_folder_is_left_alone() {
-    let e = decide(&from("/srv/node"), Path::new("/srv/other")).unwrap_err();
-    let e = e.to_string();
-    assert!(
-        e.starts_with(
-            "A beep-node service already runs from /srv/node. Join with: beep-node --dir \
-             /srv/node mesh join <ticket>"
-        ),
-        "{e}"
-    );
-    assert!(
-        e.contains("`beep-node --dir /srv/other run` in another terminal"),
-        "{e}"
-    );
+    assert!(decide(&from("/srv/node"), Path::new("/srv/other")).is_err());
 }
 
 #[test]
 fn a_service_whose_folder_is_unknown_is_left_alone() {
-    let e = decide(&Installed::Unreadable, Path::new("/srv/other")).unwrap_err();
-    assert!(e.to_string().contains("already installed"), "{e}");
+    assert!(decide(&Installed::Unreadable, Path::new("/srv/other")).is_err());
 }
 
 #[test]

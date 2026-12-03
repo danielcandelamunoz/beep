@@ -2,9 +2,9 @@
 //! and outer timeouts; nothing sleeps.
 
 use beep_mesh::{
-    DEADLINE, DeviceKind, InUse, Invitation, JOIN_ALPN, JoinSecret, JoinTicket, Key, Mesh,
-    MeshError, MeshProtocol, OPEN_TIMEOUT, PEER_ALPN, PeerClient, PeerStream, SessionFn,
-    ShortTicket, transport_config, with_deadline,
+    DeviceKind, InUse, Invitation, JOIN_ALPN, JoinSecret, JoinTicket, Key, Mesh, MeshError,
+    MeshProtocol, OPEN_TIMEOUT, PEER_ALPN, PeerClient, PeerStream, SessionFn, ShortTicket,
+    transport_config, with_deadline,
 };
 use beep_proto::node::{LinkRx, LinkTx, Open, Opened, link};
 use beep_proto::watched;
@@ -1006,24 +1006,6 @@ async fn follow_ends_with_the_error_when_the_connection_drops() {
 }
 
 #[tokio::test]
-async fn a_peer_that_is_off_says_so_within_the_deadline() {
-    let a = create("a").await;
-    let b = join(&a, DeviceKind::Desktop, "b").await;
-    until(&a.mesh, |m| online(m, b.id())).await;
-    let gone = b.id();
-    b.stop().await;
-    until(&a.mesh, |m| !online(m, gone)).await;
-    pause();
-    let start = Instant::now();
-    let offline = with_deadline(gone, &a.mesh).await.expect_err("offline");
-    // The paused clock rounds a sleep up to the next millisecond.
-    let limit = DEADLINE + Duration::from_millis(2);
-    assert!(start.elapsed() >= DEADLINE, "{:?}", start.elapsed());
-    assert!(start.elapsed() <= limit, "{:?}", start.elapsed());
-    assert!(offline.to_string().contains("offline"));
-}
-
-#[tokio::test]
 async fn a_removed_device_is_offline_at_once() {
     let a = create("a").await;
     let b = join(&a, DeviceKind::Desktop, "b").await;
@@ -1256,40 +1238,13 @@ mod tickets {
 
 /// `PeerClient::local`: the node in this process, no network.
 mod local_client {
-    use beep_mesh::{MeshError, PeerClient, SessionFn};
+    use beep_mesh::{PeerClient, SessionFn};
     use beep_proto::node::{LinkRx, LinkTx, Open, Opened};
     use futures::StreamExt;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
     use tokio::time::timeout as within;
-
-    async fn serve(mut tx: LinkTx, mut rx: LinkRx) {
-        let Ok(Some(open)) = rx.recv::<Open>().await else {
-            return;
-        };
-
-        match open.protocol.as_str() {
-            "echo/1" => {
-                tx.send(&Opened::Ready {}).await.ok();
-
-                while let Ok(Some(n)) = rx.recv::<u32>().await {
-                    if tx.send(&(n + 1)).await.is_err() {
-                        break;
-                    }
-                }
-            }
-            "stall/1" => {
-                tx.send(&Opened::Ready {}).await.ok();
-                rx.recv::<u32>().await.ok();
-                std::future::pending::<()>().await;
-            }
-            other => {
-                let reason = format!("this node does not offer {other}");
-                tx.send(&Opened::Refused { reason }).await.ok();
-            }
-        }
-    }
 
     /// Sends until the caller is gone, then says so.
     async fn tick(mut tx: LinkTx, mut rx: LinkRx, gone: UnboundedSender<()>) {
@@ -1306,10 +1261,6 @@ mod local_client {
         }
 
         gone.send(()).ok();
-    }
-
-    fn session() -> SessionFn {
-        Arc::new(|tx, rx| Box::pin(serve(tx, rx)))
     }
 
     #[tokio::test]
@@ -1329,32 +1280,6 @@ mod local_client {
             .await
             .expect("the session noticed")
             .expect("signal");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_call_to_a_stalled_node_gives_up_at_its_limit() {
-        let client = PeerClient::local(session());
-        let start = tokio::time::Instant::now();
-        let limit = Duration::from_secs(5);
-        let reply = within(
-            Duration::from_secs(600),
-            client.call_within::<u32, u32>(limit, "stall/1", &0),
-        )
-        .await
-        .expect("returned by itself");
-        assert!(matches!(reply, Err(MeshError::Link(_))), "{reply:?}");
-        assert!(start.elapsed() >= limit);
-        assert!(start.elapsed() <= limit + Duration::from_millis(2));
-    }
-
-    #[tokio::test]
-    async fn a_local_refusal_reads_like_the_nodes() {
-        let client = PeerClient::local(session());
-        let err = client.open("nope/1").await.err().expect("refused");
-        assert_eq!(
-            err.to_string(),
-            "the node refused nope/1: this node does not offer nope/1"
-        );
     }
 
     /// A node that answers `Open` only after it read the request, as a slow

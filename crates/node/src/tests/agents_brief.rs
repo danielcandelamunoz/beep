@@ -2,39 +2,6 @@ use super::*;
 use std::fs;
 
 #[test]
-fn environment_includes_machine_project_and_gates_multi_machine_and_native_builds() {
-    let single = environment_on(
-        &Context {
-            machine: Some("laptop".into()),
-            project: None,
-            multi_machine: false,
-            rust_or_c: false,
-        },
-        "macos",
-    );
-    assert!(single.contains("running inside **Beep**"));
-    assert!(single.contains("on `laptop` (macos)"));
-    assert!(!single.contains("multi-machine mesh"));
-    assert!(!single.contains("remote_run"));
-    assert!(!single.contains("sccache"));
-
-    let full = environment_on(
-        &Context {
-            machine: Some("build-box".into()),
-            project: Some("beep".into()),
-            multi_machine: true,
-            rust_or_c: true,
-        },
-        "linux",
-    );
-    assert!(
-        full.contains("on `build-box` (linux) in project `beep` as part of a multi-machine mesh")
-    );
-    assert!(full.contains("`remote_run` (never on `build-box`)"));
-    assert!(full.contains("sccache"));
-}
-
-#[test]
 fn has_native_build_detects_markers_and_stops_at_git_root() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

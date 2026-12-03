@@ -104,19 +104,13 @@ fn ids_without_a_provider_keep_no_provider() {
         flsh_name("claude-opus-4-1-20250805"),
         (None, "Claude Opus 4.1 20250805".to_owned())
     );
-}
 
-#[test]
-fn odd_ids_stay_readable() {
     assert_eq!(display_name("---"), "---");
     assert_eq!(display_name("chroma"), "Chroma");
     assert_eq!(display_name("grok-4.1-fast"), "Grok 4.1 Fast");
     assert_eq!(display_name("labs-leanstral-1-5-1"), "Labs Leanstral 1.5.1");
     assert_eq!(display_name("mistral-large-4-0"), "Mistral Large 4.0");
-}
 
-#[test]
-fn dates_stay_dates() {
     assert_eq!(
         display_name("openai/gpt-4o-2024-08-06"),
         "GPT 4o 2024-08-06"

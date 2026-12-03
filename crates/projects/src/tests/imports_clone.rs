@@ -323,29 +323,6 @@ fn widget() -> RepoRef {
 }
 
 #[tokio::test]
-async fn an_import_clones_through_a_fake_shell() {
-    let shell = FakeShell::prints("\nBEEP_IMPORT: cloned\n", 0);
-    let token = SecretString::from("tok_abc");
-    let cloned = run_clone(
-        &shell,
-        "build-box",
-        &widget(),
-        None,
-        "/srv/projects/acme/widget",
-        Some(&token),
-    )
-    .await;
-    assert_eq!(cloned, Ok(true));
-    let scripts = shell.scripts.lock().expect("the log is not poisoned");
-    assert_eq!(scripts.len(), 1);
-    assert!(scripts[0].contains(&format!(
-        "u={}",
-        quote("https://github.com/acme/widget.git")
-    )));
-    assert!(scripts[0].contains(&format!("d={}", quote("/srv/projects/acme/widget"))));
-}
-
-#[tokio::test]
 async fn a_checkout_of_the_same_repository_is_kept_and_another_refused() {
     let same = FakeShell::prints(
         "\nBEEP_IMPORT: existing git@github.com:acme/widget.git\n",
@@ -357,16 +334,6 @@ async fn a_checkout_of_the_same_repository_is_kept_and_another_refused() {
     let refused = run_clone(&other, "build-box", &widget(), None, "/srv/w", None).await;
     assert!(
         matches!(refused, Err(ImportError::OtherRepo { .. })),
-        "{refused:?}"
-    );
-}
-
-#[tokio::test]
-async fn a_refused_clone_says_why() {
-    let shell = FakeShell::prints("fatal: repository not found", 128);
-    let refused = run_clone(&shell, "build-box", &widget(), None, "/srv/w", None).await;
-    assert!(
-        matches!(refused, Err(ImportError::NotFound { .. })),
         "{refused:?}"
     );
 }

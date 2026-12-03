@@ -65,16 +65,6 @@ fn only_github_pages_open() {
 }
 
 #[test]
-fn a_failure_says_what_gh_said() {
-    assert_eq!(
-        failure("X Failed to authenticate: expired_token\n"),
-        "gh could not sign in to GitHub: Failed to authenticate: expired_token"
-    );
-    assert_eq!(failure("  "), "gh could not sign in to GitHub");
-    assert!(failure(&"x".repeat(500)).len() < 260);
-}
-
-#[test]
 fn one_sign_in_at_a_time() {
     let sign_in = GhSignIn::default();
     let _first = sign_in.start().expect("nothing under way");

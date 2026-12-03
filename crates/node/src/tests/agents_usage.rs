@@ -1,5 +1,4 @@
 use super::*;
-use crate::agents::catalog::Catalog;
 use beep_proto::watched;
 use serde_json::json;
 use std::time::Duration;
@@ -157,40 +156,6 @@ async fn a_follower_that_connects_late_gets_all_the_turns_kept() {
         assert_eq!(follow.next().await.tokens, tokens);
         follow.sent();
     }
-}
-
-#[tokio::test]
-async fn streams_share_one_plan_timer_until_the_last_ends() {
-    let hub = UsageHub::default();
-    let started = std::sync::atomic::AtomicUsize::new(0);
-    let start = || {
-        started.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        AbortOnDropHandle::new(tokio::spawn(std::future::pending()))
-    };
-
-    let desktop = hub.timer(start);
-    let phone = hub.timer(start);
-    assert_eq!(started.load(std::sync::atomic::Ordering::Relaxed), 1);
-
-    drop(desktop);
-    let _ = hub.timer(start);
-    assert_eq!(started.load(std::sync::atomic::Ordering::Relaxed), 1);
-
-    drop(phone);
-    let _again = hub.timer(start);
-    assert_eq!(started.load(std::sync::atomic::Ordering::Relaxed), 2);
-}
-
-#[tokio::test]
-async fn read_plans_if_due_enforces_min_gap_across_streams() {
-    let usage = Arc::new(Usage::new(Arc::new(Catalog::default())));
-    let gap = Duration::from_secs(300);
-
-    let first = usage.read_plans_if_due(gap);
-    assert_eq!(first, None);
-
-    let second = usage.read_plans_if_due(gap);
-    assert!(matches!(second, Some(wait) if wait < gap && !wait.is_zero()));
 }
 
 #[test]

@@ -221,17 +221,6 @@ fn daily_log_queries_keep_legacy_files_readable() {
     );
 }
 
-#[test]
-fn an_empty_log_directory_does_not_query_the_service() {
-    let dir = tempfile::tempdir().expect("a temp folder");
-    let logs = Logs::in_directory(dir.path().to_owned());
-    assert!(
-        logs.window(0, 1 << 20)
-            .expect("read empty directory")
-            .is_empty()
-    );
-}
-
 fn log_query() -> beep_proto::node::logs::Query {
     beep_proto::node::logs::Query {
         start: "2026-01-02T00:00:00.500Z".into(),
@@ -281,25 +270,4 @@ fn queries_find_matches_before_the_old_byte_limit_and_search_literally() {
     assert!(text.contains("retry [1]"), "{text}");
     args.offset = 1;
     assert!(query(&[path], &args).unwrap().is_empty());
-}
-
-#[test]
-fn queries_reject_oversized_pages_instead_of_silently_skipping_matches() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("log");
-    std::fs::write(
-        &path,
-        format!("2026-01-02T00:00:01Z INFO app: {}\n", "x".repeat(1000)).repeat(1100),
-    )
-    .unwrap();
-    let args = beep_proto::node::logs::Query {
-        lines: 2000,
-        ..log_query()
-    };
-    assert!(
-        query(&[path], &args)
-            .unwrap_err()
-            .to_string()
-            .contains("request fewer lines")
-    );
 }

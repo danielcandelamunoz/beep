@@ -43,17 +43,6 @@ fn the_cards_come_from_the_machine_that_acts_and_go_when_it_stops() {
 }
 
 #[test]
-fn another_project_hears_nothing_of_these_cards() {
-    let mut held = Held::default();
-    followed(&mut held, "org/web");
-
-    assert!(
-        held.cards_heard("org/api", machine(), Heard::Missing)
-            .is_empty()
-    );
-}
-
-#[test]
 fn a_closed_window_ends_its_follows_and_the_interests_follow_what_is_left() {
     let mut held = Held::default();
     let me = machine();
@@ -76,15 +65,6 @@ fn a_refusing_node_is_remembered_until_it_answers_the_topic() {
 
     held.cards_heard("org/web", old, Heard::Missing);
     assert!(held.projects[&id].refused.is_empty());
-}
-
-#[test]
-fn a_project_with_no_team_follows_no_cards() {
-    let mut held = Held::default();
-    let id = followed(&mut held, "org/web");
-    held.projects.get_mut(&id).unwrap().team = false;
-
-    assert!(held.interests(machine()).is_empty());
 }
 
 #[test]

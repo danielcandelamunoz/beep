@@ -10,9 +10,6 @@ test("arrows carry the modifier number", () => {
   assert.equal(keyBytes("left", new Set(["alt"])), "\x1b[1;3D");
   assert.equal(keyBytes("right", new Set(["ctrl", "alt", "shift"])), "\x1b[1;8C");
   assert.equal(keyBytes("down", none), "\x1b[B");
-});
-
-test("alt x is esc x", () => {
   assert.equal(keyBytes({ char: "x" }, new Set(["alt"])), "\x1bx");
 });
 
@@ -21,6 +18,9 @@ test("sticky ctrl clears after one key", () => {
   keys.toggle("ctrl");
   assert.equal(keys.press({ char: "c" }), "\x03");
   assert.equal(keys.press({ char: "c" }), "c");
+  keys.toggle("alt");
+  keys.toggle("alt");
+  assert.equal(keys.press({ char: "x" }), "x");
 });
 
 test("home, end, esc, tab, shift+tab", () => {
@@ -38,11 +38,4 @@ test("emulator replies and pastes pass unchanged and stay armed", () => {
   assert.equal(keys.applyTyped("ls"), "ls");
   assert.equal(keys.applyTyped("\r"), "\r");
   assert.equal(keys.applyTyped("c"), "\x03");
-});
-
-test("toggling twice disarms", () => {
-  const keys = new TermKeyState();
-  keys.toggle("alt");
-  keys.toggle("alt");
-  assert.equal(keys.press({ char: "x" }), "x");
 });

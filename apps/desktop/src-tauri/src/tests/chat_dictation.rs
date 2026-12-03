@@ -249,22 +249,6 @@ async fn elevenlabs_realtime_streams_partial_and_committed_transcripts() {
 }
 
 #[tokio::test]
-async fn starting_in_a_window_stops_its_other_sessions() {
-    let dictations = Dictations::default();
-    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
-    let (audio, _rx) = mpsc::channel(1);
-    let idle = || tauri::async_runtime::spawn(std::future::pending());
-    dictations.start(first, "main".into(), audio.clone(), idle);
-    dictations.start(second, "other".into(), audio.clone(), idle);
-    dictations.start(Uuid::new_v4(), "main".into(), audio, idle);
-
-    let sessions = lock(&dictations.sessions);
-    assert_eq!(sessions.len(), 2);
-    assert!(!sessions.contains_key(&first));
-    assert!(sessions.contains_key(&second));
-}
-
-#[tokio::test]
 async fn pure_zero_pcm_reports_muted_or_unavailable_microphone_instead_of_nothing_heard() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();

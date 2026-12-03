@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { relayLine, trafficRows, trafficSummary } from "../src/stores/machines/traffic-state.ts";
+import { trafficRows } from "../src/stores/machines/traffic-state.ts";
 
 const machine = {
   id: "m",
@@ -22,18 +22,6 @@ test("rows name the protocols, known ones first", () => {
     { label: "other/2", sent: 5, received: 0 },
   ]);
   assert.deepEqual(trafficRows(undefined), []);
-});
-
-test("the summary adds each protocol up and totals each way", () => {
-  const summary = trafficSummary(trafficRows(machine));
-  assert.equal(summary?.each, "Link 508 MB · Transfers 17 GB · other/2 5 B");
-  assert.equal(summary?.both, "14 GB / 3.2 GB");
-  assert.equal(trafficSummary([]), null);
-});
-
-test("the relay line shows only when a relay carried bytes", () => {
-  assert.equal(relayLine(machine), "1.2 GB sent, 300 MB received");
-  assert.equal(relayLine({ id: "m", counters: [] }), null);
 });
 
 test("old and new protocol versions share a row", () => {

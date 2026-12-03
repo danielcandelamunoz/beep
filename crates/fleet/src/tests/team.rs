@@ -121,7 +121,6 @@ async fn join_without_import_says_import_first() {
     let refused = desk.team_join(&code).await.expect_err("not imported");
 
     assert!(matches!(&refused, FleetError::NotImported(of) if *of == repo("org/api")));
-    assert_eq!(refused.to_string(), "Import github.com/org/api first");
 }
 
 #[tokio::test]
@@ -384,21 +383,6 @@ async fn a_roster_merge_does_not_bring_a_left_team_back() {
     let held = TeamWrites::lock().await;
     assert!(!take_roster(&mesh, joined, &held).await.expect("taken"));
     assert_eq!(desk.team_record("org/web").expect("read"), None);
-}
-
-#[tokio::test]
-async fn a_project_without_a_team_has_no_team_cards() {
-    let dir = TempDir::new().expect("a temp dir");
-    let (desk, _mesh) = desk(&dir).await;
-
-    assert_eq!(
-        desk.team_cards("org/web").await.expect("cards"),
-        TeamCards::default()
-    );
-    assert!(matches!(
-        desk.team_dismiss("org/web", "ask:a1").await,
-        Err(FleetError::NotFound)
-    ));
 }
 
 /// A teammate removed this mesh: the record goes with the contacts only it

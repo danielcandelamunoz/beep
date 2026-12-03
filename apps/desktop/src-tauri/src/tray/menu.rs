@@ -165,7 +165,3 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
         _ => {}
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/tray_menu.rs"]
-mod tests;

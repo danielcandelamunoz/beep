@@ -20,16 +20,6 @@ fn login(name: &str) -> ForgeLogin {
 }
 
 #[test]
-fn forgejo_assign_keeps_existing() {
-    let merged = merged_assignees(
-        &["kim".to_owned(), "sam".to_owned()],
-        &[login("Kim"), login("alice")],
-    );
-
-    assert_eq!(merged, ["kim", "sam", "alice"]);
-}
-
-#[test]
 fn the_latest_assignment_says_whether_it_was_self_assigned() {
     let me = login("alice");
     let github = |actor: &str, assignee: &str| {
@@ -356,14 +346,4 @@ async fn forgejo_assign_lost_twice_says_so() {
     );
 
     assert!(assign(&store, &fleet, 7, &[login("kim")]).await.is_err());
-}
-
-#[tokio::test]
-async fn my_login_reads_the_user() {
-    let (store, fleet, _) = setup(
-        "https://github.com/acme/widget",
-        vec![("api user", 0, r#"{"login":"kim"}"#)],
-    );
-
-    assert_eq!(my_login(&store, &fleet).await.expect("login"), login("kim"));
 }

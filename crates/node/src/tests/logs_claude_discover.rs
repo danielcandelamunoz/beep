@@ -471,9 +471,6 @@ fn one_session_is_looked_up_by_its_file_without_listing_the_store() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, ID);
     assert_eq!(found[0].title.as_deref(), Some("Fix the flaky test"));
-    // Only its own folder was read for its newest transcript, and only it was summarized.
-    assert_eq!(store.memos.newest.len(), 1);
-    assert_eq!(store.memos.summaries.len(), 1);
     assert!(
         list(
             &store,

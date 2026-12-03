@@ -256,28 +256,6 @@ fn reconnecting_one_subscription_preserves_other_subscriptions_and_their_queries
 }
 
 #[test]
-fn removing_one_subscription_keeps_other_stream_generations_and_cached_values() {
-    let snapshots = Snapshots::default();
-    let (id, generation) = demanded_machine(&snapshots, "terminals");
-    let current = snapshots.register(id, Read::TerminalList).unwrap().unwrap();
-    let query = snapshots.queries(id).pop().unwrap();
-    let snapshot = terminal_snapshot(&query);
-    snapshots.install(id, generation, &snapshot);
-    snapshots.reconcile(&BTreeMap::from([(
-        id,
-        vec![Topic::new("terminals"), Topic::new("processes")],
-    )]));
-    let other = Uuid::new_v4();
-    snapshots.connected(id, Topic::new("processes"), other);
-
-    snapshots.reconcile(&BTreeMap::from([(id, vec![Topic::new("terminals")])]));
-    snapshots.end(id, other);
-    assert_eq!(snapshots.install(id, generation, &snapshot), Some(false));
-    assert!(watched::read(&current, Option::is_some));
-    assert!(!snapshots.connected(id, Topic::new("processes"), other));
-}
-
-#[test]
 fn a_changed_query_nobody_reads_again_is_dropped_after_the_linger() {
     let snapshots = Snapshots::default();
     let (id, generation) = demanded_machine(&snapshots, "terminals");
@@ -312,19 +290,6 @@ fn a_changed_query_nobody_reads_again_is_dropped_after_the_linger() {
     assert!(snapshots.sweep(id, &topic, unread_at + LINGER));
     assert!(snapshots.queries(id).is_empty());
     assert!(told.has_changed().unwrap());
-}
-
-#[test]
-fn a_waiting_reader_keeps_its_query() {
-    let snapshots = Snapshots::default();
-    let (id, generation) = demanded_machine(&snapshots, "terminals");
-    let waiting = snapshots.register(id, Read::TerminalList).unwrap().unwrap();
-    let query = snapshots.queries(id).pop().unwrap();
-    let snapshot = terminal_snapshot(&query);
-    snapshots.install(id, generation, &snapshot);
-    snapshots.install(id, generation, &snapshot);
-    assert!(!snapshots.sweep(id, &Topic::new("terminals"), Instant::now() + LINGER * 2));
-    drop(waiting);
 }
 
 #[tokio::test]

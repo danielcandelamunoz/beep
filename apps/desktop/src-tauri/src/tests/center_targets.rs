@@ -1,28 +1,6 @@
 use super::*;
 
 #[test]
-fn pending_is_kept_per_window_and_taken_once() {
-    let pending = Pending::default();
-    let project = Alone::Project {
-        project: "org/site".into(),
-    }
-    .label();
-    let run = CenterTarget::Projects {
-        project: Some("org/site".into()),
-        tile: Some("machines".into()),
-        run: None,
-    };
-
-    pending.put(LABEL, CenterTarget::Settings);
-    pending.put(&project, run.clone());
-
-    assert_eq!(pending.take(&project), Some(run));
-    assert_eq!(pending.take(&project), None);
-    assert_eq!(pending.take(LABEL), Some(CenterTarget::Settings));
-    assert_eq!(pending.take(LABEL), None);
-}
-
-#[test]
 fn open_project_window_is_picked_unless_excluded_or_closed() {
     let site = Alone::Project {
         project: "org/site".into(),

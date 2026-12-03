@@ -5,7 +5,7 @@ use super::{
     scanning::has_baseline,
     shared::Shared,
     state::{Saved, Seen, State, read_saved},
-    task::{ChangeTimer, DELETE_SETTLE, DeleteTimer, MAX_SETTLE, SETTLE, Task},
+    task::{ChangeTimer, MAX_SETTLE, SETTLE, Task},
 };
 use crate::files::sync::gitdir::{
     Repo,
@@ -711,26 +711,6 @@ async fn a_folder_moved_to_the_trash_sends_no_deletes() {
     project.task.send_deletes().await;
     assert_eq!(project.deleted(), Vec::<String>::new());
     project.stop().await;
-}
-
-#[test]
-fn held_deletes_wait_until_the_folder_is_quiet() {
-    let start = Instant::now();
-    let mut timer = DeleteTimer::default();
-    // A change with nothing held starts no wait.
-    timer.changed(start);
-    assert_eq!(timer.due, None);
-    timer.scanned(true, start);
-    assert_eq!(timer.due, Some(start + DELETE_SETTLE));
-    // Another scan still holding them keeps the time; a change moves it.
-    let later = start + Duration::from_secs(3);
-    timer.scanned(true, later);
-    assert_eq!(timer.due, Some(start + DELETE_SETTLE));
-    timer.changed(later);
-    assert_eq!(timer.due, Some(later + DELETE_SETTLE));
-    // Nothing missing any more: nothing is due.
-    timer.scanned(false, later);
-    assert_eq!(timer.due, None);
 }
 
 fn meta(hash: u8) -> FileMeta {

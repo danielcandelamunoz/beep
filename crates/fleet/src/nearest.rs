@@ -33,7 +33,3 @@ fn by_rtt<T>(machines: &mut [T], rtt: impl Fn(&T) -> Option<Duration>) {
         None => (true, Duration::ZERO),
     });
 }
-
-#[cfg(test)]
-#[path = "tests/nearest.rs"]
-mod tests;

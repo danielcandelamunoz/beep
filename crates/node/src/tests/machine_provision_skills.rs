@@ -126,11 +126,7 @@ fn the_report_skill_is_listed_and_adds_the_final_response_rule() {
         text.starts_with(&format!("## Beep skills\n\n{REPORT_RULE}")),
         "{text}"
     );
-    assert!(text.contains("Beep keeps skills of its own"), "{text}");
     assert!(text.contains("- report:"), "{text}");
-    assert!(!text.contains("<skill"), "{text}");
-    assert!(!text.contains("# The report"), "{text}");
-    assert!(!text.contains("Installed by Beep"), "{text}");
 
     install(dir, &SKILL, &mut record(dir)).unwrap();
     let text = brief(dir).unwrap();

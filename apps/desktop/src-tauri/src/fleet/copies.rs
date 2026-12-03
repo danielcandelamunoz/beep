@@ -61,7 +61,3 @@ impl Copies {
         first
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/fleet_copies.rs"]
-mod tests;

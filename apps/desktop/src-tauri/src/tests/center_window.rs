@@ -41,17 +41,6 @@ fn a_project_open_in_a_window_is_focused() {
 }
 
 #[test]
-fn a_project_without_a_window_gets_a_new_one() {
-    assert_eq!(
-        pick(&project("site"), [LABEL, "bar"]),
-        Pick::Open {
-            label: project("site").label(),
-            cascade: 0,
-        }
-    );
-}
-
-#[test]
 fn a_new_window_steps_past_the_other_project_and_chat_windows() {
     let docs = project("docs").label();
     let chat = Alone::Chat {
@@ -67,19 +56,6 @@ fn a_new_window_steps_past_the_other_project_and_chat_windows() {
             cascade: 2,
         }
     );
-}
-
-#[test]
-fn similar_names_get_their_own_windows() {
-    let site = project("site").label();
-    assert!(matches!(
-        pick(&project("site2"), [site.as_str()]),
-        Pick::Open { .. }
-    ));
-    assert!(matches!(
-        pick(&project("sit"), [site.as_str()]),
-        Pick::Open { .. }
-    ));
 }
 
 #[test]

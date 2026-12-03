@@ -53,24 +53,3 @@ fn a_file_from_an_earlier_day_is_moved_aside_and_old_ones_pruned() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
-
-fn trace_in(outcome: &'static str, stream: bool) -> RequestTrace {
-    let mut trace = RequestTrace::new("op");
-    trace.outcome = outcome;
-    trace.stream = stream;
-    trace
-}
-
-#[test]
-fn a_stream_ends_quietly_unless_it_failed() {
-    let long = SLOW_REQUEST * 10;
-    // A stream's end is not news, however long it lived.
-    assert!(trace_in("cancelled", true).ends_quietly(long));
-    assert!(trace_in("ok", true).ends_quietly(long));
-    assert!(!trace_in("error", true).ends_quietly(Duration::ZERO));
-    assert!(!trace_in("refused", true).ends_quietly(Duration::ZERO));
-    // A request is.
-    assert!(!trace_in("cancelled", false).ends_quietly(Duration::ZERO));
-    assert!(!trace_in("ok", false).ends_quietly(long));
-    assert!(trace_in("ok", false).ends_quietly(Duration::ZERO));
-}

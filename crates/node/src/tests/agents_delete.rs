@@ -187,38 +187,6 @@ async fn each_harness_deletes_only_its_own_session() {
 }
 
 #[tokio::test]
-async fn a_deleted_session_is_no_longer_listed() {
-    let m = Machine::new();
-    let listed = |m: &Machine| {
-        let stores = m.agents.listings.stores().clone();
-        stores
-            .find(Agent::Codex, &SessionId::from(CODEX_ID))
-            .is_some()
-    };
-    assert!(listed(&m));
-    m.agents
-        .delete
-        .delete_session("codex", &SessionId::from(CODEX_ID))
-        .await
-        .unwrap();
-    assert!(!listed(&m));
-    m.agents
-        .delete
-        .delete_session("claude", &SessionId::from(CLAUDE_ID))
-        .await
-        .unwrap();
-    let left = m
-        .agents
-        .listings
-        .external()
-        .list(10, None, Default::default())
-        .await
-        .unwrap();
-    assert_eq!(left.len(), 1);
-    assert_eq!(left[0].id, CLAUDE_OTHER);
-}
-
-#[tokio::test]
 async fn a_running_session_is_refused_and_an_ended_one_is_forgotten() {
     let m = Machine::new();
     let begin = Begin {

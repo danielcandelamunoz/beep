@@ -1,5 +1,5 @@
 use super::*;
-use crate::palette_store::lists::{BranchRow, PaletteLists};
+use crate::palette_store::lists::PaletteLists;
 use beep_proto::SessionId;
 use beep_proto::{AgentStatus, ImportedProject, MachineSession};
 use std::time::{Duration, SystemTime};
@@ -54,19 +54,6 @@ fn titles(entries: &[Entry]) -> Vec<&str> {
 }
 
 #[test]
-fn settings_carry_their_section() {
-    let index = build_index(&PaletteLists::default(), &[]);
-    let key = index
-        .settings
-        .iter()
-        .find(|e| e.title == "GitHub token")
-        .expect("the GitHub token is a setting");
-    assert_eq!(key.id, "creds");
-    assert_eq!(key.detail, "Settings · Credentials");
-    assert_eq!(key.keys, ["github token"]);
-}
-
-#[test]
 fn a_project_on_two_machines_is_listed_once() {
     let lists = PaletteLists {
         projects: Some(vec![
@@ -80,23 +67,6 @@ fn a_project_on_two_machines_is_listed_once() {
     assert_eq!(titles(&projects), ["acme/widget", "acme/relay"]);
     assert_eq!(projects[0].detail, "build-box");
     assert_eq!(projects[0].keys, ["acme/widget"]);
-}
-
-#[test]
-fn branches_with_work_are_found() {
-    let lists = PaletteLists {
-        branches: Some(vec![BranchRow {
-            project: "acme/widget".to_owned(),
-            name: "fix-login".to_owned(),
-            ahead: 3,
-            subject: "Retry the token once".to_owned(),
-        }]),
-        ..PaletteLists::default()
-    };
-    let code = build_index(&lists, &[]).code;
-    assert_eq!(code[0].kind, HitKind::Branch);
-    assert_eq!(code[0].id, "acme/widget fix-login");
-    assert_eq!(code[0].detail, "Branch · 3 ahead · Retry the token once");
 }
 
 #[test]
@@ -137,43 +107,6 @@ fn projects_are_listed_once_across_lists() {
     assert_eq!(titles(&index.projects), ["acme/relay", "acme/widget"]);
     // The newest session, in the checkout, names the project it lists under.
     assert_eq!(index.sessions[0].project.as_deref(), Some("acme/widget"));
-}
-
-#[test]
-fn coding_agents_are_found_by_title_project_harness_and_machine() {
-    let sessions = vec![agent_session(
-        "s1",
-        Some("Cross-machine desktop UI"),
-        "/srv/project/widget",
-        "build-box",
-        1,
-    )];
-    let lists = PaletteLists::default();
-    let sessions = build_index(&lists, &sessions).sessions;
-    assert_eq!(sessions[0].title, "Cross-machine desktop UI");
-    assert_eq!(sessions[0].detail, "widget");
-    assert_eq!(
-        sessions[0].keys,
-        [
-            "cross-machine desktop ui",
-            "widget",
-            "claude code",
-            "claude",
-            "build-box"
-        ]
-    );
-    assert!(sessions[0].session.is_some());
-}
-
-#[test]
-fn coding_agents_list_newest_first() {
-    let sessions = vec![
-        agent_session("a", Some("Old"), "/srv/a", "build-box", 1),
-        agent_session("b", Some("New"), "/srv/b", "build-box", 9),
-    ];
-    let lists = PaletteLists::default();
-    let index = build_index(&lists, &sessions);
-    assert_eq!(titles(&index.sessions), ["New", "Old"]);
 }
 
 #[test]

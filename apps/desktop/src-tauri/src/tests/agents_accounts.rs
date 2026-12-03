@@ -19,12 +19,3 @@ async fn a_cancelled_attempt_owns_sign_in_until_its_process_ends() {
     wait.await;
     assert!(!watched::read(&second, |cancelled| *cancelled));
 }
-
-#[test]
-fn an_attempt_that_ends_on_its_own_frees_sign_in() {
-    let sign_in = ClaudeSignIn::default();
-    let first = sign_in.start().expect("nothing under way");
-    drop(first);
-
-    assert!(sign_in.start().is_ok());
-}

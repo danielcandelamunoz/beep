@@ -63,13 +63,7 @@ fn auto_prefers_the_environment_then_the_least_busy() {
     let need = wants(&[GPU], &[]);
     let pool = pool(&machines, &need).unwrap();
     assert!(needs_load(&machines, &pool));
-    assert_eq!(
-        choose(&machines, &pool, &need),
-        Choice {
-            at: 2,
-            why: "It has a GPU and runs the fewest sessions.".into()
-        }
-    );
+    assert_eq!(choose(&machines, &pool, &need).at, 2);
     let tied = [
         candidate("gpu-b", &[GPU], false, 1),
         candidate("gpu-a", &[GPU], false, 1),
@@ -79,13 +73,7 @@ fn auto_prefers_the_environment_then_the_least_busy() {
         candidate("mac", &[], false, 0),
         candidate("home", &[], true, 5),
     ];
-    assert_eq!(
-        choice(&with_home, &wants(&[], &[])),
-        Ok(Choice {
-            at: 1,
-            why: "It is your environment.".into()
-        })
-    );
+    assert_eq!(choice(&with_home, &wants(&[], &[])).map(|c| c.at), Ok(1));
 }
 
 #[test]

@@ -21,8 +21,6 @@ use beep_mesh::machine::{
     Tasks,
     terminals::{self, Heard, field, heard, optional, state_of},
 };
-#[cfg(test)]
-use beep_proto::Terminal;
 use beep_proto::{
     ApiError, MAX_TERMINAL_INPUT, TerminalEvent, TerminalInput, TerminalState,
     node::{

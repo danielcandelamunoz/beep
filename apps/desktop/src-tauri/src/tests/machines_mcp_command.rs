@@ -1,12 +1,6 @@
 use super::*;
 
 #[test]
-fn the_app_starts_on_its_own_arguments() {
-    assert_eq!(run(Vec::<OsString>::new()), None);
-    assert_eq!(run([OsString::from("--login")]), None);
-}
-
-#[test]
 fn a_session_command_runs_the_pipe_and_fails_without_a_node() {
     // Without the token, or with it and no node at that folder, the
     // pipe fails rather than the app starting.

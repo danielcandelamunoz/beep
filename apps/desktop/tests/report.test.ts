@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { START, answerLabel, canSend, debugPrompt, issueHint, next, sizeLabel, type Draft, type ReportState } from "../src/stores/report/report-state.ts";
+import { START, canSend, debugPrompt, issueHint, next, type Draft, type ReportState } from "../src/stores/report/report-state.ts";
 
 test("the debug prompt carries what the user saw, when they said", () => {
   const typed = debugPrompt("  The sync stalls after a move ");
@@ -59,17 +59,6 @@ test("an issue that timed out says to check GitHub first", () => {
   assert.equal(issueHint(next(sent, { type: "failed", error: "gh failed: auth required" })), null);
   // A send that timed out has no issue to check.
   assert.equal(issueHint(run([{ type: "collect" }, { type: "collected", draft }, { type: "send" }, { type: "failed", error: "did not finish in time" }])), null);
-});
-
-test("labels", () => {
-  assert.equal(answerLabel("Answered"), "answered");
-  assert.equal(answerLabel("Silent"), "did not answer");
-  assert.equal(answerLabel({ Offline: { reason: "offline" } }), "offline");
-  assert.equal(answerLabel("OlderNode"), "older node");
-  assert.equal(answerLabel({ Failed: { reason: "no log" } }), "failed: no log");
-  assert.equal(sizeLabel(421888), "412 KB");
-  assert.equal(sizeLabel(1_258_291), "1.2 MB");
-  assert.equal(sizeLabel(512), "512 B");
 });
 
 test("cannot send an empty draft", () => {

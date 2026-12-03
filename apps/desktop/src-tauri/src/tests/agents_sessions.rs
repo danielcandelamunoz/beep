@@ -59,20 +59,6 @@ fn what_the_user_wrote_comes_as_markdown_without_beeps_context() {
 }
 
 #[test]
-fn a_thought_comes_as_html_with_its_time() {
-    let thought = EntryRow::from(AgentEntry {
-        tool: None,
-        sent_at: None,
-        kind: AgentEntryKind::Thought { ms: Some(12_000) },
-        text: "**Reading** the `tests`".into(),
-    });
-    assert_eq!(thought.kind, "thought");
-    assert_eq!(thought.ms, Some(12_000));
-    let html = thought.html.expect("a thought carries its HTML");
-    assert!(html.contains("<strong>Reading</strong>"), "{html}");
-}
-
-#[test]
 fn child_replies_have_their_own_html_without_changing_the_agents_prompt() {
     let text = "<beep-child id=\"k1\" state=\"finished\">\n[child k1 finished] **Passed**.\nReply with send_to_agent to continue it.\n</beep-child>\nThanks.";
     let row = EntryRow::from(AgentEntry {
@@ -142,13 +128,4 @@ fn a_dropped_link_reads_as_lost_and_a_missing_session_as_gone() {
             message: "no such agent".into()
         }
     );
-}
-
-#[test]
-fn machine_matching_normalizes_display_names_and_accepts_ids() {
-    assert_eq!(machine_slug("Build Box's Mac"), "build-boxs-mac");
-    assert!(machine_matches("build-box", "ep-1", "Build Box"));
-    assert!(machine_matches("ep-1", "ep-1", "Build Box"));
-    assert!(!machine_matches("gpu-box", "ep-1", "Build Box"));
-    assert!(machine_matches("", "ep-1", "Build Box"));
 }

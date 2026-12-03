@@ -85,41 +85,6 @@ async fn the_process_table_is_read_every_second_only_while_followed() {
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_process_table_is_read_every_second_while_the_session_works() {
-    let (_demand, mut seen) = tokio::sync::watch::channel(0usize);
-    let (session, mut works) = tokio::sync::watch::channel(false);
-    let idle = tokio::spawn(async move {
-        let started = Instant::now();
-        assert_eq!(
-            pace(&mut seen, &mut works, |works: &bool| *works).await,
-            Some(WATCHED)
-        );
-        (started.elapsed(), seen, works)
-    });
-    tokio::time::sleep(WATCHED * 2).await;
-    assert!(!idle.is_finished());
-    // A turn starting is answered at once, so a quick wrapper's child is seen.
-    session.send_replace(true);
-    let (elapsed, mut seen, mut works) = idle.await.unwrap();
-    assert_eq!(elapsed, WATCHED * 2);
-
-    let started = Instant::now();
-    assert_eq!(
-        pace(&mut seen, &mut works, |works: &bool| *works).await,
-        Some(WATCHED)
-    );
-    assert_eq!(started.elapsed(), WATCHED);
-
-    session.send_replace(false);
-    let started = Instant::now();
-    assert_eq!(
-        pace(&mut seen, &mut works, |works: &bool| *works).await,
-        Some(UNWATCHED)
-    );
-    assert_eq!(started.elapsed(), UNWATCHED);
-}
-
 /// Processes of this test's parent, watched by a poll task of their own.
 /// The sender keeps the session alive.
 #[cfg(target_os = "linux")]

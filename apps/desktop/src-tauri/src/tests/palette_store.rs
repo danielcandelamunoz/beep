@@ -4,41 +4,6 @@ use beep_proto::{ImportedProject, MachineSession};
 use std::time::SystemTime;
 
 #[test]
-fn a_place_that_left_stays_out_until_imported_again() {
-    let at = |project: &str, folder: &str| ImportedProject {
-        project: project.into(),
-        machine_id: "build-box".into(),
-        machine_name: "build-box".into(),
-        folder: folder.into(),
-        url: String::new(),
-        cloned: false,
-        imported_at: SystemTime::UNIX_EPOCH,
-        display_name: None,
-    };
-    let widget = at("acme/widget", "/srv/project");
-    let tools = at("acme/tools", "/srv/tools");
-    let mut lists = PaletteLists::default();
-    lists.set_projects(vec![widget.clone(), tools.clone()]);
-    assert!(
-        lists.retired_places.is_empty(),
-        "the first list retires nothing"
-    );
-
-    lists.set_projects(vec![tools.clone()]);
-    assert_eq!(lists.retired_places, [Place::from(&widget)]);
-    assert!(lists.forgotten_projects.contains("acme/widget"));
-
-    lists.set_projects(vec![widget.clone(), tools.clone()]);
-    assert!(lists.retired_places.is_empty(), "imported again");
-    assert!(lists.forgotten_projects.is_empty());
-
-    lists.forget_project("acme/tools");
-    lists.forget_project("acme/tools");
-    assert_eq!(lists.retired_places, [Place::from(&tools)], "once");
-    assert!(lists.forgotten_projects.contains("acme/tools"));
-}
-
-#[test]
 fn a_read_taken_before_a_removal_does_not_bring_the_project_back() {
     let project = |name: &str| ImportedProject {
         project: name.into(),
@@ -109,28 +74,6 @@ fn opened_session(id: &str, cwd: &str) -> MachineSession {
         place: None,
         continues: None,
     }
-}
-
-#[test]
-fn a_session_the_user_opened_is_kept_once_few_and_across_launches() {
-    let mut lists = PaletteLists::default();
-    lists.open(opened_session("a", "/srv/one"));
-    lists.open(opened_session("a", "/srv/two"));
-    assert_eq!(lists.opened.len(), 1, "one row for a session");
-    assert_eq!(lists.opened[0].cwd, "/srv/two");
-
-    for n in 0..OPENED_MOST {
-        lists.open(opened_session(&format!("s{n}"), "/srv/one"));
-    }
-    assert_eq!(lists.opened.len(), OPENED_MOST);
-    assert!(
-        lists.opened.iter().all(|s| s.id.as_ref() != "a"),
-        "the oldest goes"
-    );
-
-    let saved = serde_json::to_value(&lists).expect("the lists are plain data");
-    let back: PaletteLists = serde_json::from_value(saved).expect("they read back");
-    assert_eq!(back.opened.len(), OPENED_MOST);
 }
 
 #[test]

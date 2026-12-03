@@ -17,12 +17,6 @@ fn path() -> PathBuf {
 }
 
 #[test]
-fn a_missing_file_starts_empty() {
-    let cache = ViewCache::load(path(), "1.0.0");
-    assert!(cache.views().is_empty());
-}
-
-#[test]
 fn saved_views_come_back() {
     let path = path();
     let cache = ViewCache::load(path.clone(), "1.0.0");

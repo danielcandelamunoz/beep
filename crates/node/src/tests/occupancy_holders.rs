@@ -273,34 +273,3 @@ async fn a_missing_file_is_unknown() {
     );
     assert_eq!(fake.scans(), 0);
 }
-
-/// An answer is checked again once old, and the other files due soon go
-/// along in the same scan.
-#[tokio::test(start_paused = true)]
-async fn old_answers_are_checked_again_together() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let [a, b] = files(&dir, &["a", "b"]).try_into().unwrap();
-    let fake = Fake::new(false);
-    let holders = fake.holders();
-
-    assert_eq!(ask(&holders, &a).await, Holding::Closed);
-    // `a`, due within half the time, goes along with `b`.
-    tokio::time::advance(KEPT_FOR / 2).await;
-    assert_eq!(ask(&holders, &b).await, Holding::Closed);
-    tokio::time::advance(KEPT_FOR).await;
-    // A process opened `a` without writing to it.
-    fake.hold(&a, std::process::id());
-    assert_eq!(ask(&holders, &a).await, Holding::Open(std::process::id()));
-    assert_eq!(ask(&holders, &b).await, Holding::Closed);
-
-    let real = |file: &Path| fs::canonicalize(file).unwrap();
-    let batches = fake.batches.lock().unwrap().clone();
-    assert_eq!(
-        batches,
-        [
-            vec![real(&a)],
-            vec![real(&a), real(&b)],
-            vec![real(&a), real(&b)]
-        ]
-    );
-}

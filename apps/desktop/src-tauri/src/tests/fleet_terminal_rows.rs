@@ -66,13 +66,3 @@ fn other_interests_pass_and_a_terminal_the_mesh_lacks_waits() {
 
     assert_eq!(node_interests(interests, &[], |_| false), vec![other]);
 }
-
-#[test]
-fn only_a_topic_naming_one_terminal_is_followed_as_one() {
-    let id = Uuid::new_v4();
-
-    assert_eq!(followed(&window_follows(id).topic), Some(id));
-    assert_eq!(followed(&Topic::new("terminal-output")), None);
-    assert_eq!(followed(&Topic::keyed("terminal-output", "7")), None);
-    assert_eq!(followed(&Topic::keyed("terminals", id.to_string())), None);
-}

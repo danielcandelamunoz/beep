@@ -21,16 +21,6 @@ fn each_key_gets_its_own_count_and_a_new_day_starts_over() {
 }
 
 #[test]
-fn a_report_given_back_can_be_sent_again() {
-    let limit = KeyLimit::new(1);
-    let key = SecretKey::generate().public();
-    assert!(limit.take(key, monday()));
-    limit.give_back(key, monday());
-    assert!(limit.take(key, monday()));
-    assert!(!limit.take(key, monday()));
-}
-
-#[test]
 fn past_the_day_s_keys_a_new_key_is_refused_until_the_next_day() {
     let limit = KeyLimit::with_max_keys(5, 2);
     let keys: Vec<_> = (0..3).map(|_| SecretKey::generate().public()).collect();

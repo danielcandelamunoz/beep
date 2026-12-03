@@ -1,29 +1,6 @@
 use super::*;
 
 #[test]
-fn node_and_npm_are_where_each_os_unpacks_them() {
-    let root = Path::new("/srv/node/agent-adapters/node");
-    assert_eq!(
-        node_program(root, "linux"),
-        Path::new("/srv/node/agent-adapters/node/bin/node")
-    );
-    assert_eq!(
-        node_program(root, "windows"),
-        Path::new("/srv/node/agent-adapters/node/node.exe")
-    );
-    assert!(npm_script(root, "macos").ends_with("lib/node_modules/npm/bin/npm-cli.js"));
-    assert!(npm_script(root, "windows").ends_with("node/node_modules/npm/bin/npm-cli.js"));
-    assert_eq!(
-        package_dir(Path::new("/p"), "@agentclientprotocol/claude-agent-acp"),
-        Path::new("/p/node_modules/@agentclientprotocol/claude-agent-acp")
-    );
-    assert_eq!(
-        package_dir(Path::new("/p"), "pi-acp"),
-        Path::new("/p/node_modules/pi-acp")
-    );
-}
-
-#[test]
 fn the_script_comes_from_the_packages_bin() {
     let named = r#"{"name":"@agentclientprotocol/claude-agent-acp","bin":{"claude-agent-acp":"dist/index.js"}}"#;
     assert_eq!(

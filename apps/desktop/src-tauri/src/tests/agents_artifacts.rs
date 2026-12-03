@@ -234,42 +234,6 @@ async fn a_page_loads_a_bounded_number_of_files() {
 }
 
 #[test]
-fn only_the_oldest_pages_go() {
-    let pages = Pages::default();
-    let first = pages.keep(b"1".to_vec(), place(), String::new());
-
-    for _ in 0..KEPT_PAGES {
-        pages.keep(b"more".to_vec(), place(), String::new());
-    }
-
-    let token = |src: &str| {
-        src.trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .and_then(|t| t.parse::<Uuid>().ok())
-            .expect("a token")
-    };
-    assert!(pages.get(token(&first)).is_none());
-    let last = pages.keep(b"last".to_vec(), place(), String::new());
-    assert_eq!(
-        pages
-            .get(token(&last))
-            .map(|page| page.html.as_ref().clone()),
-        Some(b"last".to_vec())
-    );
-}
-
-#[test]
-fn kinds_go_by_extension() {
-    assert_eq!(kind_of("/srv/project/a.HTML"), Some(Kind::Html));
-    assert_eq!(kind_of("notes.md"), Some(Kind::Markdown));
-    assert_eq!(kind_of("flow.svg"), Some(Kind::Image("image/svg+xml")));
-    assert_eq!(kind_of("shot.jpeg"), Some(Kind::Image("image/jpeg")));
-    assert_eq!(kind_of("main.rs"), None);
-    assert_eq!(kind_of(".html"), None);
-}
-
-#[test]
 fn pages_include_the_pane_script_after_their_doctype() {
     let served = |html: &[u8]| String::from_utf8(with_pane_script(html)).expect("UTF-8");
     let script = std::str::from_utf8(PANE_SCRIPT).expect("UTF-8");

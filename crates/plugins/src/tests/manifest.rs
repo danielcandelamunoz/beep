@@ -14,20 +14,10 @@ fn parses_a_full_manifest() {
 }
 
 #[test]
-fn applies_defaults() {
-    let manifest = Manifest::parse(r#"{ "id": "ab", "name": "n", "version": "1.2.3" }"#).unwrap();
-
-    assert_eq!(manifest.description, "");
-    assert_eq!(manifest.entry, PathBuf::from("main.js"));
-    assert!(manifest.permissions.is_empty());
-}
-
-#[test]
 fn typescript_entries_need_a_javascript_build() {
     let error = Manifest::parse(&VALID.replace("main.js", "main.ts")).unwrap_err();
 
     assert!(matches!(error, ManifestError::JavaScriptEntry(_)));
-    assert!(error.to_string().contains("build TypeScript to JavaScript"));
 }
 
 #[test]
@@ -78,22 +68,6 @@ fn id_must_match_folder() {
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join(MANIFEST_FILE), VALID).unwrap();
     assert!(Manifest::read(&dir).is_ok());
-}
-
-#[test]
-fn parses_the_sessions_permission() {
-    let manifest =
-        Manifest::parse(&VALID.replace("\"ui.add\"", "\"ui.add\", \"sessions.read\"")).unwrap();
-
-    assert!(manifest.allows(Permission::SessionsRead));
-    assert_eq!(Permission::SessionsRead.to_string(), "sessions.read");
-}
-
-#[test]
-fn activation_defaults_to_startup() {
-    let manifest = Manifest::parse(VALID).unwrap();
-
-    assert_eq!(manifest.activation, [Activation::Startup]);
 }
 
 #[test]

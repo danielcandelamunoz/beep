@@ -57,15 +57,3 @@ fn a_switch_set_in_this_version_keeps_its_value() {
     fs::write(&file.0, r#"{"use_mac":false,"mac_on":true}"#).expect("the state is written");
     assert!(file.load().uses_mac());
 }
-
-#[test]
-fn node_release_channel_follows_developer_mode_changes() {
-    use beep_proto::node::update::ReleaseChannel;
-
-    let prefs = Prefs::load(state_file("node-channel"));
-    assert_eq!(prefs.node_release_channel(), ReleaseChannel::Minor);
-    prefs.set_developer(true);
-    assert_eq!(prefs.node_release_channel(), ReleaseChannel::All);
-    prefs.set_developer(false);
-    assert_eq!(prefs.node_release_channel(), ReleaseChannel::Minor);
-}

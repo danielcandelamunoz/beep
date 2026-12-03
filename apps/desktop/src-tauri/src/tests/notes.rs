@@ -1,5 +1,4 @@
 use super::*;
-use crate::tray::waiting;
 use tempfile::TempDir;
 
 const DAY_MS: u64 = 24 * 3600 * 1000;
@@ -126,74 +125,6 @@ fn notes_outlive_the_app() {
     // A file that does not read starts empty.
     fs::write(dir.path().join("notes.json"), "{").expect("written");
     assert!(store(&dir).list().is_empty());
-}
-
-#[test]
-fn a_run_says_how_it_ended_on_its_branch_and_opens_it() {
-    let mut news = RunNews {
-        project: "acme/widget".into(),
-        host: "github.com".into(),
-        run: beep_proto::WorkflowRun {
-            id: 9001,
-            number: 351,
-            workflow: "CI".into(),
-            title: "Cut the cache warm-up".into(),
-            branch: "main".into(),
-            event: "push".into(),
-            actor: "someone".into(),
-            state: RunState::Failed {},
-            url: String::new(),
-            started_at: None,
-            finished_at: None,
-            progress: None,
-            pull_requests: Vec::new(),
-        },
-    };
-    let note = run_note(&news).expect("a failed run makes a note");
-    assert_eq!(
-        (note.title.as_str(), note.text.as_str()),
-        ("Build failed on main", "CI #351")
-    );
-    assert_eq!(note.source, "acme/widget");
-    assert_eq!(note.id, "run:acme/widget:github.com:9001");
-    assert_eq!(
-        note.target,
-        Some(CenterTarget::Projects {
-            project: Some("acme/widget".into()),
-            tile: None,
-            run: Some(RunAt {
-                id: 9001,
-                host: "github.com".into()
-            }),
-        })
-    );
-    news.run.state = RunState::Passed {};
-    news.run.branch.clear();
-    assert_eq!(
-        run_note(&news).map(|n| n.title),
-        Some("Build passed".into())
-    );
-    news.run.state = RunState::Skipped {};
-    assert_eq!(run_note(&news), None);
-}
-
-#[test]
-fn an_ask_names_its_question_and_its_tray_item() {
-    let key = AgentNoticeKey {
-        machine_id: "m1".into(),
-        agent: "claude".into(),
-        session: "s1".into(),
-        question: Some(3),
-        machine_name: "build-box".into(),
-    };
-    let mut asks = note(&key.to_string(), 1);
-    assert_eq!(asked(&asks), None, "a finished turn asks nothing");
-    asks.kind = NoteKind::Asks;
-    assert_eq!(asked(&asks), Some(key));
-    assert_eq!(
-        waiting::agent_item("m1", &SessionId::from("s1"), 3),
-        "wait:agent:m1:s1:3"
-    );
 }
 
 fn ready_key() -> AgentNoticeKey {

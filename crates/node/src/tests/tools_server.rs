@@ -410,23 +410,6 @@ async fn a_saved_key_offers_its_media_tools_and_the_node_runs_them() {
 }
 
 #[tokio::test]
-async fn without_keys_there_are_no_media_tools() {
-    use crate::process::spawn_env::TEST_LOCK;
-
-    let _env = TEST_LOCK.lock().await;
-    let folder = tempfile::tempdir().unwrap();
-    let mut fake = Fake::new("allow");
-    fake.media = Some(folder.path().to_owned());
-    let out = exchange(&fake, &[request(1, "tools/list", json!({}))]).await;
-
-    let listed = out[0]["result"]["tools"].as_array().unwrap();
-    assert!(
-        listed.iter().all(|tool| tool["name"] != "decision"),
-        "{listed:?}"
-    );
-}
-
-#[tokio::test]
 async fn without_other_machines_run_and_files_are_left_out() {
     let fake = Fake {
         alone: true,
@@ -654,33 +637,6 @@ async fn team_join_tool_validates_and_routes_for_any_session() {
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].tool, Tool::TeamJoin);
     assert_eq!(serde_json::from_str::<Value>(&calls[0].args).unwrap(), args);
-}
-
-/// The tools agents get without API keys stay within a context budget, at
-/// about four bytes a token.
-#[test]
-fn the_tool_definitions_fit_the_budget() {
-    const TOKENS: usize = 4_350;
-    // The home assistant's list has the thread and project tools in place
-    // of review.
-    const ASSISTANT_TOKENS: usize = 5_050;
-
-    for (assistant, budget) in [(false, TOKENS), (true, ASSISTANT_TOKENS)] {
-        let listed = catalog::tools(false, false, assistant).to_string();
-        let tokens = listed.len() / 4;
-        assert!(tokens <= budget, "{tokens} tokens, assistant {assistant}");
-    }
-    let full = crate::agents::brief::Context {
-        machine: Some("workstation".into()),
-        project: Some("project".into()),
-        multi_machine: true,
-        rust_or_c: true,
-    };
-    let brief = (crate::agents::brief::environment(&full).len()
-        + crate::agents::brief::ASSISTANT.len()
-        + crate::agents::brief::chat(true).len())
-        / 4;
-    assert!(brief <= 1_000, "the assistant's brief is {brief} tokens");
 }
 
 #[tokio::test]

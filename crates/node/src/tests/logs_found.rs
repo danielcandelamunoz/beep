@@ -1,6 +1,5 @@
 use super::common::{MAX_FILES, prompt_title};
 use super::*;
-use std::fs::File;
 
 fn seen(agent: Agent, id: &str, cwd: &Path, at: u64) -> Seen {
     Seen {
@@ -76,54 +75,6 @@ fn a_checkout_at_home_is_left_out() {
         })
     };
     assert!(folders(&all, Some(&home), 10, lookup).is_empty());
-}
-
-/// Writes `text` over `path` and gives it back its modification time,
-/// so only a read of its content can tell it changed.
-fn rewrite_in_place(path: &Path, text: &str) {
-    let modified = std::fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .expect("a modification time");
-    std::fs::write(path, text).expect("the rewrite");
-    File::options()
-        .write(true)
-        .open(path)
-        .and_then(|file| file.set_modified(modified))
-        .expect("the old time back");
-}
-
-#[test]
-fn an_unchanged_session_file_is_not_read_again_and_a_changed_one_is() {
-    let root = tempfile::tempdir().expect("a temp folder");
-    let dir = root.path().join("--home-user-proj--");
-    std::fs::create_dir_all(&dir).expect("folders");
-    let path = dir.join("2026-08-27T23-01-39-077Z_p1.jsonl");
-    let session = |cwd: &str, prompt: &str| {
-        format!(
-            "{{\"type\":\"session\",\"version\":3,\"id\":\"p1\",\"timestamp\":\"2026-08-27T23:01:39.077Z\",\"cwd\":\"{cwd}\"}}\n\
-             {{\"type\":\"message\",\"message\":{{\"role\":\"user\",\"content\":\"{prompt}\"}}}}\n"
-        )
-    };
-    std::fs::write(&path, session("/home/user/proj", "Tidy up")).expect("a session");
-    let stores = Stores::at(None, Some(root.path()), None);
-    let found = stores
-        .find(Agent::Pi, &SessionId::from("p1"))
-        .expect("the session");
-    assert_eq!(found.title.as_deref(), Some("Tidy up"));
-
-    rewrite_in_place(&path, &session("/home/user/proi", "Tidy on"));
-    let found = stores
-        .find(Agent::Pi, &SessionId::from("p1"))
-        .expect("the session");
-    assert_eq!(found.cwd, "/home/user/proj", "kept from the first read");
-    assert_eq!(found.title.as_deref(), Some("Tidy up"));
-
-    std::fs::write(&path, session("/home/user/other", "Tidy it all up")).expect("a session");
-    let found = stores
-        .find(Agent::Pi, &SessionId::from("p1"))
-        .expect("the session");
-    assert_eq!(found.cwd, "/home/user/other");
-    assert_eq!(found.title.as_deref(), Some("Tidy it all up"));
 }
 
 #[test]

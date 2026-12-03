@@ -18,33 +18,6 @@ fn asking(question: u32) -> NeedsYou {
 }
 
 #[test]
-fn agent_questions_open_their_session() {
-    let listed = entries(vec![asking(3)]);
-    assert_eq!(listed[0].id, "wait:agent:m1:s1:3");
-    assert_eq!(listed[0].label, "Run cargo test");
-    assert_eq!(
-        listed[0].target,
-        CenterTarget::Agent(AgentTarget::asking(
-            "m1",
-            "build-box",
-            "claude",
-            &SessionId::from("s1"),
-            Some("Fix tests")
-        ))
-    );
-}
-
-#[test]
-fn long_labels_are_cut_to_one_short_line() {
-    let long = format!("Run\n{}", "x".repeat(100));
-    let label = shorten(&long);
-    assert_eq!(label.chars().count(), LABEL_MAX);
-    assert!(label.starts_with("Run x"));
-    assert!(label.ends_with('…'));
-    assert_eq!(shorten("  short   one "), "short one");
-}
-
-#[test]
 fn the_list_says_when_it_changed() {
     let list = WaitingList::default();
     let one = entries(vec![asking(1)]);

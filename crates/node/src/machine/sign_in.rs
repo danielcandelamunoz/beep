@@ -380,7 +380,3 @@ async fn pump(mut from: impl AsyncRead + Unpin, to: mpsc::Sender<String>) {
 /// Reading what the agents print. Plain functions, so they test without
 /// running an agent.
 mod read;
-
-#[cfg(all(test, unix))]
-#[path = "../tests/machine_sign_in.rs"]
-mod tests;

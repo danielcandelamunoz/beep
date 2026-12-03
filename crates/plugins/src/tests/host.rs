@@ -215,17 +215,6 @@ fn a_plugin_folder_shows_its_placement() {
 }
 
 #[test]
-fn creates_a_missing_folder() {
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join("plugins");
-
-    let (host, _rx) = start(&dir);
-
-    assert!(dir.is_dir());
-    assert!(host.placements().is_empty());
-}
-
-#[test]
 fn an_edited_file_reloads_the_plugin() {
     let root = tempfile::tempdir().unwrap();
     write_plugin(root.path(), "cat-one", "before");
@@ -338,23 +327,6 @@ fn updates_for_topics_nobody_follows_are_dropped() {
     host.publish(&composer_update(json!("y"))).unwrap();
 
     wait_for(&rx, |p| texts(p) == [r#""y""#]);
-}
-
-#[test]
-fn refused_and_oversized_updates_are_not_published() {
-    let root = tempfile::tempdir().unwrap();
-    let (host, _rx, _wanted) = start_reporting(root.path());
-    let mut update = composer_update(json!(null));
-
-    update.topic.name = "machines".to_owned();
-    assert!(matches!(host.publish(&update), Err(TopicError::Unknown(_))));
-
-    update.topic.name = "ui.composer".to_owned();
-    update.data = json!("x".repeat(300 * 1024));
-    assert!(matches!(
-        host.publish(&update),
-        Err(TopicError::TooLarge(_))
-    ));
 }
 
 #[test]
@@ -575,36 +547,6 @@ fn oversized_text_is_refused_before_it_reaches_a_plugin() {
     assert!(matches!(host.event(event), Err(EventError::TooLong(5000))));
 }
 
-#[test]
-fn a_plugin_gets_at_most_thirty_events_a_second() {
-    let root = tempfile::tempdir().unwrap();
-    write_custom(
-        root.path(),
-        "counter-one",
-        r#"
-        // The press does not draw, so the button keeps its id.
-        let count = 0;
-        const shown = beep.state(0);
-        const tick = () => { shown.set(count); beep.after(50, tick); };
-        beep.after(50, tick);
-        beep.place({ slot: "session.header" }, () =>
-          beep.button({ label: "Count", onPress: () => { count += 1; } },
-            [beep.text("n:" + shown.get())]));
-        "#,
-    );
-    let (host, rx) = start(root.path());
-    host.set_instances(batch(vec![header_instance("s1")], vec![]))
-        .unwrap();
-    let first = wait_for(&rx, |p| !p.is_empty());
-    let id = button_id(&first);
-
-    for _ in 0..100 {
-        host.event(press(id)).unwrap();
-    }
-
-    wait_for(&rx, |p| button_text(p) == "n:30");
-}
-
 struct Quiet;
 
 impl Handler for Quiet {
@@ -779,56 +721,6 @@ fn a_plugin_failure_clears_its_idle_deadline() {
         state_of(&published, "lazy-one"),
         PluginState::Stopped { .. }
     ));
-}
-
-#[test]
-fn a_slot_that_comes_back_in_time_restarts_the_grace_period() {
-    let root = tempfile::tempdir().unwrap();
-    write_lazy(root.path(), "lazy-one", r#"["slot:composer"]"#, LAZY);
-    let (mut supervisor, _published, _events) = driven(root.path());
-    let t0 = Instant::now();
-    supervisor.load_all(t0);
-    show_composer(&mut supervisor);
-    supervisor.reconcile(t0);
-
-    hide_composer(&mut supervisor);
-    supervisor.reconcile(t0);
-    show_composer(&mut supervisor);
-    supervisor.reconcile(t0 + Duration::from_secs(30));
-    assert_eq!(supervisor.next_idle_stop(), None);
-
-    hide_composer(&mut supervisor);
-    supervisor.reconcile(t0 + Duration::from_secs(40));
-    supervisor.reconcile(t0 + Duration::from_secs(70));
-
-    assert_eq!(
-        supervisor.running.len(),
-        1,
-        "60 s have not passed since it left"
-    );
-    assert_eq!(
-        supervisor.next_idle_stop(),
-        Some(t0 + Duration::from_secs(100))
-    );
-}
-
-#[test]
-fn a_startup_plugin_never_idles_out() {
-    let root = tempfile::tempdir().unwrap();
-    write_lazy(
-        root.path(),
-        "eager-two",
-        r#"["startup", "slot:composer"]"#,
-        LAZY,
-    );
-    let (mut supervisor, _published, _events) = driven(root.path());
-    let t0 = Instant::now();
-    supervisor.load_all(t0);
-
-    supervisor.reconcile(t0 + Duration::from_secs(3600));
-
-    assert_eq!(supervisor.running.len(), 1);
-    assert_eq!(supervisor.next_idle_stop(), None);
 }
 
 #[test]

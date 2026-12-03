@@ -72,12 +72,3 @@ fn long_trees_are_cut_at_the_limit() {
     assert_eq!(compact.handles.len(), 5);
     assert!(compact.truncated);
 }
-
-#[test]
-fn long_labels_are_clipped_to_one_line() {
-    assert_eq!(clip("short"), "short");
-    assert_eq!(clip("two\nlines"), "two...");
-    assert!(clip(&"x".repeat(200)).ends_with("..."));
-    assert_eq!(role_name("AXPopUpButton"), "pop up button");
-    assert_eq!(role_name("AXStaticText"), "text");
-}

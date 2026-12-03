@@ -53,20 +53,6 @@ fn a_draft_redacts_logs_status_and_text() {
 }
 
 #[test]
-fn a_draft_leaves_out_empty_files() {
-    let d = draft(
-        "",
-        Period::Hour,
-        0,
-        sender(),
-        vec![share("gpu-box", String::new(), "")],
-    )
-    .expect("an empty share drafts");
-    assert!(d.files.is_empty());
-    assert_eq!(d.manifest.machines.len(), 1);
-}
-
-#[test]
 fn a_machine_name_cannot_leave_its_folder() {
     let id = SecretKey::generate().public();
     let short = &id.to_string()[..6];

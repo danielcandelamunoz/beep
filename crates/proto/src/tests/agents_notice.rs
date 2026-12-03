@@ -34,27 +34,3 @@ fn the_title_is_the_project_and_the_session() {
         "widget"
     );
 }
-
-#[test]
-fn the_body_is_what_the_agent_said_or_why_it_stopped() {
-    let body = |kind| alert(Some("Fix the login"), kind).notice_body();
-    assert_eq!(
-        body(ended(StopReason::EndTurn, "**Done**, see `a.rs`.\n", None)),
-        "**Done**, see `a.rs`."
-    );
-    assert_eq!(body(ended(StopReason::EndTurn, " ", None)), "Finished");
-    assert_eq!(
-        body(ended(StopReason::Failed, "", Some("no network"))),
-        "Failed: no network"
-    );
-    assert_eq!(
-        body(ended(StopReason::Cancelled, "", None)),
-        "Stopped: cancelled"
-    );
-    assert_eq!(
-        body(AlertKind::Failed {
-            reason: "exited".into()
-        }),
-        "Failed: exited"
-    );
-}

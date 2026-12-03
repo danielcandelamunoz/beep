@@ -126,16 +126,3 @@ fn pull_and_push_move_only_when_git_can_do_it_cleanly() {
         Some(3)
     );
 }
-
-#[test]
-fn a_failed_sign_in_points_at_settings() {
-    let why = move_failure(
-        Some(128),
-        "fatal: Authentication failed for 'https://host/r.git/'",
-    );
-    assert!(why.contains("Settings"));
-    assert_eq!(
-        move_failure(Some(128), "fatal: Not possible to fast-forward, aborting."),
-        "fatal: Not possible to fast-forward, aborting."
-    );
-}

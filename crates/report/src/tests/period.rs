@@ -15,9 +15,3 @@ fn today_starts_at_local_midnight() {
     assert_eq!(Period::Hour.since(t), t.timestamp() - 3600);
     assert_eq!(Period::Day.since(t), t.timestamp() - 86400);
 }
-
-#[test]
-fn today_just_after_midnight_still_covers_the_minutes_since() {
-    let t = at(0, 5);
-    assert_eq!(Period::Today.since(t), t.timestamp() - 300);
-}

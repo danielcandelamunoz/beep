@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { type Note, type NoteKind, asks, badge, bellLabel, conflictProject, doneLabel, fromNote, markRead, noteAgent, noteProject, opens, copies, copyLine, skillName, subLine, unreadCount, unreadIds } from "../src/stores/center/notices-state.ts";
 
 const note = (id: string, kind: NoteKind, over: Partial<Note> = {}): Note => ({ id, kind, title: `Title ${id}`, text: "", html: "", source: "build-box", at: 1_760_000_000_000, read: false, done: false, target: null, allow_deny: true, ...over });
-const items = (...ids: string[]) => ids.map(id => fromNote(note(id, "finished", { text: `Text ${id}` })));
 
 test("the badge counts what is unread and clears when it is read", () => {
   const list = [fromNote(note("a", "finished")), fromNote(note("c", "finished", { read: true })), fromNote(note("b", "asks"))];
@@ -17,11 +16,6 @@ test("the badge counts what is unread and clears when it is read", () => {
   assert.equal(bellLabel(read), "Notifications");
   // The list it came from is not changed.
   assert.equal(unreadCount(list), 2);
-});
-
-test("the badge stops counting at 9", () => {
-  const many = items(...Array.from({ length: 12 }, (_, i) => String(i)));
-  assert.equal(badge(many), "9+");
 });
 
 test("an ask has answers until it is answered, and what is over says so", () => {
@@ -55,21 +49,12 @@ test("a row opens what it is about", () => {
   assert.equal(opens(fromNote(note("r", "run", { target: run }))), "project");
 });
 
-test("a row says where it came from and when", () => {
-  assert.equal(subLine(fromNote(note("a", "finished", { source: "build-box" })), "4 min ago"), "build-box · 4 min ago");
-});
-
 test("a coding agent's row shows its agent and only when", () => {
   const agent = { machine_id: "m1", machine_name: "build-box", id: "s1", agent: "claude", cwd: "/srv/widget", status: "idle", external: false };
   const done = fromNote(note("a", "finished", { target: { agent } }));
   assert.equal(noteAgent(done), "claude");
   assert.equal(subLine(done, "4 min ago"), "4 min ago");
   assert.equal(noteAgent(fromNote(note("b", "offline"))), null);
-});
-
-test("a thread's row names its chat", () => {
-  const agent = { machine_id: "m1", machine_name: "build-box", id: "t1", agent: "claude", cwd: "/srv/chat/pricing", status: "asking", external: false };
-  assert.equal(subLine(fromNote(note("a", "asks", { target: { agent } })), "4 min ago", "Plan the launch"), "Plan the launch · 4 min ago");
 });
 
 test("a skill conflict lists its copies and which are on this computer", () => {

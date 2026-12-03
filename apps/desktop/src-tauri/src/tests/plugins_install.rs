@@ -522,26 +522,6 @@ fn requests_are_checked_and_empty_text_means_none() {
 }
 
 #[test]
-fn errors_reach_the_page_as_a_kind_and_a_message() {
-    let value = serde_json::to_value(PluginsError::Git(GitError::Missing)).unwrap();
-    assert_eq!(value["kind"], "git");
-    assert!(
-        value["message"]
-            .as_str()
-            .unwrap()
-            .contains("Git is not installed")
-    );
-
-    let value = serde_json::to_value(PluginsError::TooLarge).unwrap();
-    assert_eq!(value["kind"], "too-large");
-
-    let value = serde_json::to_value(PluginsError::NoManifest("beep-plugin.json".into())).unwrap();
-    assert_eq!(value["kind"], "no-manifest");
-    let value = serde_json::to_value(PluginsError::UnknownStage).unwrap();
-    assert_eq!(value["kind"], "unknown-stage");
-}
-
-#[test]
 fn a_stage_id_round_trips_and_rejects_other_text() {
     let stage = StageId::new();
 

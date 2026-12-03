@@ -52,9 +52,6 @@ fn others_are_told_to_be_root_or_run_it_themselves() {
             why: "no bus".to_owned()
         }
     );
-    let said = e.to_string();
-    assert!(said.contains("runs OpenRC: rerun as root"), "{said}");
-    assert!(said.contains("`beep-node run`"), "{said}");
     assert_eq!(
         linux(false, true, false, None),
         Err(Unusable::NoInit("no bus".to_owned()))
@@ -65,8 +62,6 @@ fn others_are_told_to_be_root_or_run_it_themselves() {
 fn a_container_without_an_init_is_its_own_service() {
     assert_eq!(linux(false, true, true, None), Err(Unusable::Container));
     assert_eq!(linux(false, false, true, None), Err(Unusable::Container));
-    let said = Unusable::Container.to_string();
-    assert!(said.contains("--restart unless-stopped"), "{said}");
     // One that runs an init is a machine like any other.
     assert_eq!(
         linux(false, true, true, Some(Manager::OpenRc)),

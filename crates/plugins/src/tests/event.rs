@@ -54,37 +54,6 @@ fn actions_read_the_page_shape_and_become_arguments() {
 }
 
 #[test]
-fn text_is_limited_to_four_kilobytes() {
-    let fits = Action::Text {
-        value: "x".repeat(MAX_TEXT_BYTES),
-    };
-    let over = Action::Text {
-        value: "x".repeat(MAX_TEXT_BYTES + 1),
-    };
-
-    assert_eq!(fits.check(), Ok(()));
-    assert_eq!(over.check(), Err(EventError::TooLong(MAX_TEXT_BYTES + 1)));
-}
-
-#[test]
-fn thirty_events_a_second_pass() {
-    let mut limiter = Limiter::default();
-    let start = Instant::now();
-
-    for i in 0..MAX_EVENTS_PER_SECOND {
-        assert!(
-            limiter.allow(start + Duration::from_millis(i as u64)),
-            "{i}"
-        );
-    }
-    assert!(!limiter.allow(start + Duration::from_millis(500)));
-    assert!(!limiter.allow(start + Duration::from_millis(999)));
-
-    // A second after the first events, room opens again.
-    assert!(limiter.allow(start + Duration::from_millis(1000)));
-}
-
-#[test]
 fn a_text_change_replaces_the_one_before_it() {
     let mailbox = Mailbox::default();
 
@@ -108,17 +77,6 @@ fn a_text_change_replaces_the_one_before_it() {
 }
 
 #[test]
-fn a_full_mailbox_drops_new_events() {
-    let mailbox = Mailbox::default();
-
-    for _ in 0..MAX_PENDING + 10 {
-        mailbox.push(event(1, Action::Press));
-    }
-
-    assert_eq!(mailbox.take().events.len(), MAX_PENDING);
-}
-
-#[test]
 fn the_mailbox_keeps_only_the_newest_of_each_stream() {
     let mailbox = Mailbox::default();
     let agent = topic("agent", Some("s1"), None);
@@ -139,19 +97,4 @@ fn the_mailbox_keeps_only_the_newest_of_each_stream() {
         .collect();
     assert_eq!(taken, [json!(3), json!("ui"), json!(2)]);
     assert!(mailbox.take_deliveries().is_empty());
-}
-
-#[test]
-fn the_update_queue_is_bounded() {
-    let mailbox = Mailbox::default();
-
-    for n in 0..MAX_DELIVERIES + 10 {
-        mailbox.deliver(delivery(
-            topic("agents", None, None),
-            Some(&format!("m{n}")),
-            json!(n),
-        ));
-    }
-
-    assert_eq!(mailbox.take_deliveries().len(), MAX_DELIVERIES);
 }

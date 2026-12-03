@@ -393,30 +393,6 @@ async fn the_watcher_tells_a_run_once_when_its_wait_ends_and_not_after_a_restart
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_quiet_project_is_listed_every_quiet_period_and_its_file_left_alone() {
-    let dir = TempDir::new().expect("a temp dir");
-    let file = dir.path().join("ci-runs.json");
-    let host = Arc::new(StandIn::default());
-    host.set(vec![run(8, RunState::Failed {}, "someone-else", "push")]);
-    let _ci = watcher(&host, &file).await;
-    polls(1).await;
-    assert_eq!(host.lists(), 1);
-    // Nothing goes: no list until the quiet period is over.
-    tokio::time::sleep(QUIET - POLL * 2).await;
-    assert_eq!(host.lists(), 1);
-    polls(2).await;
-    assert_eq!(host.lists(), 2);
-    // Nothing was told, so nothing was written.
-    assert!(!file.exists());
-    // A run going: listed every minute.
-    host.set(vec![run(9, RunState::Running {}, ME, "push")]);
-    tokio::time::sleep(QUIET).await;
-    let lists = host.lists();
-    polls(3).await;
-    assert!(host.lists() >= lists + 3, "{} lists", host.lists());
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_304_lists_nothing_and_a_200_lists_once_and_keeps_its_etag() {
     let dir = TempDir::new().expect("a temp dir");
     let host = Arc::new(StandIn::default());

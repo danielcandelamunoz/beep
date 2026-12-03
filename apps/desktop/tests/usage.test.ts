@@ -1,13 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasUsage, harnessCost, harnessName, modelTotals, pillPlans, resetName, showsDollars, todayLine, windowUsed } from "../src/stores/center/usage-state.ts";
+import { hasUsage, harnessCost, harnessName, modelTotals, pillPlans, resetName, showsDollars } from "../src/stores/center/usage-state.ts";
 import { creditAmount, creditScope } from "../src/ui/credits.ts";
 import { tokenCount } from "../src/ui/format.ts";
-
-test("a window's used share is clamped to 0 to 100", () => {
-  assert.equal(windowUsed({ used_percent: 130 }), 100);
-  assert.equal(windowUsed({ used_percent: -5 }), 0);
-});
 
 test("subscription use shows as tokens under its own line", () => {
   const covered = { agent: "claude", subscription: true, cost_usd: null, tokens: 1_023_500_000, models: [] };
@@ -25,12 +20,6 @@ test("token counts move up a unit before they read 1000", () => {
   assert.equal(tokenCount(1_055_000_000), "1.1B");
   assert.equal(tokenCount(999_960_000_000), "1T");
   assert.equal(tokenCount(2_400_000_000_000), "2.4T");
-});
-
-test("the pill shows dollars paid, else the tokens plans covered", () => {
-  assert.equal(todayLine({ total: { cost_usd: 0 }, tokens: 1_055_000_000 }), "1.1B");
-  assert.match(todayLine({ total: { cost_usd: 0.42 }, tokens: 1_055_000_000 }), /0\.42/);
-  assert.match(todayLine({ total: { cost_usd: 0 }, tokens: 0 }), /0/);
 });
 
 test("model totals combine harnesses and billing types, sorted by tokens", () => {

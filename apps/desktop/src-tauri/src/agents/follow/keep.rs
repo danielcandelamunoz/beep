@@ -7,8 +7,6 @@ use crate::agents::{
     kept_transcripts::{KeptTranscript, KeptTranscripts, SessionKey},
     sessions::SessionPage,
 };
-#[cfg(test)]
-use beep_proto::AgentSessionView;
 use beep_proto::node::agent::SessionCursor;
 use serde_json::Value;
 use std::{

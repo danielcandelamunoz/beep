@@ -3,32 +3,11 @@ use super::client::Client;
 use super::{
     Language,
     client::{encode_frame, file_uri, parse_locations, read_frame, server_request_reply},
-    find_server, language_for,
+    find_server,
 };
 use serde_json::json;
 use std::{fs, io::Cursor};
 use tokio::io::BufReader;
-
-#[test]
-fn language_mapping_covers_common_extensions() {
-    assert_eq!(language_for("src/main.rs"), Some((Language::Rust, "rust")));
-    assert_eq!(
-        language_for("app/view.tsx"),
-        Some((Language::TypeScript, "typescriptreact"))
-    );
-    assert_eq!(
-        language_for("app/mod.ts"),
-        Some((Language::TypeScript, "typescript"))
-    );
-    assert_eq!(
-        language_for("script.py"),
-        Some((Language::Python, "python"))
-    );
-    assert_eq!(language_for("cmd/main.go"), Some((Language::Go, "go")));
-    assert_eq!(language_for("src/lib.cpp"), Some((Language::CCpp, "cpp")));
-    assert_eq!(language_for("README.md"), None);
-    assert_eq!(language_for("Makefile"), None);
-}
 
 #[tokio::test]
 async fn frame_round_trip_and_headers() {

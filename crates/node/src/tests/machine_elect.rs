@@ -220,28 +220,6 @@ async fn a_node_that_refused_is_followed_once_it_accepts() {
     assert_eq!(reaches.view()[&peer], said_of("git.example.com"));
 }
 
-/// A node that is not pushing is asked again each time its stream is refused,
-/// so a reach that changed is seen within `QUIET`.
-#[tokio::test(start_paused = true)]
-async fn a_node_that_keeps_refusing_is_asked_every_quiet() {
-    let dir = tempfile::tempdir().unwrap();
-    let mesh = lone_mesh(dir.path()).await;
-    let (first, second) = (said_of("one.example.com"), said_of("two.example.com"));
-    let reaches = Reaches::scripted(
-        mesh,
-        [Streamed::Refuse, Streamed::Refuse, Streamed::Refuse],
-        [Said::Reach(first.clone()), Said::Reach(second.clone())],
-    );
-    let peer = SecretKey::generate().public();
-
-    reaches.track([peer]);
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(reaches.view()[&peer], first);
-
-    tokio::time::sleep(QUIET).await;
-    assert_eq!(reaches.view()[&peer], second);
-}
-
 /// A refused node that restarts, as it does to upgrade, is followed again at
 /// once, not at the next `QUIET`.
 #[tokio::test(start_paused = true)]

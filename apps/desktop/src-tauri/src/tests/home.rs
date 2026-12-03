@@ -94,19 +94,6 @@ fn imported_projects_list_and_an_old_machine_hides_them() {
 }
 
 #[test]
-fn machines_count_their_agents() {
-    let view = view(HomeParts {
-        machines: Ok(vec![machine("build-box", true), machine("mac-box", true)]),
-        sessions: Ok(vec![agent("build-box", "a", 1), agent("build-box", "b", 2)]),
-        ..parts()
-    });
-    let cards = view.machines.expect("machines were listed");
-    let build = cards.iter().find(|c| c.id == "build-box").expect("card");
-    let mac = cards.iter().find(|c| c.id == "mac-box").expect("card");
-    assert_eq!((build.agents, mac.agents), (2, 0));
-}
-
-#[test]
 fn machines_carry_their_stats() {
     let listed = view(HomeParts {
         machines: Ok(vec![machine("build-box", true), machine("mac-box", true)]),

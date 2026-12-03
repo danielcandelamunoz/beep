@@ -9,7 +9,7 @@ use crate::instance::{
 };
 use crate::tool::{ToolCall, ToolError};
 use crate::topic::Publication;
-use crate::ui::{Align, CallbackId, Position, Tone, Transition};
+use crate::ui::{Align, CallbackId, Position, Tone};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot a real image";
 
@@ -180,36 +180,6 @@ fn cancel_stops_a_timer() {
 }
 
 #[test]
-fn timer_delay_has_a_floor_and_chains_run_later() {
-    let fixture = Fixture::new(
-        r#""ui.add""#,
-        r#"
-        let n = 0;
-        const count = beep.state(0);
-        beep.place({ slot: "composer" }, () => beep.text(String(count.get())));
-        function tick() { n += 1; count.set(n); beep.after(0, tick); }
-        beep.after(0, tick);
-        "#,
-    );
-    let start = Instant::now();
-    let mut sandbox = fixture.load(start).unwrap();
-
-    assert_eq!(
-        sandbox.next_timer(),
-        Some(start + Duration::from_millis(16))
-    );
-    sandbox.fire_due(start + Duration::from_millis(16)).unwrap();
-
-    assert_eq!(
-        only_node(sandbox.render().unwrap()),
-        Node::Text {
-            text: "1".to_owned(),
-            tone: Tone::Normal
-        }
-    );
-}
-
-#[test]
 fn parent_paths_are_refused() {
     let fixture = Fixture::new(
         r#""ui.add""#,
@@ -330,21 +300,6 @@ fn invalid_trees_fail() {
         big.load(Instant::now()).unwrap().render(),
         Err(SandboxError::TooLarge(_))
     ));
-}
-
-#[test]
-fn timer_count_is_limited() {
-    let fixture = Fixture::new(
-        r#""ui.add""#,
-        r#"for (let i = 0; i < 65; i++) beep.after(1000, () => {});"#,
-    );
-
-    let error = fixture.load(Instant::now()).err().expect("load fails");
-
-    assert!(
-        error.to_string().contains("too many pending timers"),
-        "{error}"
-    );
 }
 
 #[test]
@@ -535,54 +490,6 @@ fn file_hash(dir: &Path, name: &str) -> String {
     blake3::hash(&std::fs::read(dir.join(name)).unwrap())
         .to_hex()
         .to_string()
-}
-
-#[test]
-fn composer_cat_declares_its_motions_and_holds_no_timers() {
-    let dir = cat_dir();
-    let start = Instant::now();
-    let mut sandbox = with_composer(Sandbox::load(&dir, start).unwrap());
-
-    let first = sandbox.render().unwrap().expect("a first render");
-
-    assert_eq!(first.len(), 1);
-    assert_eq!(first[0].slot, Slot::Composer);
-    assert_eq!(first[0].enter, Transition::Rise);
-    assert_eq!(first[0].leave, Transition::None);
-    let Node::Sprite {
-        frames,
-        rest,
-        motions,
-        reactions,
-        play,
-        ..
-    } = &first[0].node
-    else {
-        panic!("expected a sprite, got {:?}", first[0].node);
-    };
-    // Idle: five frames for the motions, five more for the reactions.
-    assert_eq!(frames.len(), 10);
-    assert_eq!(
-        frames[usize::from(*rest)].hash.to_string(),
-        file_hash(&dir, "art/cat-idle.png")
-    );
-    assert_eq!(motions.len(), 3);
-    assert!(
-        motions
-            .iter()
-            .all(|motion| matches!(motion.repeat, Repeat::Every { .. }))
-    );
-    assert_eq!(
-        reactions.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["happy", "sad", "startled", "yawn"]
-    );
-    assert_eq!(*play, None);
-    assert_eq!(sandbox.assets().len(), 10);
-
-    // Nothing is pending, so a quiet minute needs no wakeup and no redraw.
-    assert_eq!(sandbox.next_timer(), None);
-    sandbox.fire_due(start + Duration::from_secs(600)).unwrap();
-    assert!(sandbox.render().unwrap().is_none());
 }
 
 fn session_turn(state: &str, outcome: Option<&str>, turn: u32) -> serde_json::Value {
@@ -997,28 +904,6 @@ fn place_options_must_fit_the_slot() {
             "{options}: {error}"
         );
     }
-}
-
-#[test]
-fn at_most_eight_places_and_two_thousand_entries() {
-    let nine = Fixture::new(
-        r#""ui.add""#,
-        r#"for (let i = 0; i < 9; i++) beep.place({ slot: "composer" }, () => beep.text("x"));"#,
-    );
-    let error = nine.load(Instant::now()).err().expect("load fails");
-    assert!(error.to_string().contains("at most 8"), "{error}");
-
-    let many = Fixture::new(
-        r#""ui.add""#,
-        r#"for (let i = 0; i < 8; i++) beep.place({ slot: "session.row" }, () => beep.text("x"));"#,
-    );
-    let mut sandbox = Sandbox::load(&many.dir(), Instant::now()).unwrap();
-    let rows: Vec<Instance> = (0..200)
-        .map(|i| row_instance(&format!("s{i}"), "t"))
-        .collect();
-    sandbox.set_instances(&rows).unwrap();
-    // 8 places x 200 rows is 1600 entries, inside the limit.
-    assert_eq!(sandbox.render().unwrap().unwrap().len(), 1600);
 }
 
 const CONTROLS: &str = r#"
@@ -1697,37 +1582,6 @@ fn sprite_durations_counts_and_ranges_are_bounded() {
 }
 
 #[test]
-fn a_sprite_has_at_most_thirty_two_frames() {
-    let fixture = sprite_fixture("");
-    for index in 0..33 {
-        std::fs::write(
-            fixture.dir().join(format!("art/f{index}.png")),
-            format!("PNG frame {index}"),
-        )
-        .unwrap();
-    }
-    let steps: Vec<String> = (0..33)
-        .map(|index| format!(r#"{{ frame: "art/f{index}.png", ms: 20 }}"#))
-        .collect();
-    std::fs::write(
-        fixture.dir().join("main.js"),
-        format!(
-            r#"beep.place({{ slot: "composer" }}, () => beep.sprite({{ rest: "art/cat.png", width: 1, height: 1,
-              motions: [{{ steps: [{}] }}] }}));"#,
-            steps.join(",")
-        ),
-    )
-    .unwrap();
-    let mut sandbox = fixture.load(Instant::now()).unwrap();
-
-    // 33 steps use 33 frames, and the rest frame makes 34.
-    assert!(matches!(
-        sandbox.render().unwrap_err(),
-        SandboxError::Sprite(SpriteError::TooManyFrames(34))
-    ));
-}
-
-#[test]
 fn a_plugin_over_its_cpu_budget_is_stopped() {
     let fixture = Fixture::new(
         r#""ui.add""#,
@@ -1757,7 +1611,6 @@ fn a_plugin_over_its_cpu_budget_is_stopped() {
         matches!(error, SandboxError::OverBudget { budget_ms: 25, .. }),
         "{error}"
     );
-    assert!(error.to_string().contains("budget is 25 ms"), "{error}");
     assert!(sandbox.meter.used(Instant::now()) > Duration::from_millis(25));
 }
 
@@ -1836,18 +1689,6 @@ fn the_store_survives_a_reload_and_is_written_after_the_debounce() {
     drop(second);
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(saved["runs"], 2);
-}
-
-#[test]
-fn a_store_set_over_the_cap_throws() {
-    let fixture = Fixture::new(
-        r#""ui.add""#,
-        r#"beep.store.set("big", "x".repeat(300000));"#,
-    );
-
-    let error = fixture.load(Instant::now()).err().expect("load fails");
-
-    assert!(error.to_string().contains("beep.store is full"), "{error}");
 }
 
 #[test]

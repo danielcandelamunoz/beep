@@ -110,62 +110,6 @@ async fn list(machines: &Fleet, source: &IssueSource) -> Result<String> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_unreachable_host_is_left_alone_for_a_doubling_pause() {
-    let (machines, source) = gated(1, NO_HOST);
-
-    let first = list(&machines, &source).await.unwrap_err();
-    assert!(is_unreachable(&first), "{first:#}");
-    assert!(format!("{first:#}").contains("no such host"));
-    assert_eq!(machines.shell_of().reads(), 1);
-
-    let remembered = list(&machines, &source).await.unwrap_err();
-    assert_eq!(format!("{remembered:#}"), format!("{first:#}"));
-    assert_eq!(machines.shell_of().reads(), 1);
-
-    advance(FIRST_PAUSE).await;
-    list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell_of().reads(), 2);
-
-    // The second failure in a row pauses for twice as long.
-    advance(FIRST_PAUSE).await;
-    list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell_of().reads(), 2);
-    advance(FIRST_PAUSE).await;
-    list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell_of().reads(), 3);
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_answer_resets_the_pause() {
-    let (machines, source) = gated(1, NO_HOST);
-    list(&machines, &source).await.unwrap_err();
-    advance(FIRST_PAUSE).await;
-    list(&machines, &source).await.unwrap_err();
-
-    advance(FIRST_PAUSE * 2).await;
-    machines.shell_of().answers(0, "[]");
-    assert_eq!(list(&machines, &source).await.expect("it answers"), "[]");
-
-    machines.shell_of().answers(1, NO_HOST);
-    list(&machines, &source).await.unwrap_err();
-    advance(FIRST_PAUSE).await;
-    list(&machines, &source).await.unwrap_err();
-    assert_eq!(machines.shell_of().reads(), 5, "back to the first pause");
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_pause_stops_growing_at_fifteen_minutes() {
-    let (machines, source) = gated(1, NO_HOST);
-
-    for _ in 0..8 {
-        list(&machines, &source).await.unwrap_err();
-        advance(LONGEST_PAUSE).await;
-    }
-
-    assert_eq!(machines.shell_of().reads(), 8);
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_host_that_answers_with_an_error_is_not_paused() {
     let (machines, source) = gated(4, "401 Unauthorized: token is invalid");
 

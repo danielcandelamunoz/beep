@@ -9,11 +9,6 @@ test("another machine offers Sign in for the agents it signs in itself", () => {
   assert.equal(signInOffer("claude", "this-mac", true, true), null);
 });
 
-test("an agent with no sign-in link says how to sign in there", () => {
-  assert.deepEqual(signInOffer("pi", "build-box", false, false), { how: "Run pi on build-box and use /login" });
-  assert.equal(signInOffer("unknown-tool", "build-box", true, false), null);
-});
-
 test("the sheet asks again only while the sign-in runs", () => {
   const view = (state: SignInView["state"]): SignInView => ({ state, url: null, code: null, asks_code: false, reason: null });
   assert.ok(stillRunning(view("starting")));

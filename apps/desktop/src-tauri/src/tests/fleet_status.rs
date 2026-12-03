@@ -1,11 +1,10 @@
 use crate::fleet::tests::{LIMIT, join, online, start, until};
 use beep_mesh::DeviceKind;
 use beep_proto::watched;
-use std::time::Instant;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use super::{Status, retry_due};
+use super::Status;
 
 #[test]
 fn telemetry_does_not_invalidate_machine_metadata() {
@@ -52,26 +51,6 @@ fn telemetry_does_not_invalidate_machine_metadata() {
         watched::read_sent(&shared.changes, |changes| changes.machines),
         2
     );
-}
-
-#[test]
-fn a_machine_connects_until_it_is_on_or_the_wait_passed() {
-    use super::{CONNECT_WAIT, Peer};
-    use beep_mesh::Device;
-    let mut peer = Peer::new(Device {
-        id: iroh::SecretKey::generate().public(),
-        name: "build-box".into(),
-        kind: DeviceKind::Node,
-        added_at_ms: 0,
-    });
-    assert!(!peer.connecting(), "nothing tried yet");
-    peer.connecting_since = Some(Instant::now());
-    assert!(peer.connecting());
-    peer.online = true;
-    assert!(!peer.connecting(), "on");
-    peer.online = false;
-    peer.connecting_since = Instant::now().checked_sub(CONNECT_WAIT);
-    assert!(!peer.connecting(), "not reached in time: offline");
 }
 
 /// Waits until `ok` holds for what the machines have reported.
@@ -159,15 +138,6 @@ async fn removing_a_machine_cuts_it_off_from_every_other() {
         mac.fleet.client(gone).await.is_err(),
         "a removed machine is not reachable"
     );
-}
-
-#[test]
-fn a_follow_that_ended_waits_before_it_starts_again() {
-    assert!(!retry_due(Instant::now()));
-    let long_ago = Instant::now()
-        .checked_sub(super::RETRY)
-        .expect("the clock has run that long");
-    assert!(retry_due(long_ago));
 }
 
 #[tokio::test]

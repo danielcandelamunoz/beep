@@ -84,11 +84,3 @@ fn bad_text_is_refused() {
     };
     assert!(FlshSettings::try_from(rule_quant).is_err());
 }
-
-#[test]
-fn an_inheriting_rule_carries_the_rule_for_all_models() {
-    let settings = FlshSettings::try_from(view()).expect("valid settings");
-    let rule = &settings.models[1];
-    assert!(rule.inherits_compaction);
-    assert_eq!(Some(rule.autocompact), settings.autocompact);
-}

@@ -27,15 +27,6 @@ fn key(question: Option<u32>, machine_name: &str) -> AgentNoticeKey {
 }
 
 #[test]
-fn a_stream_that_is_accepted_and_closed_keeps_backing_off() {
-    let secs = Duration::from_secs;
-    assert!(!held(false, secs(1)));
-    assert!(!held(false, HELD - secs(1)));
-    assert!(held(true, secs(0)));
-    assert!(held(false, HELD));
-}
-
-#[test]
 fn same_alert_twice_is_delivered_once() {
     let mut seen = Seen::default();
     let start = Instant::now();

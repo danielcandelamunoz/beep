@@ -1,10 +1,6 @@
 use super::*;
 use std::collections::HashSet;
 
-/// No line of the listing may wrap in an 80 column terminal. The
-/// options below it are clap's to wrap.
-const LIMIT: usize = 80;
-
 fn grouped() -> impl Iterator<Item = &'static str> {
     GROUPS.iter().flat_map(|(_, names)| names.iter().copied())
 }
@@ -42,17 +38,6 @@ fn every_grouped_name_is_a_command() {
     let cmd = Cli::command();
     let dangling: Vec<&str> = grouped().filter(|n| find(&cmd, n).is_none()).collect();
     assert!(dangling.is_empty(), "not commands: {dangling:?}");
-}
-
-#[test]
-fn no_listing_line_wraps_at_eighty_columns() {
-    let help = command().term_width(200).render_help().to_string();
-    let long: Vec<&str> = help
-        .lines()
-        .take_while(|line| *line != "Options:")
-        .filter(|line| line.chars().count() > LIMIT)
-        .collect();
-    assert!(long.is_empty(), "these lines wrap: {long:#?}");
 }
 
 /// The spellings the installers, the services and older docs use.

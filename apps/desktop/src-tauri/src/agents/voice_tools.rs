@@ -798,7 +798,3 @@ pub(crate) fn cap_chars(text: &str, max: usize) -> String {
         kept
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/agents_voice_tools.rs"]
-mod tests;

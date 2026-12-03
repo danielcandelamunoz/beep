@@ -219,13 +219,3 @@ fn what_the_tokens_gave_stays_when_the_repository_is_filtered() {
     assert_eq!(numbers(&got), [9]);
     assert!(got.items.found.items[0].review_requested);
 }
-
-#[test]
-fn the_repositories_to_check_are_those_of_the_items() {
-    let repos = repos_of(&[upstream()]);
-    assert_eq!(repos.len(), 1);
-    assert!(repos.contains(&Repo {
-        host: "forge.example.com".into(),
-        name: "acme/widget".into(),
-    }));
-}

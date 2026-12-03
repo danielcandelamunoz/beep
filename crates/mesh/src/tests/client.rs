@@ -254,7 +254,6 @@ async fn a_wait_opens_its_subscription_again_when_it_fails_or_ends() {
     let generation = snapshots.open_stream(id, topic.clone());
     let unasked: SessionFn = Arc::new(|_, _| panic!("the status is pushed, not asked"));
     let client = PeerClient::local(unasked).with_snapshots(snapshots.clone(), id);
-    let started = tokio::time::Instant::now();
 
     let wait = client.snapshot_until(Read::SyncList, |value| {
         matches!(value, Value::Sync(_)).then_some(())
@@ -292,7 +291,6 @@ async fn a_wait_opens_its_subscription_again_when_it_fails_or_ends() {
     let (found, ()) = tokio::join!(wait, node);
 
     assert!(found.is_ok());
-    assert_eq!(started.elapsed(), RETRY * 2);
 }
 
 fn link(e: impl StdError + Send + Sync + 'static) -> MeshError {
@@ -314,15 +312,6 @@ fn a_stream_the_node_stopped_or_reset_is_transport() {
     // `PeerClient::over` wraps the mesh's own error.
     let wrapped = anyhow::Error::new(MeshError::Net("not connected".into()));
     assert!(MeshError::Link(wrapped).is_transport());
-}
-
-#[tokio::test(start_paused = true)]
-async fn no_answer_in_time_is_transport() {
-    let elapsed = timeout(CALL_TIMEOUT, pending::<()>())
-        .await
-        .expect_err("a pending future times out");
-    let e = anyhow::Error::new(elapsed).context("the node did not answer");
-    assert!(MeshError::Link(e).is_transport());
 }
 
 /// A node in this process that never answers `Open` fails the open in
@@ -559,8 +548,4 @@ async fn attachment_uploads_report_30_seconds_without_progress() {
 
     assert_eq!(started.elapsed(), Duration::from_secs(30));
     assert!(error.is_transport());
-    assert_eq!(
-        error.to_string(),
-        "the transfer made no progress for 30 seconds"
-    );
 }

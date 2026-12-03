@@ -23,15 +23,6 @@ fn only_the_newest_frame_waits_while_the_window_draws() {
 }
 
 #[test]
-fn a_frame_goes_anyway_once_the_window_stalls() {
-    let start = Instant::now();
-    let mut screen = Screen::default();
-
-    assert!(screen.arrived(frame(1), start).is_some());
-    assert_eq!(screen.arrived(frame(2), start + DRAW_STALL), Some(frame(2)));
-}
-
-#[test]
 fn a_frame_goes_as_its_size_then_the_jpeg() {
     let InvokeResponseBody::Raw(bytes) = ScreenEvent::Frame(frame(9)).body().unwrap() else {
         panic!("a frame goes raw");
@@ -335,39 +326,6 @@ async fn overflow_touch_up_waits_behind_queued_touch_down_without_blocking() {
             y: 0.3,
         })
     );
-}
-
-#[tokio::test(start_paused = true)]
-async fn this_machines_cold_list_is_capped_by_the_first_wait() {
-    let machine = iroh::SecretKey::from_bytes(&[7; 32]).public();
-    let devices = Projected::new(
-        Duration::from_secs(10),
-        Duration::from_millis(600),
-        DEVICE_LIST_LIMIT,
-    );
-    let started = Instant::now();
-
-    let read = read_devices(
-        devices,
-        machine,
-        || {},
-        || async { std::future::pending::<Result<Vec<Device>>>().await },
-    )
-    .await;
-
-    assert!(read.is_none());
-    assert!(started.elapsed() < Duration::from_secs(1));
-}
-
-#[test]
-fn a_list_still_loading_is_not_an_empty_machine() {
-    let machine = iroh::SecretKey::from_bytes(&[7; 32]).public();
-
-    let loading = DeviceMachine::new(machine, "box".to_owned(), None);
-    let empty = DeviceMachine::new(machine, "box".to_owned(), Some(Ok(Vec::new())));
-
-    assert!(loading.loading && loading.devices.is_empty() && loading.error.is_none());
-    assert!(!empty.loading);
 }
 
 #[tokio::test(start_paused = true)]

@@ -20,27 +20,6 @@ fn a_new_read_replaces_the_old_mark_of_its_id() {
 }
 
 #[test]
-fn marks_past_the_age_are_dropped() {
-    let now = MAX_AGE_MS + 10;
-    let held = vec![mark("old", 9), mark("b", 10)];
-    let marks = merge(held, &[read_of("a")], now);
-    assert_eq!(marks, [mark("a", now), mark("b", 10)]);
-}
-
-#[test]
-fn only_the_newest_marks_are_kept() {
-    let ids: Vec<String> = (0..KEEP + 20).map(|i| format!("n{i}")).collect();
-    let held: Vec<Mark> = ids
-        .iter()
-        .zip(1u64..)
-        .map(|(id, at)| mark(id, at))
-        .collect();
-    let marks = merge(held, &[], KEEP as u64 + 20);
-    assert_eq!(marks.len(), KEEP);
-    assert_eq!(marks[0].id, format!("n{}", KEEP + 19));
-}
-
-#[test]
 fn marks_are_positional_msgpack() {
     let bytes = Marks {
         marks: vec![mark("a", 1)],

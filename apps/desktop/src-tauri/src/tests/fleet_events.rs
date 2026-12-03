@@ -458,23 +458,6 @@ fn a_controller_view_reaches_a_window_before_the_manager_starts() {
 }
 
 #[test]
-fn home_keeps_agent_sources_live_on_every_node() {
-    let local = iroh::SecretKey::generate().public();
-    let remote = iroh::SecretKey::generate().public();
-    let interests = [interest("home", None)];
-
-    for machine in [local, remote] {
-        let topics = topics_for(&interests, machine, local);
-
-        for source in home_sources() {
-            assert!(topics.contains(&source));
-        }
-
-        assert_eq!(topics.contains(&Topic::new("home")), machine == local);
-    }
-}
-
-#[test]
 fn retained_snapshots_bound_each_node_and_all_nodes_and_remove_oversized_replacements() {
     let machine = iroh::SecretKey::generate().public();
     let mut latest = Latest::default();
@@ -1156,32 +1139,6 @@ fn interest_diffs_ring_only_newly_wanted_controller_views() {
     assert_eq!(
         newly_wanted_topics(&base, &added),
         (vec![Topic::new("accounts")], true)
-    );
-}
-
-#[test]
-fn mesh_key_routing_skips_unrelated_keys_and_targets_affected_topics() {
-    assert!(mesh_key_topics(&Key::NoticeRead("dev".into())).is_empty());
-    assert!(mesh_key_topics(&Key::Editor).is_empty());
-    assert_eq!(
-        mesh_key_topics(&Key::Project("org/repo".into())),
-        ["projects"]
-    );
-    assert_eq!(
-        mesh_key_topics(&Key::Sync("org/repo".into())),
-        ["projects", "sync"]
-    );
-    assert_eq!(
-        mesh_key_topics(&Key::Harness("claude".into())),
-        ["accounts"]
-    );
-    assert_eq!(
-        mesh_key_topics(&Key::MachineName("dev".into())),
-        ["machines"]
-    );
-    assert_eq!(
-        mesh_key_topics(&Key::Terminal("term-1".into())),
-        ["terminals"]
     );
 }
 

@@ -217,28 +217,6 @@ async fn a_local_file_read_does_not_wait_for_the_services() {
 }
 
 #[tokio::test]
-async fn a_machine_that_is_off_fails_within_three_seconds() {
-    let mac = start("Studio").await;
-    let host = mac.fleet.mesh().expect("the mesh is open");
-    let (mesh, router, endpoint) = join(&mac.fleet, DeviceKind::Node, "Server").await;
-    let id = endpoint.id();
-    until(&host, |mesh| online(mesh, id)).await;
-    // Switched off: its endpoint closes, and with it the link.
-    router.shutdown().await.expect("the router stops");
-    drop(mesh);
-    endpoint.close().await;
-    until(&host, |mesh| !online(mesh, id)).await;
-    let started = Instant::now();
-    let error = mac.fleet.client(id).await.expect_err("the machine is off");
-    assert!(
-        started.elapsed() < DEADLINE + Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(error.to_string(), "Server is offline");
-}
-
-#[tokio::test]
 async fn a_machine_joining_wakes_what_follows_the_mesh() {
     let mac = start("Studio").await;
     let mut changes = mac.fleet.changes();

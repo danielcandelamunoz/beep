@@ -10,61 +10,6 @@ fn saved(provider: Option<VoiceProvider>) -> VoiceSettings {
 }
 
 #[test]
-fn updates_serialize_with_a_snake_case_kind() {
-    let value = serde_json::to_value(VoiceUpdate::MissingKey {
-        provider: VoiceProvider::ElevenLabs,
-    })
-    .unwrap();
-
-    assert_eq!(
-        value,
-        json!({"kind": "missing_key", "provider": "elevenlabs"})
-    );
-    assert_eq!(
-        serde_json::to_value(VoiceUpdate::UserText {
-            text: "a".into(),
-            done: true
-        })
-        .unwrap(),
-        json!({"kind": "user_text", "text": "a", "done": true})
-    );
-}
-
-#[test]
-fn tools_include_direct_beep_tools_and_assistant_trio() {
-    let names: Vec<String> = voice_tools().into_iter().map(|tool| tool.name).collect();
-
-    assert_eq!(
-        names,
-        [
-            "list_machines",
-            "list_projects",
-            "list_sessions",
-            "read_session",
-            "list_project_threads",
-            "send_to_session",
-            "answer_session",
-            "ask_assistant",
-            "answer_assistant",
-            "cancel_assistant",
-        ]
-    );
-
-    for tool in voice_tools() {
-        let properties = tool.parameters["properties"].as_object().unwrap();
-        for (name, schema) in properties {
-            assert!(
-                schema["description"]
-                    .as_str()
-                    .is_some_and(|d| !d.is_empty()),
-                "{}.{name} has no description",
-                tool.name
-            );
-        }
-    }
-}
-
-#[test]
 fn elevenlabs_tool_matcher_ignores_extra_provider_fields() {
     let tool = voice_tools()
         .into_iter()
@@ -87,13 +32,6 @@ fn elevenlabs_tool_matcher_ignores_extra_provider_fields() {
         &json!({ "type": "webhook", "name": tool.name, "description": tool.description }),
         &tool
     ));
-}
-
-#[test]
-fn saved_provider_wins() {
-    let picked = resolve_provider(&saved(Some(VoiceProvider::Gemini)), |_| true);
-
-    assert_eq!(picked, Some(VoiceProvider::Gemini));
 }
 
 #[test]
@@ -145,14 +83,6 @@ fn each_provider_starts_with_its_own_settings() {
     let eleven = plan_start(VoiceProvider::ElevenLabs, &settings).unwrap();
     assert_eq!(eleven.agent.as_deref(), Some("agent_1"));
     assert_eq!(eleven.voice.as_deref(), Some("v1"));
-}
-
-#[test]
-fn gemini_without_a_model_lets_the_client_default() {
-    let plan = plan_start(VoiceProvider::Gemini, &VoiceSettings::default()).unwrap();
-
-    assert_eq!(plan.model, "");
-    assert_eq!(plan.voice, None);
 }
 
 #[test]

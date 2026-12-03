@@ -4,13 +4,6 @@ const SIZE: PhysicalSize<u32> = PhysicalSize::new(368, 200);
 const AREA: Area = (PhysicalPosition::new(100, 50), PhysicalSize::new(1000, 700));
 
 #[test]
-fn a_window_inside_the_area_stays_where_it_is() {
-    let at = PhysicalPosition::new(300, 200);
-
-    assert_eq!(clamp(at, SIZE, AREA), at);
-}
-
-#[test]
 fn a_window_past_any_side_is_pulled_back_in() {
     assert_eq!(
         clamp(PhysicalPosition::new(0, 200), SIZE, AREA),

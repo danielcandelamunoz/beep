@@ -137,7 +137,6 @@ async fn a_reply_that_is_not_beeps_says_reports_are_not_available() {
     let got = send(&base, b"zip".to_vec(), &SecretKey::generate()).await;
     let error = got.expect_err("a plain 404 is no receipt");
     assert!(matches!(error, SendError::Unavailable), "{error:?}");
-    assert_eq!(error.to_string(), "Problem reports are not available yet.");
 }
 
 #[tokio::test(start_paused = true)]

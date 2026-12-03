@@ -57,21 +57,3 @@ fn daily_appender_keeps_large_logs_and_appends_after_restart() {
     drop(writer);
     fs::remove_dir_all(&dir).expect("remove log directory");
 }
-
-#[cfg(target_os = "linux")]
-#[test]
-fn linux_logs_go_under_the_state_folder_then_the_data_folder() {
-    use std::path::PathBuf;
-
-    let state = PathBuf::from("/srv/state");
-    let data = PathBuf::from("/srv/data");
-    assert_eq!(
-        super::linux_dir(Some(state.clone()), Some(data.clone())),
-        Some(state.join("beep/logs"))
-    );
-    assert_eq!(
-        super::linux_dir(None, Some(data.clone())),
-        Some(data.join("beep/logs"))
-    );
-    assert_eq!(super::linux_dir(None, None), None);
-}

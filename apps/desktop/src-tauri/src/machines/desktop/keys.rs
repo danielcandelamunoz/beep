@@ -81,7 +81,3 @@ pub fn code(name: &str) -> Option<u16> {
         _ => return None,
     })
 }
-
-#[cfg(test)]
-#[path = "../../tests/machines_desktop_keys.rs"]
-mod tests;

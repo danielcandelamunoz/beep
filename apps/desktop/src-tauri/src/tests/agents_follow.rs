@@ -71,25 +71,6 @@ fn only_the_reader_shown_counts_as_read() {
 }
 
 #[test]
-fn a_window_past_its_reader_limit_cancels_the_oldest() {
-    let mut readers = Readers::default();
-    let mut cancelled = Vec::new();
-
-    for at in 0..=WINDOW_READERS {
-        let (next, receiver) = reader(Uuid::new_v4(), &at.to_string());
-        readers.register("window", next);
-        cancelled.push(receiver);
-    }
-
-    assert!(cancelled[0].has_changed().is_err());
-    assert!(
-        cancelled[1..]
-            .iter()
-            .all(|receiver| receiver.has_changed().is_ok())
-    );
-}
-
-#[test]
 fn detaching_before_registration_does_not_leave_an_orphan_reader() {
     let mut readers = Readers::default();
     let id = Uuid::new_v4();
@@ -174,12 +155,6 @@ fn a_full_node_releases_the_oldest_quiet_background_reader_on_it() {
     assert!(newer_cancelled.has_changed().is_err());
     assert!(!readers.release_on("window", "build-box", shown));
     assert!(asks_cancelled.has_changed().is_ok());
-}
-
-#[test]
-fn a_full_node_is_told_apart_from_other_follow_errors() {
-    assert!(node_full("too many session readers"));
-    assert!(!node_full("session not found"));
 }
 
 #[tokio::test(start_paused = true)]

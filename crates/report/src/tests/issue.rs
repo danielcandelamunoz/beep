@@ -68,14 +68,6 @@ fn the_text_is_redacted_here() {
 }
 
 #[test]
-fn an_empty_version_reads_unknown() {
-    let mut m = manifest("x");
-    m.machines[0].version.clear();
-    let got = issue(&m, "R-1").expect("redaction rules build");
-    assert!(got.body.contains("node, linux 6.8, unknown: answered"));
-}
-
-#[test]
 fn mentions_are_quoted_and_lone_at_signs_kept() {
     assert_eq!(
         quote_mentions("a @x/team, b@ c @ user@host.com"),

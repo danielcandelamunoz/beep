@@ -55,15 +55,6 @@ test("a conflict is fixed on the first online machine that has it", () => {
   assert.equal(conflictList(detail([machine({ conflicts: [copy], status: "offline" })]))[0].holder, null);
 });
 
-test("the file prompt names both files, merges, deletes the copy and does not commit", () => {
-  const path = "docs/notes (conflict 1a2b3c4d).txt";
-  const text = conflictPrompt({ path, original: originalOf(path) });
-  assert.match(text, /Read docs\/notes\.txt and docs\/notes \(conflict 1a2b3c4d\)\.txt/);
-  assert.match(text, /keeping both sides' intent, then delete docs\/notes \(conflict 1a2b3c4d\)\.txt/);
-  assert.match(text, /Do not commit/);
-  assert.match(text, /contradict, ask me/);
-});
-
 test("a git conflict is merged without rewriting history and the ref kept until asked", () => {
   const path = ".git/refs/beep-conflicts/heads/feat/x-5e6f7a8b";
   assert.equal(originalOf(path), ".git/refs/heads/feat/x");

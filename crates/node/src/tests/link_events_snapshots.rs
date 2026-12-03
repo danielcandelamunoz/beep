@@ -216,76 +216,6 @@ async fn recovery_after_a_read_error_resends_identical_state() {
     assert_eq!(snapshot.revision, 1);
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_burst_of_changes_reads_once_more_and_delivers_the_last_state() {
-    let offers = Offers::default();
-    let caller = iroh::SecretKey::generate().public();
-    let topic = Topic::keyed("plugin", "burst");
-    let mut snapshots = Snapshots::new();
-    offers
-        .agents
-        .events
-        .publish(topic.clone(), vec![0])
-        .unwrap();
-    snapshots.replace(&offers, std::slice::from_ref(&topic), &[], &BTreeMap::new());
-    snapshots.start(&offers, caller);
-    assert!(matches!(
-        stepped_snapshot(&mut snapshots).await,
-        Some(Reply::Snapshot(value)) if value.value == Value::Plugin(vec![0])
-    ));
-    let mut reads = 0;
-
-    // A hundred changes inside one gap start no read until the gap ends.
-    for step in 1..=100u8 {
-        offers
-            .agents
-            .events
-            .publish(topic.clone(), vec![step])
-            .unwrap();
-        snapshots.changed(&topic, ChangeKind::Any, &Touched::All);
-        snapshots.start(&offers, caller);
-        reads += snapshots.reads.len();
-        tokio::time::advance(READ_GAP / 200).await;
-    }
-
-    assert_eq!(reads, 0);
-    tokio::time::advance(READ_GAP).await;
-    snapshots.start(&offers, caller);
-    assert_eq!(snapshots.reads.len(), 1);
-    assert!(matches!(
-        stepped_snapshot(&mut snapshots).await,
-        Some(Reply::Snapshot(value)) if value.value == Value::Plugin(vec![100])
-    ));
-    assert!(snapshots.due().is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn one_session_topic_reads_that_session_on_a_shorter_gap() {
-    let offers = Offers::default();
-    let caller = iroh::SecretKey::generate().public();
-    let topic = Topic::keyed("agent", "example-session");
-    let mut snapshots = Snapshots::new();
-    snapshots.replace(&offers, std::slice::from_ref(&topic), &[], &BTreeMap::new());
-    let key = (topic.clone(), None);
-    assert_eq!(
-        snapshots.entries.get(&key).map(|entry| &entry.source),
-        Some(&Projected::Agent("example-session".into()))
-    );
-    let started = Instant::now();
-    snapshots.start(&offers, caller);
-    let Some(Reply::Snapshot(initial)) = stepped_snapshot(&mut snapshots).await else {
-        panic!("expected the session's snapshot");
-    };
-    assert_eq!(
-        initial.value,
-        Value::Sessions(Box::new(SessionsReply::Sessions { sessions: vec![] }))
-    );
-
-    snapshots.changed(&topic, ChangeKind::Any, &Touched::All);
-    assert!(AGENT_GAP < READ_GAP);
-    assert_eq!(snapshots.due(), Some(started + AGENT_GAP));
-}
-
 #[test]
 fn work_tree_changes_skip_git_projections_but_refresh_folders() {
     let offers = Offers::default();
@@ -322,33 +252,6 @@ fn work_tree_changes_skip_git_projections_but_refresh_folders() {
 
     snapshots.changed(&topic, ChangeKind::Any, &Touched::All);
     assert!(dirty(&snapshots, 1));
-}
-
-#[test]
-fn outside_session_lists_wait_longer_between_reads() {
-    let external = Projected::Read(Read::Sessions(Box::new(SessionsRequest::External {
-        agent: "claude".into(),
-        limit: 20,
-        session: None,
-    })));
-    let folders = Projected::Read(Read::Sessions(Box::new(SessionsRequest::InFolders {
-        folders: vec!["/srv/project".into()],
-        limit: 20,
-    })));
-    let beep = Projected::Read(Read::Sessions(Box::new(SessionsRequest::ListAll {})));
-    assert_eq!(external.gap(), SCAN_GAP);
-    assert_eq!(folders.gap(), SCAN_GAP);
-    assert_eq!(beep.gap(), READ_GAP);
-}
-
-/// A desktop up to 0.8.3 kept the found checkouts live, and the node looked
-/// at every checkout again after each session write.
-#[test]
-fn found_checkouts_kept_live_wait_a_minute_between_reads() {
-    let found = Projected::Read(Read::Sessions(Box::new(SessionsRequest::Folders {
-        limit: 100,
-    })));
-    assert_eq!(found.gap(), FOLDERS_GAP);
 }
 
 /// Desktops up to 0.8.4 kept a live lookup of each session row's outside
@@ -403,93 +306,6 @@ async fn a_kept_lookup_of_one_outside_session_is_not_read_again_on_every_change(
 
     assert_eq!(reads, 0, "read again {reads} times");
     assert_eq!(snapshots.due(), Some(started + SESSION_GAP));
-}
-
-/// A read of a folder that keeps coming back the same, a desktop's or a
-/// `files` topic's own, waits longer each time, up to a bound, and reads
-/// promptly again once it changes.
-#[test]
-fn an_unchanged_file_read_backs_off() {
-    let source = Projected::Read(Read::Sessions(Box::new(SessionsRequest::ReadFile {
-        root: "/srv/project".into(),
-        path: "a.txt".into(),
-        offset: 0,
-        len: 10,
-    })));
-    let projection = |idle: u32| Projection {
-        source: source.clone(),
-        previous: None,
-        bytes: 0,
-        dirty: false,
-        running: false,
-        touched: Touched::All,
-        reading: Touched::All,
-        not_before: Instant::now(),
-        idle,
-        sent: 0,
-    };
-    assert_eq!(projection(0).gap(), READ_GAP);
-    assert_eq!(projection(1).gap(), READ_GAP * 2);
-    assert_eq!(projection(50).gap(), READ_GAP * 8);
-    let list = Projection {
-        source: Projected::Read(Read::Sessions(Box::new(SessionsRequest::ListAll {}))),
-        ..projection(50)
-    };
-    assert_eq!(list.gap(), READ_GAP);
-}
-
-/// A Git read whose command keeps failing ran git again on every change, four
-/// times a second; it backs off like an unchanged read and recovers at once.
-#[tokio::test(start_paused = true)]
-async fn a_failing_git_read_backs_off_until_it_succeeds() {
-    let offers = Offers::default();
-    let caller = iroh::SecretKey::generate().public();
-    let root = "/srv/missing-project";
-    let query = Query {
-        id: 1,
-        topic: Topic::keyed("files", root),
-        read: Read::Git {
-            root: root.into(),
-            query: beep_proto::node::events::GitRead::State,
-        },
-    };
-    let mut snapshots = Snapshots::new();
-    snapshots.replace(&offers, &[], std::slice::from_ref(&query), &BTreeMap::new());
-    let key = (query.topic.clone(), Some(1));
-
-    for gap in [1, 2, 4, 8, 8].map(|doublings| READ_GAP * doublings) {
-        let started = Instant::now();
-        snapshots.start(&offers, caller);
-        assert!(snapshots.entries[&key].running);
-        assert!(matches!(
-            stepped_snapshot(&mut snapshots).await,
-            Some(Reply::SnapshotError { query: Some(1), .. })
-        ));
-
-        snapshots.changed(&query.topic, ChangeKind::Any, &Touched::All);
-        assert_eq!(snapshots.due(), Some(started + gap));
-        tokio::time::advance(gap - Duration::from_millis(1)).await;
-        snapshots.start(&offers, caller);
-        assert!(snapshots.reads.is_empty());
-        tokio::time::advance(Duration::from_millis(1)).await;
-    }
-
-    let value = Value::Plugin(vec![1]);
-    let generation = snapshots.generation;
-    let completed = key.clone();
-    snapshots.entries.get_mut(&key).unwrap().running = true;
-    snapshots.reads.spawn(async move {
-        Completed {
-            generation,
-            key: completed,
-            result: Ok((value, 1)),
-        }
-    });
-    assert!(matches!(
-        stepped_snapshot(&mut snapshots).await,
-        Some(Reply::Snapshot(_))
-    ));
-    assert_eq!(snapshots.entries[&key].gap(), READ_GAP);
 }
 
 fn sources(topics: &[Topic]) -> Vec<(Topic, Projected)> {

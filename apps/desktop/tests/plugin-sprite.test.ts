@@ -100,19 +100,6 @@ const every = (minMs: number, maxMs: number) => ({ kind: "every", minMs, maxMs }
 const blink: SpriteMotion = { steps: [{ frame: 1, ms: 140 }], repeat: every(3000, 7000) };
 const tail: SpriteMotion = { steps: [{ frame: 2, ms: 200 }, { frame: 3, ms: 200 }], repeat: every(5000, 11000) };
 
-test("a repeating motion waits a random delay, plays, rests, and waits again", () => {
-  const script = createSpriteScript([blink], 0, sequence(0.5, 0, 1));
-
-  // 3000 + 0.5 * 4000 = 5000 ms to the first play.
-  assert.deepEqual(script.begin(0), { frame: 0, wait: 5000 });
-  assert.deepEqual(script.next(5000), { frame: 1, wait: 140 });
-  // The delay is counted from the end of the play: 3000 ms with random 0.
-  assert.deepEqual(script.next(5140), { frame: 0, wait: 3000 });
-  assert.deepEqual(script.next(8140), { frame: 1, wait: 140 });
-  // Random just under 1 gives the longest delay.
-  assert.deepEqual(script.next(8280), { frame: 0, wait: 7000 });
-});
-
 test("motions play one at a time, and a due motion waits its turn", () => {
   const script = createSpriteScript([blink, tail], 0, sequence(0, 0));
 

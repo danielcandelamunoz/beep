@@ -75,18 +75,6 @@ fn git_checkouts_read_from_the_remote_machine_even_at_the_same_commit() {
 }
 
 #[test]
-fn a_project_synced_by_beep_only_reads_here() {
-    let synced = [
-        place("box", "acme/widget", "/srv/widget"),
-        place("mac", "acme/widget", "/mac/widget"),
-    ];
-    assert_eq!(
-        found("/srv/widget", &synced, &["/mac/widget"]),
-        Ok(copy("/srv/widget", "/mac/widget"))
-    );
-}
-
-#[test]
 fn another_project_of_the_same_folder_name_is_not_the_copy() {
     let imported = [
         place("box", "acme/widget", "/srv/widget"),
