@@ -16,6 +16,7 @@ interface PickerProps {
   allowed: Allowed;
   machineName: string | null;
   machineId: string | null;
+  searchAll: boolean;
   rows: readonly PickRow[];
   note: string;
   loading: boolean;
@@ -111,7 +112,7 @@ export function AgentPillContent({ agent, detail }: { agent: string; detail: str
   return <><HarnessIcon agent={agent}/><span className="txt">{detail}</span><Icon name="caretDown" size={12} /></>;
 }
 
-export function AgentPicker({ picked, model, offered, everywhere, allowed, machineName, machineId, rows, note, loading, failed, onRetry, onQuery, onAgent, onModel, onEffort, onFast, anchor, search }: PickerProps) {
+export function AgentPicker({ picked, model, offered, everywhere, allowed, machineName, machineId, searchAll, rows, note, loading, failed, onRetry, onQuery, onAgent, onModel, onEffort, onFast, anchor, search }: PickerProps) {
   const name = agentKind(picked.agent).name;
   const levels = effortsOf(picked.agent).filter(level => !model?.efforts?.length || model.efforts.includes(level.value));
   // The highlighted row is kept by its model, so a list that streams in
@@ -141,7 +142,7 @@ export function AgentPicker({ picked, model, offered, everywhere, allowed, machi
         title={title} disabled={!item.enabled} onClick={() => { setLit(null); onAgent(item.agent); }}><HarnessIcon agent={item.agent}/><span className="agc-rname">{kind.name}</span></button>;
     })}</div>
     <div className="agc-list"><div className="agc-find"><input ref={search} className="agc-search" {...NO_AUTO}
-      placeholder={offered.length > 1 ? "Search models…" : `Search ${name} models…`} value={picked.query} onChange={event => { setLit(null); onQuery(event.currentTarget.value); }}
+      placeholder={searchAll ? "Search models…" : `Search ${name} models…`} value={picked.query} onChange={event => { setLit(null); onQuery(event.currentTarget.value); }}
       onKeyDown={event => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();

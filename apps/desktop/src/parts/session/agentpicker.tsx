@@ -35,6 +35,9 @@ export interface PickerOpts {
   /// machines and picking one (`machines` null where the machine is fixed);
   /// null for the plain picker.
   steps: { machines: { rows: readonly MachineRow[]; pick: (id: string) => void } | null } | null;
+  /// Keep model search on the currently picked harness instead of searching
+  /// across every offered harness. The rail still switches harnesses explicitly.
+  stayOnAgent?: boolean;
   /// The pill the picker opens from.
   anchor: () => HTMLElement | null;
   /// After a pick, or once the models are read ("models"); the caller
@@ -64,11 +67,12 @@ export function drawPicker(el: HTMLElement, o: PickerOpts) {
   renderers.set(el, o.render);
   let field = searches.get(el);
   if (!field) searches.set(el, field = createRef<HTMLInputElement>());
-  // In steps the harness is picked before the models: the search stays on it.
+  // In steps, or when scoped to one harness, the search stays on the picked harness.
+  const across = !o.steps && !o.stayOnAgent;
   const offered = allowedOf(o.offered, o.allowed), everywhere = allowedOf(o.everywhere, o.allowed);
-  const search = modelSearch(p.query, o.steps ? [p.agent] : offered);
+  const search = modelSearch(p.query, across ? offered : [p.agent]);
   const machine = o.machine;
-  const harnesses = machine && !o.steps ? searchedHarnesses(search, p.agent, offered) : [p.agent];
+  const harnesses = machine && across ? searchedHarnesses(search, p.agent, offered) : [p.agent];
   const lists = harnesses.map(agent => ({ agent, list: machine ? modelsOn(machine.id, agent, () => {
     const current = drawn.get(el);
     if (!current || !el.isConnected) return;
@@ -92,6 +96,7 @@ export function drawPicker(el: HTMLElement, o: PickerOpts) {
   const props = {
     model: own?.models.find(model => model.id === (p.model || own.current)) ?? null,
     picked: p, offered, everywhere, allowed: o.allowed, machineName: o.machine?.name ?? null, machineId: o.machine?.id ?? null,
+    searchAll: across && offered.length > 1,
     rows: data.rows, note, loading, failed, onRetry,
     onQuery: (query: string) => { p.query = query; drawPicker(el, o); },
     onAgent: (next: string) => { p.agent = next; p.query = ""; p.model = ""; o.changed("agent"); },

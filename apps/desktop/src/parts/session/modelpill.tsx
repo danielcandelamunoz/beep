@@ -131,6 +131,7 @@ function drawModelPicker() {
     machine: { id: s.machine_id, name: s.machine_name },
     noMachine: "",
     steps: null,
+    stayOnAgent: true,
     anchor: () => modelPill.current,
     changed: what => {
       if (what === "models") return drawModelPill();

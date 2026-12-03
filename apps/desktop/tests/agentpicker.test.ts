@@ -112,3 +112,58 @@ test("pushed models replace a list without a read, and a failed view keeps the l
   assert.deepEqual(modelsOn("pushed-host", "codex", () => {}), next);
   assert.equal(requests(), before + 1, "only the first read asked");
 });
+
+test("stayOnAgent keeps model search on the picked harness while the rail still switches", async t => {
+  const dom = new JSDOM("<body><div id='picker'></div></body>");
+  Object.assign(dom.window, { __TAURI__: window.__TAURI__ });
+  Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 340 });
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, IS_REACT_ACT_ENVIRONMENT: true })) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const { createRoot } = await import("react-dom/client");
+  const host = dom.window.document.getElementById("picker");
+  assert.ok(host);
+  const root = createRoot(host);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
+  const machine = "stay-host";
+  takeModels({
+    views: [
+      { command: "agent_models", args: { machineId: machine, agent: "pi" }, value: { pick: "listed", current: null, models: [{ id: "deepseek-v4", name: "DeepSeek V4", description: null, provider: "pi-provider" }] } },
+      { command: "agent_models", args: { machineId: machine, agent: "flsh" }, value: { pick: "listed", current: null, models: [{ id: "deepseek-v4", name: "DeepSeek V4", description: null, provider: "flsh-provider" }] } },
+    ],
+  });
+
+  const picked = { agent: "flsh", model: "", effort: null, fast: null, query: "deepseek" };
+  const options: PickerOpts = {
+    render: view => root.render(view),
+    picked,
+    offered: ["pi", "flsh"],
+    everywhere: ["pi", "flsh"],
+    allowed: null,
+    machine: { id: machine, name: "build-box" },
+    noMachine: "",
+    steps: null,
+    stayOnAgent: true,
+    anchor: () => null,
+    changed: () => {},
+  };
+
+  await act(() => drawPicker(host, options));
+  const search = host.querySelector<HTMLInputElement>(".agc-search");
+  assert.equal(search?.placeholder, "Search flsh models…");
+  const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-agmo]")];
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].textContent ?? "", /flsh-provider/);
+  assert.doesNotMatch(rows[0].textContent ?? "", /pi-provider/);
+  assert.ok(host.querySelector('[data-agh="pi"]'), "rail still offers other harnesses");
+});
