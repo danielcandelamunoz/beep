@@ -152,6 +152,22 @@ test("failed registration and cleanup preserve later ownership changes", async t
   ]);
 });
 
+test("repeated cleanup retries an unacknowledged source without starting it again", async t => {
+  t.mock.method(console, "warn", () => {});
+  let cleanups = 0;
+  const calls: string[] = [];
+  const invoke = (async (command: string) => {
+    calls.push(command);
+    if (command === "unfollow_project" && ++cleanups === 1) throw new Error("cleanup failed");
+  }) as never;
+  const live = makeProjectLive({ invoke, redraw() {}, reload() {} });
+  await live.follow("p1");
+  await live.follow(null);
+  await live.follow(null);
+  await live.follow(null);
+  assert.deepEqual(calls, ["follow_project", "unfollow_project", "unfollow_project"]);
+});
+
 test("followedProject follows the visible imported project page or rail while shown", () => {
   const projects = [{ name: "acme/app", imported: true }, { name: "acme/local", imported: false }];
   assert.equal(followedProject(true, "projects", "acme/app", null, projects), "acme/app");
