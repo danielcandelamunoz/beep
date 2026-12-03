@@ -590,11 +590,13 @@ body:not(.mobile) .cc-view:has(.painted-art.haze) { position: relative; isolatio
 body:not(.mobile) .cc-view .painted-art.haze { display: var(--paintings); position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 130px; opacity: .4; pointer-events: none; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent) }
 body:not(.mobile) #view > .painted-art.haze { height: 58px }
 @media (hover: hover) and (pointer: fine) { body:not(.mobile) .bd-card:not(:hover, :focus-within) .bd-close, body:not(.mobile) .cc-line:not(:hover, :focus-within) .tm-remove { visibility: hidden } }
-body:not(.mobile) .bd-answers { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px }
+body:not(.mobile) .bd-answers { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; min-width: 0 }
 body:not(.mobile) .cc-row:has(> .r > .bd-answers) { grid-template-columns: 28px minmax(0, 1fr) fit-content(50%) }
+body:not(.mobile) .cc-row > .r:has(> .bd-answers) { min-width: 0 }
 /* The queue's own buttons (Review, Continue, Open, Resolve) share one width; a question's answers keep theirs. */
 body:not(.mobile) #sec-needs .cc-row > .r :is(.dbtn, .dv-fb):not(.bd-answers .dbtn) { min-width: 136px; justify-content: center }
-body:not(.mobile) .bd-answers .dbtn { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+body:not(.mobile) .bd-answers .dbtn { min-width: 0; max-width: 14em }
+body:not(.mobile) .bd-answers .dbtn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 /* Home's lanes share the width by their columns of one width; an empty lane keeps to its title. */
 body:not(.mobile) .bd-lanes.spread > .bd-lane { flex: 1 1 0; max-width: none }
 body:not(.mobile) .bd-lanes.spread > .bd-lane.empty { flex: 0 0 180px }

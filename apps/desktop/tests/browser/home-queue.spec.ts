@@ -91,10 +91,28 @@ test("a question with no option to allow opens the chat to answer", async ({ pag
   await expect(queue.getByRole("button", { name: "Answer" })).toBeVisible();
 });
 
-test("long option names leave the question room", async ({ page }) => {
+test("long option names leave the question room and truncate inside their buttons", async ({ page }) => {
   const long = { ...question, options: ["Allow this command once for this session", "Always allow commands like this one here", "Allow for every project on this machine", "Deny and tell the agent what to do instead"].map((name, index) => ({ id: `o${index}`, name, allow: index < 3 })) };
   await openDesktop(page, false, { center_home: { ...home, needs_you: [{ ...home.needs_you[0], question: long }] }, projects_sessions: [] });
-  expect((await page.locator("#sec-needs .cc-row > .t").boundingBox())?.width).toBeGreaterThan(250);
+  const rowEl = page.locator("#sec-needs .cc-row").first();
+  expect((await rowEl.locator("> .t").boundingBox())?.width).toBeGreaterThan(250);
+  const metrics = await rowEl.locator(".bd-answers .dbtn").evaluateAll(buttons => buttons.map(button => {
+    const label = button.querySelector("span");
+    if (!label) return null;
+    const b = button.getBoundingClientRect(), l = label.getBoundingClientRect();
+    return { padLeft: l.left - b.left, padRight: b.right - l.right, truncated: label.scrollWidth > label.clientWidth, btnOverflow: button.scrollWidth > button.clientWidth };
+  }));
+  for (const m of metrics) {
+    expect(m).not.toBeNull();
+    expect(m?.truncated).toBe(true);
+    expect(m?.btnOverflow).toBe(false);
+    expect(m?.padLeft ?? 0).toBeGreaterThanOrEqual(7);
+    expect(m?.padRight ?? 0).toBeGreaterThanOrEqual(7);
+  }
+  await page.setViewportSize({ width: 560, height: 720 });
+  const rowBox = await rowEl.boundingBox();
+  const rights = await rowEl.locator(".bd-answers .dbtn").evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().right));
+  for (const right of rights) expect(right).toBeLessThanOrEqual((rowBox?.x ?? 0) + (rowBox?.width ?? 0) + 1);
 });
 
 test("Done today rows keep to one line", async ({ page }) => {

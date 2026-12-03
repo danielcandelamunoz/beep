@@ -76,7 +76,7 @@ function Answers({ question, answer }: { question: AgentQuestion; answer(reply: 
   };
 
   return <span className="bd-answers">{question.options.map((option, index) => <Button key={option.id} small title={option.name} disabled={sending} look={index === allow ? "primary" : "secondary"} danger={!option.allow}
-    onClick={event => { event.stopPropagation(); pick(option.id); }}>{option.name}</Button>)}</span>;
+    onClick={event => { event.stopPropagation(); pick(option.id); }}><span>{option.name}</span></Button>)}</span>;
 }
 
 /// The dot of the card's project, before its muted line; null without a colour.
