@@ -2,6 +2,16 @@
 
 Earlier releases predate this changelog.
 
+## [0.8.43] - 2026-12-03
+
+### Added
+
+- Node: A chat can schedule prompts for itself with the `routine` tool, every few hours or at set times, and `beep-node` runs them while the chat lives on that machine.
+
+### Fixed
+
+- Node: When an automatic `/compact` is stopped, fails, or leaves the conversation above the compaction limit, `beep-node` waits for 10% more tokens before retrying instead of compacting after every turn. It shows "Stopping" while a cancelled compaction ends.
+
 ## [0.8.42] - 2026-12-03
 
 ### Fixed

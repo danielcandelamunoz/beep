@@ -7,6 +7,16 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.57] - 2026-12-03
+
+### Added
+
+- Desktop: A chat lists its routines above the message field, with the next run time and a Cancel button.
+
+### Fixed
+
+- Desktop: In coding agent sessions, the live status row below a reply no longer shows a finished thinking summary in place of the current session status, such as "Compacting the conversation" or "Stopping".
+
 ## [0.10.56] - 2026-12-03
 
 ### Added
