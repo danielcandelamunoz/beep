@@ -7,6 +7,28 @@ Other apps have independent versions and changelogs:
 [node](node.md), [Android](android.md),
 [iOS](ios.md), and [server](server.md).
 
+## [0.10.56] - 2026-12-03
+
+### Added
+
+- Added an expand and collapse view for the Home Review deck card on Desktop to read full agent replies and send multi-line quick replies.
+
+### Changed
+
+- Desktop: Session tab panes keep their collapsed or expanded state per window across session switches, new drafts and restarts, and no longer leak between windows or the quick bar (#1355).
+
+### Fixed
+
+- Desktop: Allow Files search with `Show ignored` to find matches inside ignored folders when filtering by path prefix (such as `docs/mock` or `docs/`), without crawling unrelated ignored directories like `target/`.
+- Desktop: Detect `[diff]` file writes (such as Antigravity writes outside the repo) in the Artifacts tab.
+- Desktop: artifacts written by harnesses that emit `[diff]` output or `write_file`/`edit_file` calls (such as Antigravity) now show in the Artifacts tab, and clicking their chat links opens them there.
+- Desktop: searching for a model in an open session's model picker now stays on the current harness instead of picking a matching model from another harness and starting a new session.
+- Desktop: Long answer options on agent questions in the Home "Needs you" queue now stay inside their buttons and truncate with an ellipsis (`…`). The full label still appears on hover.
+
+### Performance
+
+- Made typing in session and project composers, streaming agent replies, diff rendering, and idle painting significantly faster on desktop and phone.
+
 ## [0.10.55] - 2026-12-02
 
 ### Added
