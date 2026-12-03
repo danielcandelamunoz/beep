@@ -552,7 +552,8 @@ fn a_blob_takes_a_free_name_through_begin_and_finish() {
     fs::write(dir.path().join("a.txt"), b"old").unwrap();
     let root = root_in(&dir);
     let part = begin(&root, "a.txt").unwrap();
-    assert!(part.part.starts_with(dir.path()));
+    let resolved = paths::canonicalize(dir.path()).unwrap();
+    assert!(part.part.starts_with(&resolved));
     fs::write(&part.part, b"new").unwrap();
     let written = finish(&root, &part).unwrap();
 
