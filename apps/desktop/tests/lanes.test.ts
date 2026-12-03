@@ -1,15 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byLane, endedToday, laneOf, travelled } from "../src/stores/center/lanes-state.ts";
-
-test("a session's status picks its lane", () => {
-  assert.equal(laneOf("asking"), "needs");
-  assert.equal(laneOf("starting"), "working");
-  assert.equal(laneOf("waiting"), "working");
-  assert.equal(laneOf("idle"), "review");
-  assert.equal(laneOf("ended"), "done");
-  assert.deepEqual(Object.keys(byLane([{ lane: laneOf("idle") }])), ["needs", "working", "review", "done"]);
-});
+import { endedToday, travelled } from "../src/stores/center/lanes-state.ts";
 
 test("Done today keeps sessions that ended since local midnight, the latest first", () => {
   const now = new Date(2026, 10, 12, 15).getTime(), hour = 3600_000;

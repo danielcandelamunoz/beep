@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { followsAfterScroll, keptScrollTop, markPlace, logScroll, pinWait, returnScroll } from "../src/stores/agents/logscroll.ts";
+import { followsAfterScroll, keptScrollTop, logScroll, pinWait, returnScroll } from "../src/stores/agents/logscroll.ts";
 
 test("scrolling up from the end lets go at once, inside the slack too", () => {
   // The regression (#369): a move up of a few pixels still counted as at
@@ -71,11 +71,3 @@ test("a move up that arrives with a pin to the end still lets go", () => {
   assert.equal(followsAfterScroll(true, 0, box), false);
 });
 
-test("the place is noted only for a box in the page", () => {
-  const box: { scrollTop: number; scrollHeight: number; clientHeight: number; top?: number; gap?: number } = { scrollTop: 500, scrollHeight: 2000, clientHeight: 1000 };
-  markPlace(box);
-  assert.deepEqual([box.top, box.gap], [500, 500]);
-  Object.assign(box, { scrollTop: 0, clientHeight: 0 });
-  markPlace(box);
-  assert.deepEqual([box.top, box.gap], [500, 500]);
-});

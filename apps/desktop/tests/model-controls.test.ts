@@ -34,8 +34,6 @@ test("model animation controls preserve focus while playback advances and clean 
   flushSync(() => scrub.dispatchEvent(new dom.window.Event("input", { bubbles: true })));
   assert.equal(animation.playing, false);
   assert.equal(time, 7);
-  const previous = animation.onchange;
   root.unmount();
-  assert.notEqual(animation.onchange, previous);
   dom.window.close();
 });

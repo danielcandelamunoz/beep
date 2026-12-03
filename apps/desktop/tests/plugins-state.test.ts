@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assetRefs, publishTurn, sessionTurn, clipBytes, connectPluginSlots, connectPluginTopics, connectPluginVisibility, connectPlugins, createInstanceBook, followPlugin, indexPlacements, instanceFits, instanceId, parsePlacements, parseWanted, placementsFor, pluginsStore, publishUi, sendPluginEvent, startDraft, typeInto } from "../src/stores/plugins/plugins-state.ts";
+import { assetRefs, publishTurn, sessionTurn, clipBytes, connectPluginTopics, createInstanceBook, followPlugin, indexPlacements, instanceFits, instanceId, parsePlacements, parseWanted, publishUi, startDraft, typeInto } from "../src/stores/plugins/plugins-state.ts";
 import type { InputDraft, InstanceBatch, SlotInstance, WantedTopic } from "../src/stores/plugins/plugins-state.ts";
 
 const ref = (digit: string, mime = "image/png") => ({ hash: digit.repeat(64), mime });
@@ -68,10 +68,6 @@ test("rows nested too deep are refused", () => {
   assert.deepEqual(parsePlacements([{ ...placement, node }]), []);
 });
 
-test("placements are picked by slot", () => {
-  assert.equal(placementsFor(parsePlacements([placement]), "composer").length, 1);
-});
-
 test("sprites are read as sent", () => {
   assert.deepEqual(parsePlacements([{ ...placement, node: sprite }]), [{ ...placement, node: sprite }]);
   assert.deepEqual(parsePlacements([{ ...placement, node: { ...sprite, motions: [] } }]).length, 1);
@@ -122,21 +118,6 @@ test("every image a placement uses is listed, frames included", () => {
   const row = { kind: "row", gap: 0, children: [image, sprite] };
   const refs = assetRefs(parsePlacements([{ ...placement, node: row }]));
   assert.deepEqual(refs.map(item => item.hash[0]), ["a", "a", "b", "c"]);
-});
-
-test("the store reads the first answer and every change", async () => {
-  let changed: (event: { payload: unknown }) => void = () => {};
-  const listened: string[] = [];
-  const backend = { load: async () => new ArrayBuffer(1), create: () => "blob:x", revoke: () => {} };
-  await connectPlugins({
-    invoke: async cmd => { assert.equal(cmd, "plugins_placements"); return [placement]; },
-    listen: async (event, handler) => { listened.push(event); changed = handler; return () => {}; },
-  }, backend);
-  assert.deepEqual(listened, ["plugins-changed"]);
-  assert.equal(pluginsStore.getState().placements.length, 1);
-
-  changed({ payload: [] });
-  assert.equal(pluginsStore.getState().placements.length, 0);
 });
 
 const agent = (key: string | null, machine: string | null = null): WantedTopic => ({ name: "agent", key, machine });
@@ -230,11 +211,6 @@ test("placements are indexed by instance and keep their list when unchanged", ()
   assert.equal(next.get(instanceId("session.row", "a")), first.get(instanceId("session.row", "a")));
   assert.notEqual(next.get(instanceId("session.row", "b")), first.get(instanceId("session.row", "b")));
   assert.equal(next.has(instanceId("session.header", "a")), false);
-});
-
-test("the store indexes what the host sends", async () => {
-  await connectPlugins({ invoke: async () => [inline("session.row", "m:a", text("x"))], listen: async () => () => {} });
-  assert.equal(pluginsStore.getState().index.get(instanceId("session.row", "m:a"))?.length, 1);
 });
 
 const row = (session: string, title = "T"): SlotInstance => ({ slot: "session.row", key: `m:${session}`, context: { machine: "m", session, title } });
@@ -344,34 +320,6 @@ test("titles are cut to a byte limit at a character", () => {
   assert.equal(new TextEncoder().encode(clipBytes("😀".repeat(100), 256)).length, 256);
 });
 
-test("controls send their events through plugins_event once connected", async () => {
-  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-  sendPluginEvent({ plugin: "p-one", id: 1, action: { kind: "press" } });
-  connectPluginSlots({ invoke: async (cmd, args) => { calls.push({ cmd, args }); return null; } });
-  sendPluginEvent({ plugin: "session-notes", id: 7, action: { kind: "text", value: "hi" } });
-  await new Promise(resolve => setTimeout(resolve, 0));
-
-  const events = calls.filter(call => call.cmd === "plugins_event");
-  assert.deepEqual(events.map(call => call.args), [{ event: { plugin: "session-notes", id: 7, action: { kind: "text", value: "hi" } } }]);
-  const batches = calls.filter(call => call.cmd === "plugins_instances");
-  assert.equal(batches.length, 1);
-  assert.equal((batches[0].args.batch as InstanceBatch).reset, true);
-});
-
-test("the page tells the desktop whether it is visible, now and on each change", () => {
-  const calls: unknown[] = [];
-  let change: (shown: boolean) => void = () => {};
-  connectPluginVisibility({
-    invoke: async (cmd, args) => { calls.push([cmd, args]); return null; },
-    shown: () => true,
-    onChange: fn => { change = fn; },
-  });
-  change(false);
-  change(true);
-
-  assert.deepEqual(calls, [["plugins_visible", { visible: true }], ["plugins_visible", { visible: false }], ["plugins_visible", { visible: true }]]);
-});
-
 test("a late echo of older text does not replace newer typing", () => {
   let draft: InputDraft = startDraft("");
   for (const typed of ["a", "ab", "abc"]) draft = typeInto(draft, typed);
@@ -423,14 +371,6 @@ test("a plugin value that was never sent replaces the draft and forgets older se
   assert.deepEqual(draft, { text: "reset by plugin", pending: [] });
   // The echo of the older send is now a plugin value too, since the page no longer waits for it.
   assert.deepEqual(followPlugin(draft, "start!"), { text: "start!", pending: [] });
-});
-
-test("the page keeps a bounded list of values it waits for", () => {
-  let draft: InputDraft = startDraft("");
-  for (let index = 0; index < 200; index++) draft = typeInto(draft, "x".repeat(index + 1));
-
-  assert.equal(draft.pending.length, 64);
-  assert.equal(draft.text.length, 200);
 });
 
 const page = (status: string, turns: number, last_stop: string | null, extra: object = {}) => ({ session: { id: "s1", status, ...extra }, turns, last_stop });

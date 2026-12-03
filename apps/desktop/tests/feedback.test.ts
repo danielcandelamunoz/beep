@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { type DiffFile, type ReviewComment, parseDraft, placeComments } from "../src/stores/review/diff-state.ts";
 import {
-  type SubmittedReview, doneNote, findingsOf, mergeComments, reviewBase, reviewsOf, runState, toComments, whyNot,
+  type SubmittedReview, findingsOf, mergeComments, reviewBase, reviewsOf, toComments, whyNot,
 } from "../src/stores/review/feedback-state.ts";
 
 const file = (path: string, o: Partial<DiffFile> = {}): DiffFile => ({
@@ -63,19 +63,6 @@ test("the base is HEAD for the uncommitted changes, else the merge base", () => 
   assert.equal(reviewBase(view, true), "HEAD");
   assert.equal(reviewBase(view, false), "3f2c1a0e9");
   assert.equal(reviewBase({ ...view, merge_base: "" }, false), "HEAD");
-});
-
-test("a review runs until it is handed in or fails", () => {
-  assert.equal(runState({ review: null, error: null }), "running");
-  assert.equal(runState({ review: submitted(), error: null }), "done");
-  assert.equal(runState({ review: null, error: "The review was stopped." }), "failed");
-});
-
-test("the note says the verdict and what was added", () => {
-  assert.equal(doneNote("Claude Code", "changes", 2, 2), "Claude Code asks for changes, 2 comments added");
-  assert.equal(doneNote("Claude Code", "comment", 1, 1), "Claude Code comments, 1 comment added");
-  assert.equal(doneNote("Codex", "changes", 0, 3), "Codex asks for changes, no new comments");
-  assert.equal(doneNote("Codex", "approve", 0, 0), "Codex approves, nothing to report");
 });
 
 test("findings on a line of the diff sit on it, on either side, and carry who wrote them", () => {

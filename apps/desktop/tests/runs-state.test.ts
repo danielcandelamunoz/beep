@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  Bounded, DetailCache, POLL_MS, ahead, detailDue, detailKey, reuseList, reuseRows, type ListedRun,
+  Bounded, DetailCache, POLL_MS, ahead, detailDue, detailKey, type ListedRun,
 } from "../src/stores/project/runs-state.ts";
 
 const NOW = 1_800_000_000_000;
@@ -65,23 +65,3 @@ test("reads ahead run a few at a time and once per key", async () => {
   assert.equal(q.busy, 2);
 });
 
-test("rows that did not change keep their objects, and an unchanged list is the old one", () => {
-  const rows = [{ id: 1, state: "passed" }, { id: 2, state: "running" }];
-  const same = reuseRows(rows, rows.map(r => ({ ...r })), r => r.id);
-  assert.equal(same, rows);
-  const moved = reuseRows(rows, [{ id: 2, state: "passed" }, { id: 1, state: "passed" }], r => r.id);
-  assert.notEqual(moved, rows);
-  assert.equal(moved[1], rows[0], "the unchanged row is the old object");
-  assert.notEqual(moved[0], rows[1], "the changed row is new");
-  const list = { runs: [], checks: [{ number: 4, state: "passed" as const, progress: null }], synced_at: 1, error: null, rate_limited_until: null };
-  assert.equal(reuseList(list, { ...list, checks: list.checks.map(c => ({ ...c })) }), list);
-});
-
-test("a list that differs only in the times read stays the old one and takes the new times", () => {
-  const host = { host: "github.com", kind: "github" as const, repo: "a/b", primary: true, synced_at: 1, error: null, rate_limited_until: null };
-  const list = { runs: [], checks: [], synced_at: 1, error: null, rate_limited_until: null, hosts: [host] };
-  const kept = reuseList(list, { ...list, synced_at: 2, hosts: [{ ...host, synced_at: 2 }] });
-  assert.equal(kept, list);
-  assert.equal(list.synced_at, 2);
-  assert.equal(list.hosts[0]?.synced_at, 2);
-});

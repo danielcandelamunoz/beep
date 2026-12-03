@@ -107,7 +107,7 @@ export function chatSessions(rows: readonly AgentSession[], chat: AgentSession):
 }
 
 /// Megabytes with one decimal, or kilobytes under one.
-export function fmtBytes(n: number) {
+function fmtBytes(n: number) {
   return n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`;
 }
 

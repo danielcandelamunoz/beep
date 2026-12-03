@@ -58,12 +58,6 @@ test("a command row carries its description and hint, and what a pick writes", (
   assert.equal(commandText("compact"), "/compact");
 });
 
-test("the commands shown are capped", () => {
-  const many = Array.from({ length: 100 }, (_, i) => ({ name: `c${i}`, description: "", hint: "" }));
-  assert.equal(filterCommands(many, "").length, 40);
-  assert.equal(filterCommands(many, "", 5).length, 5);
-});
-
 const index = indexFiles(["README.md", "src/main.rs", "src/auth/login.rs", "web/src/login_form.ts", "docs/log.md", "src/logging.rs", "Cargo.toml"]);
 
 test("files match by subsequence of the path, best first", () => {

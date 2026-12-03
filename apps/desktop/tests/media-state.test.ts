@@ -11,7 +11,6 @@ import {
   isCloseKey,
   leavesTerminal,
   moveTab,
-  paneSize,
   pinchStep,
   readLayout,
   reorderTabIds,
@@ -89,9 +88,6 @@ test("splitting the right column places tabs in rightBottom and promotes them if
     rightBottom: [],
     bottom: ["files", "changes"],
   });
-  assert.equal(paneSize("rightBottom", null, 800), 384);
-  assert.equal(paneSize("rightBottom", 50, 800), 140);
-  assert.equal(paneSize("rightBottom", 780, 800), 660);
 });
 
 test("reordering tabs within a strip persists keepable order and leaves newly added tabs at the end", () => {

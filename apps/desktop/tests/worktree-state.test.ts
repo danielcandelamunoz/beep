@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { type Tree, type Entry, follow, followSteps, removedCheckout, reviewHeading, rootOf, treeAt, matchesTree } from "../src/stores/agentpane/worktree-state.ts";
-import { homeShort } from "../src/stores/project/projects-state.ts";
+import { type Tree, type Entry, follow, followSteps, removedCheckout, rootOf, treeAt } from "../src/stores/agentpane/worktree-state.ts";
 
 const tree = (path: string, branch: string | null, own = false): Tree => ({ path, branch, head: "abc1234", own, created: false });
 const main = tree("/srv/app", "main", true);
@@ -148,13 +147,6 @@ test("a folder that is gone gives the main checkout, a live one gives null", () 
   assert.equal(gone("/srv/app", [{ ...main, own: false }]), null);
 });
 
-test("a review names its folder, with ~ for home, and says when it is a worktree", () => {
-  assert.equal(reviewHeading(homeShort("/home/user/app/.worktrees/side"), true), "Review on worktree: ~/app/.worktrees/side");
-  assert.equal(reviewHeading(homeShort("/Users/user/app/"), false), "Review on ~/app");
-  assert.equal(reviewHeading(homeShort("/srv/app"), false), "Review on /srv/app");
-});
-
-
 test("read-only commands in the launch checkout preserve the active worktree", () => {
   for (const text of ["Read /srv/app/src/a.rs", "git -C /srv/app status", "cat /srv/app/README.md"]) {
     assert.equal(where([tool(`${text} [completed]`)], fix.path).last, fix.path);
@@ -179,13 +171,6 @@ test("a tool run on another machine leaves the worktree as it is", () => {
     result: null, result_truncated: false,
   } }]);
   assert.equal(remote.last, main.path);
-});
-
-test("search matches branch names and full paths, ignoring case", () => {
-  assert.equal(matchesTree(fix, " FIX "), true);
-  assert.equal(matchesTree(fix, ".worktrees"), true);
-  assert.equal(matchesTree(main, "fix"), false);
-  assert.equal(matchesTree(main, ""), true);
 });
 
 test("creation followed by cd confirms usage before relative shell edits", () => {

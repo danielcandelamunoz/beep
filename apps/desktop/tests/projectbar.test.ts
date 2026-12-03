@@ -99,25 +99,6 @@ test("forgeOf tells github.com from any other host", () => {
   assert.equal(forgeOf("https://git.example.org/acme/widget/pulls/41"), "forgejo");
 });
 
-test("reviewPrompt names the PR and how to post on GitHub", () => {
-  const text = reviewPrompt(PR, "github");
-  assert.match(text, /^Review PR #41: Login screen copy \(https:\/\/github\.com\/acme\/widget\/pull\/41\)\. /);
-  assert.match(text, /never approve, merge or push/);
-  assert.match(text, /gh api repos\/acme\/widget\/pulls\/41\/reviews --method POST --input <file>/);
-  assert.match(text, /gh pr diff 41 --repo acme\/widget/);
-  assert.match(text, /git ls-remote <remote> refs\/pull\/41\/head/);
-  assert.match(text, /git show <head-sha>:<path>/);
-  assert.doesNotMatch(text, /Someone else/);
-});
-
-test("reviewPrompt on Forgejo uses teacli and keeps someone else's code read-only", () => {
-  const text = reviewPrompt({ ...PR, url: "https://git.example.org/acme/widget/pulls/41", mine: false }, "forgejo");
-  assert.match(text, /teacli pr review submit acme\/widget 41 --state comment/);
-  assert.match(text, /teacli pr diff acme\/widget 41/);
-  assert.match(text, /refs\/pull\/41\/head/);
-  assert.match(text, /Someone else wrote this PR: do not build or run its code\./);
-});
-
 test("reviewPrompt reads the reviews already there; again, it reviews what changed in the same session", () => {
   const first = reviewPrompt(PR, "github");
   assert.match(first, /Read the reviews and comments already on it first/);

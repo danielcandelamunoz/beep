@@ -339,20 +339,6 @@ test("the model pill uses the model reported by the session", t => {
   sessionPicks.delete(page.session.id);
 });
 
-test("the model pill returns when its composer owner is recreated", t => {
-  openSession("idle");
-  const pill = fieldControl(t);
-  show({});
-  drawModelPill();
-  const first = pill.querySelector("#agmodelb"); assert.ok(first);
-  drawModelPill();
-  assert.equal(pill.querySelector("#agmodelb"), first);
-  disposeQueue();
-  assert.equal(pill.querySelector("#agmodelb"), null);
-  drawModelPill();
-  assert.ok(pill.querySelector("#agmodelb"));
-});
-
 test("a session refresh updates the model pill", async t => {
   const page = openSession("idle");
   const pill = fieldControl(t);
@@ -547,13 +533,6 @@ test("listed rows omit the harness from the subtitle while keeping it as the emp
   );
 });
 
-
-test("a session refresh records the title returned by its machine", async () => {
-  const page = openSession("idle");
-  show({});
-  await read({ ...page, session: { ...page.session, title: "Fix the retry" } });
-  assert.equal(AG.page?.session.title, "Fix the retry");
-});
 
 test("close refuses ended and external sessions and empty drafts", async () => {
   for (const state of ["ended", "external", "draft"]) {

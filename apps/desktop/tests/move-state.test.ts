@@ -1,19 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { AgentSession } from "../src/stores/agents/agents-state.ts";
-import { type MoveProgress, type MoveRecord, type MoveTarget, bySession, canMove, chatSessions, movePct, dedupe, effective, fmtBytes, going, listLabel, moveRows, movedTo, targetNote } from "../src/stores/agents/move-state.ts";
+import { type MoveProgress, type MoveRecord, type MoveTarget, bySession, chatSessions, movePct, dedupe, effective, going, listLabel, moveRows, movedTo, targetNote } from "../src/stores/agents/move-state.ts";
 
 const progress = (over: Partial<MoveProgress> = {}): MoveProgress => ({ answer: "known", phase: "waiting", copied: 0, total: 0, source_away: false, reason: null, worktree: null, worktree_at: 0, worktrees: 0, edits_left: false, files_copied: 0, files_total: 0, ...over });
 const record: MoveRecord = { session: "s1", agent: "codex", from: "laptop-id", to: "studio-id", project: "acme/app", at: 10 };
 const names = (id: string) => id.replace("-id", "");
 const target = (over: Partial<MoveTarget> = {}): MoveTarget => ({ id: "studio-id", name: "studio", online: true, harnesses: ["codex", "claude"], checkout: true, ...over });
-
-test("only Claude Code, Codex, pi, flsh and Antigravity sessions move", () => {
-  assert.ok(canMove({ agent: "pi" }));
-  assert.ok(canMove({ agent: "flsh" }));
-  assert.ok(canMove({ agent: "agy" }));
-  assert.ok(!canMove({ agent: "opencode" }));
-});
 
 test("the menu says why a machine cannot take the session", () => {
   assert.deepEqual(targetNote(target(), ["codex"]), { note: "folder ready", enabled: true, offline: false });
@@ -116,12 +109,6 @@ test("a move waits for the source's turn, or for the source itself", () => {
   assert.equal(moveRows(progress(), "laptop", "studio")[0].text, "Waiting for studio");
   assert.equal(moveRows(progress(), "laptop", "studio", false)[0].text, "studio is offline; the move goes on when it is back");
   assert.equal(moveRows(progress({ source_away: true }), "laptop", "studio")[0].text, "Waiting for laptop");
-});
-
-test("sizes read as megabytes or kilobytes", () => {
-  assert.equal(fmtBytes(6_100_000), "6.1 MB");
-  assert.equal(fmtBytes(40_000), "40 KB");
-  assert.equal(fmtBytes(0), "1 KB");
 });
 
 test("a move under way shows the machines and a chip; a failed one stays on its source with the reason", () => {

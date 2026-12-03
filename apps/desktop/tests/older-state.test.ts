@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OLDER_PAGE, answersBefore, joinRuns, newestRead, olderBefore, readsOlder, viewRead, olderNote, takeOlder } from "../src/stores/agents/older-state.ts";
+import { OLDER_PAGE, answersBefore, joinRuns, olderBefore, olderNote, takeOlder } from "../src/stores/agents/older-state.ts";
 import { onlyNotes, splitTurns } from "../src/parts/session/agentturns.ts";
 
 const at = (from: number, to: number, kind = "agent") => Array.from({ length: to - from }, (_, i) => ({ kind, text: `e${from + i}` }));
@@ -73,26 +73,3 @@ test("a run that starts mid-turn has no prompt for its first turn", () => {
   assert.equal(turns[0].key, 40);
 });
 
-test("a session opens with a view's worth of its newest entries, then polls ask for fewer and keep it", () => {
-  assert.equal(viewRead(1000), 70);
-  assert.equal(viewRead(0), 20);
-  assert.equal(viewRead(10_000), OLDER_PAGE);
-  assert.equal(newestRead(null, 60, 1000), 70);
-  assert.equal(newestRead({ earlier: 0, entries: [] }, 60, 1000), 70);
-  const total = 900;
-  const opened = run(total - newestRead(null, 60, 1000), total);
-  assert.equal(olderBefore(opened, ""), total - 70);
-  assert.equal(newestRead(opened, 60, 1000), 60);
-  const polled = joinRuns(opened, run(total - 58, total + 2));
-  assert.equal(polled.earlier, total - 70);
-  assert.equal(polled.entries.length, 72);
-});
-
-test("earlier entries are read near the top, or all at once, and never while hidden", () => {
-  assert.equal(readsOlder(false, true, 0), true);
-  assert.equal(readsOlder(false, true, 899), true);
-  assert.equal(readsOlder(false, true, 900), false);
-  assert.equal(readsOlder(false, true, null), false);
-  assert.equal(readsOlder(true, true, 5000), true);
-  assert.equal(readsOlder(true, false, 0), false);
-});

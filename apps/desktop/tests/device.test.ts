@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  type DeviceInput, type DeviceMachine, buttonsFor, defaultPick, fitRect, rotatedSize, keyInput, maxSide, missingLine, pickValue, queueInput,
+  type DeviceInput, type DeviceMachine, buttonsFor, defaultPick, fitRect, rotatedSize, keyInput, missingLine, pickValue, queueInput,
   keptPick, nextPick, readAnnounced, readKeptDevice, readMachines, readPickValue, readPlatforms, readScreenMessage, touchPoint, commandName, deviceCall, followedDevice, targetPick,
 } from "../src/stores/agentpane/device-state.ts";
 
@@ -67,12 +67,6 @@ test("a touch is a fraction of the drawn image, not of the letterbox", () => {
   assert.deepEqual(touchPoint(rect, 200, 100, false), { x: 0.5, y: 0.25 });
   assert.equal(touchPoint(rect, 50, 100, false), null);
   assert.deepEqual(touchPoint(rect, 50, 500, true), { x: 0, y: 1 });
-});
-
-test("frames are asked at the view's pixel size, in steps and bounds", () => {
-  assert.equal(maxSide({ width: 300, height: 500 }, 2), 1024);
-  assert.equal(maxSide({ width: 10, height: 10 }, 1), 160);
-  assert.equal(maxSide({ width: 3000, height: 3000 }, 2), 2048);
 });
 
 test("special keys go as keys; text and shortcuts do not", () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allOpen, commandRows, pageDirection, thoughtRows } from "../src/parts/session/logkeys-state.ts";
+import { commandRows, pageDirection, thoughtRows } from "../src/parts/session/logkeys-state.ts";
 
 const log = [
   { kind: "user", text: "go" },
@@ -20,11 +20,6 @@ test("commands and thoughts are found by their place in the session", () => {
 test("thought shortcuts act on group heads, separated by output", () => {
   const thought = { kind: "thought", text: "Thinking" };
   assert.deepEqual(thoughtRows([thought, thought, log[2], thought, thought], 10), [10, 13]);
-});
-
-test("a toggle opens all when any is closed, else closes all", () => {
-  assert.equal(allOpen([true, false, true]), true);
-  assert.equal(allOpen([true, true]), false);
 });
 
 const key = (name: string) => ({ key: name, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false });

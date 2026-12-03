@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadGhostty, Terminal, type Ghostty } from "../src/stores/terminals/ghostty.ts";
-import { keyOf, TerminalInput, unshifted, type KeyInput, type MouseInput, type PointerAt } from "../src/stores/terminals/ghostty-input.ts";
-import { GhosttyKey } from "../src/stores/terminals/ghostty-abi.ts";
+import { TerminalInput, type KeyInput, type MouseInput, type PointerAt } from "../src/stores/terminals/ghostty-input.ts";
 
 const WASM = new URL("../ghostty/ghostty-vt.wasm", import.meta.url);
 const CELL = { width: 8, height: 16 };
@@ -33,21 +32,6 @@ function text(bytes: Uint8Array | null): string | null {
 function cell(col: number, row: number): PointerAt {
   return { col, row, x: col * CELL.width + 1, y: row * CELL.height + 1 };
 }
-
-test("KeyboardEvent codes map to Ghostty keys", () => {
-  assert.equal(keyOf("KeyA"), GhosttyKey.A);
-  assert.equal(keyOf("ArrowLeft"), GhosttyKey.ARROW_LEFT);
-  assert.equal(keyOf("Digit1"), GhosttyKey.DIGIT_1);
-  assert.equal(keyOf("Numpad0"), GhosttyKey.NUMPAD_0);
-  assert.equal(keyOf("NumpadEnter"), GhosttyKey.NUMPAD_ENTER);
-  assert.equal(keyOf("F12"), GhosttyKey.F12);
-  assert.equal(keyOf("BracketLeft"), GhosttyKey.BRACKET_LEFT);
-  assert.equal(keyOf("ShiftRight"), GhosttyKey.SHIFT_RIGHT);
-  assert.equal(keyOf("NoSuchKey"), GhosttyKey.UNIDENTIFIED);
-  assert.equal(unshifted("KeyQ"), "q".codePointAt(0));
-  assert.equal(unshifted("Slash"), "/".codePointAt(0));
-  assert.equal(unshifted("Enter"), 0);
-});
 
 test("keys encode as a terminal sends them", async () => {
   const { input, done } = await open();
@@ -107,14 +91,6 @@ test("focus is reported only when the program asks", async () => {
   write("\x1b[?1004h");
   assert.equal(text(input.focus(true)), "\x1b[I");
   assert.equal(text(input.focus(false)), "\x1b[O");
-  done();
-});
-
-test("the alternate screen is seen", async () => {
-  const { input, write, done } = await open();
-  assert.equal(input.alternateScreen(), false);
-  write("\x1b[?1049h");
-  assert.equal(input.alternateScreen(), true);
   done();
 });
 

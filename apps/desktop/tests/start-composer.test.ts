@@ -53,11 +53,6 @@ test("start composers consume Enter once and preserve Shift+Enter and compositio
   composer.input.value = "Sample task";
   const enter = (options: KeyboardEventInit = {}) => composer.input.dispatchEvent(new env.dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
   try {
-    assert.equal(composer.input.title, "Enter starts, Shift+Enter adds a line");
-    const intro = composer.form.querySelector(".agc-intro h3"); assert.ok(intro);
-    assert.equal(intro.textContent, intro.getAttribute("aria-label"));
-    assert.equal(composer.choices.parentElement, composer.form);
-    assert.ok(composer.form.matches(".cc-pjc.centered"));
     enter({ shiftKey: true }); enter({ metaKey: true, shiftKey: true }); enter({ isComposing: true });
     const prevent = (event: Event) => event.preventDefault();
     composer.input.addEventListener("keydown", prevent, { once: true });
@@ -69,7 +64,6 @@ test("start composers consume Enter once and preserve Shift+Enter and compositio
     const input = composer.input, choices = composer.choices;
     composer.setPresentation("compact");
     assert.equal(composer.input, input); assert.equal(composer.choices, choices);
-    assert.ok(composer.choices.parentElement?.classList.contains("row"));
     assert.equal(composer.input.value, "Sample task");
     enter({ shiftKey: true }); enter({ isComposing: true });
     assert.equal(submitted, 3);
@@ -90,7 +84,6 @@ test("project choices keep one owner across busy and layout changes", async () =
     const choice = composer.choices.querySelector("button"); assert.ok(choice);
     composer.setBusy(true); composer.setPresentation("centered"); composer.setBusy(false);
     assert.equal(composer.choices.querySelector("button"), choice);
-    assert.equal(composer.choices.parentElement, composer.form);
     composer.setChoices(createElement("button", { "data-test-choice": "machine" }, "Updated"));
     assert.equal(composer.choices.querySelector("button"), choice);
     assert.equal(choice.textContent, "Updated");

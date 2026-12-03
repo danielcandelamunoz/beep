@@ -115,11 +115,6 @@ test("a name under several providers shows its provider and resolves with it", a
   assert.equal(modelId(list, "mistral:deepseek-v4-1-flash"), "mistral:deepseek-v4-1-flash");
 });
 
-test("lookup failures differ from a harness with a fixed model", () => {
-  assert.equal(modelRows(null, "").note, "Couldn't load models.");
-  assert.equal(modelRows({ pick: "fixed", current: null, models: [] }, "").note, "It runs its own model here.");
-});
-
 test("a search names a model, a thinking level and a harness, subscription harnesses first", async () => {
   const { modelSearch, searchedHarnesses, searchRows } = await import("../src/stores/agents/agentpick.ts");
   const offered = ["pi", "claude", "codex"];

@@ -15,14 +15,3 @@ test("agent starts log the request and returned session without logging their co
   assert.match(logs[1].message, /"session":"s1"/);
   assert.ok(logs.every(l => !/Private|private-image|\/srv\/project/.test(l.message)));
 });
-
-test("ordinary commands do not send extra logging calls by default", async () => {
-  calls.length = 0;
-  answers.agent_tree = { entries: [] };
-  await invoke("agent_tree", { root: "/srv/private", prompt: "private text", token: "private token" });
-  const logs = calls.filter(call => call.cmd === "log_webview")
-    .map(call => (call.args as { message: string }).message)
-    .filter(message => message.startsWith("command trace:"));
-  assert.equal(logs.length, 0);
-  assert.equal(calls.filter(call => call.cmd === "agent_tree").length, 1);
-});

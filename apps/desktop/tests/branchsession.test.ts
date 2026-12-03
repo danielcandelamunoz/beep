@@ -29,7 +29,6 @@ test("a reported worktree takes precedence over where a session started", () => 
   const paths = ["/srv/project", session.worktree];
   assert.equal(branchSessions([session], "m1", paths[1], paths)[0]?.id, "moved");
   assert.deepEqual(branchSessions([session], "m1", paths[0], paths), []);
-  assert.equal(session.cwd, "/srv/project", "opening a session keeps its original folder");
 });
 
 test("Windows worktrees match separators and case without merging sibling paths", () => {

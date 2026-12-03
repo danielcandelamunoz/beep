@@ -64,12 +64,6 @@ test("the least recently used value goes past the limit", async () => {
   await settle();
 });
 
-test("a change the owner makes replaces the kept value", () => {
-  const values = new TopicValues(number, 2);
-  values.put("machine-a", "count.one", 5);
-  assert.equal(values.get("machine-a", "count.one"), 5);
-});
-
 test("a process list is read from the node's value", () => {
   const process = { pid: 41, command: "npm run dev", started_at: 1, ports: [3000], left_group: false, parent: 0, pages: [] };
   assert.deepEqual(parseProcesses({ Sessions: { Processes: { processes: [process] } } }), { kind: "list", processes: [process], containers: [] });

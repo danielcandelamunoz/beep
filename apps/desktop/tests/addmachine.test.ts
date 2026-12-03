@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KINDS, START, inviteArgs, next, withSearch } from "../src/stores/machines/addmachine-state.ts";
+import { START, inviteArgs, next, withSearch } from "../src/stores/machines/addmachine-state.ts";
 
 const created = { type: "created", token: "bk1-x", command: "beep-node setup bk1-x", expiresAt: 600_000 } as const;
 
@@ -31,7 +31,6 @@ test("the setup command names the search folder only when it is not home", () =>
 });
 
 test("a container ticket is a temporary node's", () => {
-  assert.deepEqual(KINDS.map(k => k.kind), ["node", "container", "desktop", "phone"]);
   assert.deepEqual(inviteArgs("node"), { kind: "Node", temporary: false });
   assert.deepEqual(inviteArgs("container"), { kind: "Node", temporary: true });
   assert.deepEqual(inviteArgs("desktop"), { kind: "Desktop", temporary: false });

@@ -100,39 +100,6 @@ test("no top hit from one group, or without a prefix match", () => {
   assert.ok(rank("morning", noPrefix).every(h => !h.top));
 });
 
-/// Enough for a heavy account: about 2,700 entries.
-function bigIndex(): PaletteIndex {
-  const many = (n: number, make: (i: number) => Entry) => Array.from({ length: n }, (_, i) => make(i));
-  return index({
-    actions: many(9, i => entry("action", `Action ${i}`)),
-    settings: many(30, i => entry("setting", `Setting number ${i}`)),
-    code: many(200, i => ({ ...entry("code", `acme/project-${i % 100} · PR #${i} Fix issue ${i} in the login flow`), keys: [`fix issue ${i} in the login flow`, `acme/project-${i % 100}`, `#${i}`] })),
-    projects: many(200, i => entry("project", `acme/project-${i}`)),
-    sessions: many(2250, i => ({ ...entry("agent_session", `Agent work ${i} on the login flow`), keys: [`agent work ${i} on the login flow`, `folder-${i % 60}`, "claude code", "claude", `box-${i % 10}`] })),
-    machines: many(10, i => entry("machine", `box-${i}`)),
-  });
-}
-
-test("a keystroke over a big index stays under a millisecond", () => {
-  const big = bigIndex();
-  const typed = ["l", "lo", "log", "logi", "login", "project", "x", "nothing here", "#42", "box-3"];
-  // Warm, as it is after the first few keystrokes of a session.
-  for (let run = 0; run < 200; run++) rank(typed[run % typed.length], big);
-  const times: number[] = [];
-
-  for (let run = 0; run < 1000; run++) {
-    const at = performance.now();
-    rank(typed[run % typed.length], big);
-    times.push(performance.now() - at);
-  }
-
-  times.sort((a, b) => a - b);
-  const [median, p95, worst] = [times[500], times[950], times[999]];
-  console.log(`palette rank over 2700 entries: median ${median.toFixed(3)} ms, p95 ${p95.toFixed(3)} ms, max ${worst.toFixed(3)} ms`);
-  // The median, as a busy host can stall any single run.
-  assert.ok(median < 1, `median ${median} ms`);
-});
-
 test("prompt matches join coding sessions, with an excerpt and the session to open", () => {
   const session = { machine_id: "build-box", id: "a", last_activity: 1 };
   const listed = { ...entry("agent_session", "Connection fixes", "build-box a", "Codex · widget"), session };

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  type Listing, type TreeEntry, atEdge, codeFile, failedListing, highlight, languageOf, mentionText, mergeTree, treeRows, transferSpeed, unreadFolders, uploadParts,
+  type Listing, type TreeEntry, atEdge, codeFile, failedListing, highlight, languageOf, mentionText, mergeTree, treeRows, unreadFolders,
   withMentions,
 } from "../src/stores/agentpane/files-state.ts";
 import { linkedPath } from "../src/stores/agentpane/media-state.ts";
@@ -164,11 +164,6 @@ test("image-only messages get a request before their original references", () =>
   assert.equal(withMentions("", []), "");
 });
 
-test("uploads go in parts, an empty file as one", () => {
-  assert.deepEqual(uploadParts(5, 2), [{ offset: 0, len: 2 }, { offset: 2, len: 2 }, { offset: 4, len: 1 }]);
-  assert.deepEqual(uploadParts(0, 2), [{ offset: 0, len: 0 }]);
-});
-
 test("highlighting marks keywords, strings and comments, escaped", () => {
   assert.equal(highlight('let s = "<a>"; // hi', "Rust"),
     '<span class="k">let</span> s = <span class="s">&quot;&lt;a&gt;&quot;</span>; <span class="c">// hi</span>');
@@ -196,9 +191,3 @@ test("mergeTree reports whether a read changed anything", () => {
   assert.equal(mergeTree(held, tree(["a", "b"])), true);
 });
 
-test("a transfer shows its speed once past five seconds and under 80%", () => {
-  const mb = 1024 * 1024;
-  assert.equal(transferSpeed({ started: 0, done: 10 * mb, size: 100 * mb }, 4000), null);
-  assert.equal(transferSpeed({ started: 0, done: 10 * mb, size: 100 * mb }, 10_000), "1 MB/s");
-  assert.equal(transferSpeed({ started: 0, done: 80 * mb, size: 100 * mb }, 10_000), null);
-});

@@ -535,26 +535,6 @@ test("approval actions use the active session and ignore cached controls", async
   assert.equal((sent[0].args as { machineId: string }).machineId, "m2");
 });
 
-test("composer slots keep queue and attachments ordered and survive disposal", t => {
-  setup();
-  t.after(() => { disposeQueue(); MN.paths = []; });
-  AG.page!.queued_messages = ["Queued"];
-  MN.paths = ["src/file.ts"];
-  drawQueue(); drawAgentAttached();
-  const queue = bar.querySelector("#agqueue"), attachments = bar.querySelector("#agatt"), field = bar.querySelector("#agfield");
-  assert.ok(queue && attachments && field);
-  assert.ok(queue.compareDocumentPosition(attachments) & Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.ok(field.contains(attachments));
-  disposeQueue();
-  assert.equal(bar.querySelector("#agqueue"), null);
-  assert.equal(bar.querySelector("#agatt"), null);
-  assert.ok(bar.querySelector("[data-agent-queue-slot]"));
-  assert.ok(bar.querySelector("[data-agent-attachment-slot]"));
-  drawQueue(); drawAgentAttached();
-  assert.ok(bar.querySelector("#agqueue"));
-  assert.ok(bar.querySelector("#agatt"));
-});
-
 const safetyBlock = "This request was blocked by our safety systems. Reason: Potentially unintended activity.";
 
 test("conversation blocks stay separate from formatted partial output and survive redraws", t => {

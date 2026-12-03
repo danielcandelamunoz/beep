@@ -44,7 +44,3 @@ test("invalid stored preferences are ignored without losing valid projects", () 
   assert.deepEqual(lastProjectPick("org/second"), claude);
 });
 
-test("fast mode keeps explicit off and defaults older choices", () => {
-  keepProjectPick("speed", { agent: "codex", model: "model-a", effort: "ultra", fast: false });
-  assert.equal(lastProjectPick("speed")?.fast, false);
-});

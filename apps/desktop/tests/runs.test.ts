@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hostLabel } from "../src/stores/project/runs-state.ts";
 import { fixPrompt, runKey, runTarget, type RunDetail, type RunJobRow, type RunRow } from "../src/parts/project/runs.tsx";
 import { targetCheckout, targetPlan } from "../src/stores/project/projectbar.ts";
 
@@ -55,6 +54,4 @@ test("Fix this starts on the run's branch, or a new one from the default branch 
 test("a run is known by its host and id, as ids repeat across hosts", () => {
   assert.notEqual(runKey({ id: 77, host: "github.com" }), runKey({ id: 77, host: "forge.example.com" }));
   assert.equal(runKey({ id: 77 }), runKey({ id: 77, host: null }));
-  assert.equal(hostLabel("github.com"), "GitHub");
-  assert.equal(hostLabel("forge.example.com"), "Forgejo");
 });

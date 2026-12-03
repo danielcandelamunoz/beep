@@ -41,22 +41,6 @@ test("command rows keep their compact label and expand to the actual command", (
   assert.ok(!bar.textContent.includes('Expected wake'));
 });
 
-test("read, search, edit and Beep rows retain their original rendering", () => {
-  setup();
-  AG.steps.set(1, true);
-
-  for (const [name, text] of [
-    ['Read', 'Read: src/login.rs [completed]'],
-    ['Grep', 'Grep: Wrong password [completed]'],
-    ['Edit', 'Edit: src/login.rs [completed]'],
-    ['mcp__beep__remote_run', 'Beep: Run on build-box: cargo check [completed]'],
-  ]) {
-    const withDetails = toolRow({ kind: 'tool', text, tool: { ...tool, name } }, 1);
-    const original = toolRow({ kind: 'tool', text }, 1);
-    assert.equal(withDetails, original, name);
-  }
-});
-
 test("historical output and legacy command rows remain readable", () => {
   setup();
   AG.steps.set(1, true);

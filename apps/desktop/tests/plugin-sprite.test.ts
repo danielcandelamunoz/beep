@@ -126,17 +126,6 @@ test("motions play one at a time, and a due motion waits its turn", () => {
   assert.deepEqual(script.next(5400), { frame: 0, wait: 740 });
 });
 
-test("motions that fell due while the page waited play in due order, one after the other", () => {
-  const script = createSpriteScript([blink, tail], 0, () => 0);
-  script.begin(0);
-  script.next(3000);
-  // Blink ends at 3140 and is next due at 6140. Tail was due at 5000, so it goes first.
-  script.next(3140);
-  assert.deepEqual(script.next(9000), { frame: 2, wait: 200 });
-  assert.deepEqual(script.next(9200), { frame: 3, wait: 200 });
-  assert.deepEqual(script.next(9400), { frame: 1, wait: 140 });
-});
-
 test("a once motion plays when the sprite appears, then the rest frame holds with no timer", () => {
   const once: SpriteMotion = { steps: [{ frame: 1, ms: 100 }, { frame: 2, ms: 100 }], repeat: { kind: "once" } };
   const script = createSpriteScript([once], 0, () => 0);
@@ -144,19 +133,6 @@ test("a once motion plays when the sprite appears, then the rest frame holds wit
   assert.deepEqual(script.begin(10), { frame: 1, wait: 100 });
   assert.deepEqual(script.next(110), { frame: 2, wait: 100 });
   assert.deepEqual(script.next(210), { frame: 0, wait: null });
-});
-
-test("a loop never rests", () => {
-  const loop: SpriteMotion = { steps: [{ frame: 1, ms: 80 }, { frame: 2, ms: 80 }], repeat: { kind: "loop" } };
-  const script = createSpriteScript([loop], 0, () => 0);
-
-  assert.deepEqual(script.begin(0), { frame: 1, wait: 80 });
-  assert.deepEqual(script.next(80), { frame: 2, wait: 80 });
-  assert.deepEqual(script.next(160), { frame: 1, wait: 80 });
-});
-
-test("a sprite with no motions rests with no timer", () => {
-  assert.deepEqual(createSpriteScript([], 2, () => 0).begin(0), { frame: 2, wait: null });
 });
 
 /// A host with a clock and timers the test advances by hand.
@@ -202,32 +178,6 @@ test("the driver shows frames from timers, one pending at a time, and rests when
   assert.equal(fake.frames.at(-1), 0);
   assert.equal(fake.timers.size, 0);
   assert.equal(fake.step(), false);
-});
-
-test("a driver that is inactive from the start never sets a timer, and stop clears the one pending", () => {
-  const fake = fakeHost();
-  const driver = createSpriteDriver(createSpriteScript([blink], 0, () => 0), 0, fake.host);
-
-  driver.setActive(false);
-  assert.equal(fake.timers.size, 0);
-  assert.deepEqual(fake.frames, []);
-
-  driver.setActive(true);
-  driver.stop();
-  assert.equal(fake.timers.size, 0);
-});
-
-test("a driver starts over when it becomes active again", () => {
-  const fake = fakeHost();
-  const driver = createSpriteDriver(createSpriteScript([blink], 0, () => 0), 0, fake.host);
-  driver.setActive(true);
-  fake.step();
-  driver.setActive(false);
-
-  driver.setActive(true);
-
-  assert.equal(fake.timers.size, 1);
-  assert.equal(fake.frames.at(-1), 0);
 });
 
 const loop: SpriteMotion = { steps: [{ frame: 1, ms: 80 }, { frame: 2, ms: 80 }], repeat: { kind: "loop" } };

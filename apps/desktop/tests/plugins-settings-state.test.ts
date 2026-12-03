@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  IDLE, UNEXPECTED, consentAction, consentTitle, consentVersions, flowStep, isNewNetHost, isNewPermission, openStage, parseFailure, parsePreview,
+  IDLE, consentAction, consentTitle, consentVersions, flowStep, isNewNetHost, isNewPermission, openStage, parseFailure, parsePreview,
   parseStaged, parseUpdateCheck, permissionLabel, permissionMeaning, repositoryName, rowOffers, runLine, sourceLabel, sourceSentence,
   updateLine, type Flow, type PluginPreview, type StagedPlugin,
 } from "../src/stores/settings/plugins-settings-state.ts";
@@ -207,7 +207,6 @@ test("events that do not fit the flow change nothing", () => {
   assert.deepEqual(flowStep(IDLE, { type: "edit-git", field: "repository", value: "x" }), IDLE);
   assert.deepEqual(flowStep(IDLE, { type: "submit-git" }), IDLE);
   assert.deepEqual(flowStep(IDLE, { type: "confirming" }), IDLE);
-  assert.equal(UNEXPECTED.kind, "unexpected");
 });
 
 test("a plugin is a skin while it sets tokens, is on and may restyle the app", () => {

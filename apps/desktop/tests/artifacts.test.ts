@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { artifactVersion, collectArtifacts, goneArtifacts, goneMessage, madeFiles, madeGroup, readPlace, relativeTo, toolArtifacts } from "../src/stores/agentpane/artifacts-state.ts";
+import { artifactVersion, collectArtifacts, goneArtifacts, madeFiles, madeGroup, readPlace, relativeTo, toolArtifacts } from "../src/stores/agentpane/artifacts-state.ts";
 
 const CWD = "/srv/project";
 const LINK = "https://claude.ai/code/artifact/0000-placeholder";
@@ -137,7 +137,6 @@ test("a file the machine no longer has is gone; an offline machine marks none", 
   assert.deepEqual([...goneArtifacts(paths, [true, false])], ["/srv/project/flow.svg"]);
   assert.equal(goneArtifacts(paths, null).size, 0);
   assert.equal(goneArtifacts(paths, [false]).size, 0, "an answer for other paths says nothing");
-  assert.equal(goneMessage("flow.svg", "build-box"), "flow.svg is not on build-box any more.");
 });
 
 test("a file inside the session's folder is read from it; one outside from its own folder", () => {

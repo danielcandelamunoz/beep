@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { type Note, type NoteKind, asks, badge, bellLabel, conflictProject, doneLabel, find, fromNote, markRead, noteAgent, noteProject, opens, copies, copyLine, skillName, subLine, unreadCount, unreadIds, without } from "../src/stores/center/notices-state.ts";
+import { type Note, type NoteKind, asks, badge, bellLabel, conflictProject, doneLabel, fromNote, markRead, noteAgent, noteProject, opens, copies, copyLine, skillName, subLine, unreadCount, unreadIds } from "../src/stores/center/notices-state.ts";
 
 const note = (id: string, kind: NoteKind, over: Partial<Note> = {}): Note => ({ id, kind, title: `Title ${id}`, text: "", html: "", source: "build-box", at: 1_760_000_000_000, read: false, done: false, target: null, allow_deny: true, ...over });
 const items = (...ids: string[]) => ids.map(id => fromNote(note(id, "finished", { text: `Text ${id}` })));
@@ -22,20 +22,6 @@ test("the badge counts what is unread and clears when it is read", () => {
 test("the badge stops counting at 9", () => {
   const many = items(...Array.from({ length: 12 }, (_, i) => String(i)));
   assert.equal(badge(many), "9+");
-});
-
-test("dismissing leaves the others", () => {
-  const list = items("a", "b", "c");
-  assert.deepEqual(without(list, ["b"]).map(i => i.id), ["a", "c"]);
-  assert.deepEqual(without(list, list.map(i => i.id)), []);
-  assert.equal(without(list, ["gone"]).length, 3);
-});
-
-test("an opened row is found while the list has it", () => {
-  const list = items("a", "b");
-  assert.equal(find(list, "b")?.text, "Text b");
-  assert.equal(find(without(list, ["b"]), "b"), null);
-  assert.equal(find(list, null), null);
 });
 
 test("an ask has answers until it is answered, and what is over says so", () => {

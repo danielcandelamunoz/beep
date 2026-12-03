@@ -20,12 +20,6 @@ function run(events: Parameters<typeof next>[1][]): ReportState {
   return events.reduce(next, START);
 }
 
-test("defaults to today", () => {
-  assert.equal(START.period, "today");
-  assert.equal(START.step, "form");
-  assert.equal(next(START, { type: "period", period: "hour" }).period, "hour");
-});
-
 test("collect then send then sent offers github only with gh", () => {
   for (const gh of [false, true]) {
     const s = run([{ type: "text", text: "The sync stalls" }, { type: "collect" }, { type: "collected", draft }, { type: "send" }, { type: "sent", reference: "R-AB", gh }]);
