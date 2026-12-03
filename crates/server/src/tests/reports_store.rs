@@ -66,6 +66,22 @@ async fn a_failed_r2_put_does_not_log_the_signed_url() {
     }
 }
 
+#[test]
+fn r2_uploads_go_to_the_account_endpoint_path_style_and_signed() {
+    let r2 = R2::new(
+        &config(),
+        beep_proto::https::client().build().expect("a client"),
+    )
+    .expect("a valid R2 config");
+    let url = r2.upload_url("reports/mesh/abc.zip", "application/zip");
+    assert_eq!(url.host_str(), Some("account.r2.cloudflarestorage.com"));
+    assert_eq!(url.path(), "/reports/reports/mesh/abc.zip");
+    let query: Vec<String> = url.query_pairs().map(|(k, _)| k.into_owned()).collect();
+    assert!(query.iter().any(|k| k == "X-Amz-Signature"), "{url}");
+    assert!(url.as_str().contains("auto%2Fs3"), "{url}");
+    assert!(!url.as_str().contains("secret"), "{url}");
+}
+
 #[tokio::test]
 async fn a_folder_store_writes_the_object_at_its_key() {
     let dir = tempfile::tempdir().expect("a temp dir");

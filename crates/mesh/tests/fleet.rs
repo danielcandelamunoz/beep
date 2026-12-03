@@ -22,7 +22,14 @@ use beep_proto::node::{
 use iroh::{Endpoint, SecretKey, endpoint::presets, protocol::Router};
 use serde_bytes::ByteBuf;
 use std::pin::Pin;
-use std::{collections::BTreeMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    process::Command,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tempfile::TempDir;
 use tokio::time::timeout;
 #[cfg(unix)]
@@ -189,15 +196,18 @@ async fn a_closed_session_reports_its_end_on_the_stream_it_was_closed_on() {
     )
     .await
     .expect("the session attaches");
+    let asked = Instant::now();
     order(&mut attached, Request::Close {}, LIMIT)
         .await
         .expect("the node takes the close");
     ended(&mut attached, LIMIT)
         .await
         .expect("the stream says the session ended");
+    let gone = asked.elapsed();
     let listed = sessions::list(&node.client).await.expect("the list reads");
     let after = listed.iter().find(|info| info.id == id);
     assert_eq!(after.map(|info| info.state.status), Some(Status::Ended));
+    assert!(gone < Duration::from_secs(3), "ended after {gone:?}");
 }
 
 #[tokio::test]

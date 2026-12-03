@@ -98,6 +98,32 @@ fn discarding_a_draft_upload_removes_its_parts_only() {
 }
 
 #[test]
+fn attachments_have_no_file_or_aggregate_size_quota() {
+    let dir = TempDir::new().unwrap();
+    let session = owner("codex", &SessionId::from("session"));
+    let size = 6 * 1024 * 1024 * 1024;
+    let first = write_in(dir.path(), &session, "large.mp4", 0, size, b"a").unwrap();
+    let part = Path::new(&first)
+        .parent()
+        .unwrap()
+        .join(".large.mp4.beep-part");
+    File::options()
+        .write(true)
+        .open(part)
+        .unwrap()
+        .set_len(size - 1)
+        .unwrap();
+    assert_eq!(
+        write_in(dir.path(), &session, &first, size - 1, size, b"z").unwrap(),
+        first
+    );
+    assert_eq!(fs::metadata(&first).unwrap().len(), size);
+    assert!(write_in(dir.path(), &session, "other.mp4", 0, size, b"a").is_ok());
+    sweep(dir.path(), SystemTime::now() + DAY / 2, &HashSet::new()).unwrap();
+    assert_eq!(fs::metadata(&first).unwrap().len(), size);
+}
+
+#[test]
 fn only_abandoned_partial_uploads_expire() {
     let dir = TempDir::new().unwrap();
     let session = owner("codex", &SessionId::from("session"));
