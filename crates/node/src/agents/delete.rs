@@ -156,7 +156,6 @@ impl Delete {
         let attachment_id = agent_id.unwrap_or_else(|| id.clone());
         let indexed = attachment_id.clone();
         self.reopen.forget_saved(&indexed);
-        self.routines.forget(&indexed);
         spawn_blocking(move || super::uploads::remove(&attachment_agent, &attachment_id)).await??;
 
         self.sessions.remove(
@@ -165,6 +164,7 @@ impl Delete {
                 .map(|(key, _)| key.clone())
                 .collect::<Vec<_>>(),
         );
+        self.routines.forget(&indexed);
 
         for (key, _) in &records {
             self.timeline.delete_session(key);

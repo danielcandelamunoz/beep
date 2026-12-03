@@ -156,12 +156,8 @@ pub enum SessionsRequest {
     /// `Alert` replies, until the caller closes the stream: a question a
     /// session asks, a turn that ended with no prompt queued behind it, and a
     /// session that failed. Alerts that came while no stream was open wait, a
-    /// bounded few. `routines` asks for the `Routine` alerts too, which
-    /// readers from before them cannot decode.
-    FollowAlerts {
-        #[serde(default)]
-        routines: bool,
-    },
+    /// bounded few.
+    FollowAlerts {},
     /// What changed in the checkout `ask.root`.
     /// Answered with `Diff`, or `Error` saying why.
     Diff {
@@ -1048,8 +1044,6 @@ pub enum AlertKind {
     },
     /// The agent stopped on its own: it failed or exited.
     Failed { reason: String },
-    /// A routine started a turn, with the `prompt` it sent.
-    Routine { prompt: String },
 }
 
 /// The version every agent protocol shares.

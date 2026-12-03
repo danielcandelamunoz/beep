@@ -326,7 +326,7 @@ async fn stream(
         .await
         .map_err(FleetError::from)?;
     let request = match what {
-        Follows::Alerts => SessionsRequest::FollowAlerts { routines: true },
+        Follows::Alerts => SessionsRequest::FollowAlerts {},
         Follows::Runs => SessionsRequest::FollowRuns {},
     };
     tx.send(&request).await.map_err(MeshError::Link)?;

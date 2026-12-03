@@ -14,7 +14,7 @@ use super::{
 use crate::{logs::found::Agent, tags};
 use anyhow::{Context, Result};
 use beep_proto::SessionId;
-use beep_proto::node::agent::{Alert, AlertKind, SessionInfo, Status};
+use beep_proto::node::agent::{SessionInfo, Status};
 use beep_proto::watched;
 use chrono::{DateTime, Local};
 use std::{
@@ -435,7 +435,7 @@ const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
 
 impl Starter {
     /// Sends each routine its prompt when it is due, until aborted.
-    pub(crate) async fn run_routines(&self) {
+    pub(crate) async fn run_routines(&self, leaving: impl Fn(&SessionId) -> bool) {
         // The restart's own resumes come first.
         self.reopen.until_reopened().await;
 
@@ -443,7 +443,7 @@ impl Starter {
             let now = Local::now();
 
             for routine in self.routines.due(now) {
-                self.fire(routine, now).await;
+                self.fire(routine, now, &leaving).await;
             }
 
             match self.routines.next_due() {
@@ -463,7 +463,12 @@ impl Starter {
 
     /// Sends `routine`'s session its prompt, opening the session again when
     /// it ended. A routine that fails waits for its next time.
-    pub(crate) async fn fire(&self, routine: Routine, now: DateTime<Local>) {
+    pub(crate) async fn fire(
+        &self,
+        routine: Routine,
+        now: DateTime<Local>,
+        leaving: &impl Fn(&SessionId) -> bool,
+    ) {
         let live = self.sessions.get(&routine.session);
 
         if live.is_none() && self.reopen.saved(&routine.session).is_none() {
@@ -473,8 +478,12 @@ impl Starter {
             return;
         }
 
-        // A chat in a turn or on a question hears it when it is free, in its own slot.
-        if live.is_some_and(|session| watched::read(&session.live, |live| live.info.state.runs())) {
+        // A chat moving to another machine must not run here too; one in a turn
+        // or on a question hears it when it is free, in its own slot.
+        if leaving(&routine.session)
+            || live
+                .is_some_and(|session| watched::read(&session.live, |live| live.info.state.runs()))
+        {
             self.routines.postpone(&routine.id, now);
 
             return;
@@ -507,17 +516,6 @@ impl Starter {
         self.family
             .order_by_user(&session, Command::Prompt(Prompt::from(text)))
             .await?;
-
-        let info = session.info();
-        self.alerts.record(Alert {
-            session: info.id,
-            agent: routine.agent.clone(),
-            title: info.title,
-            cwd: info.cwd,
-            kind: AlertKind::Routine {
-                prompt: routine.prompt.clone(),
-            },
-        });
 
         Ok(())
     }

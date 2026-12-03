@@ -110,7 +110,7 @@ pub(super) async fn execute(
                 SessionsRequest::Watch { .. }
                     | SessionsRequest::FollowPresence {}
                     | SessionsRequest::FollowImages {}
-                    | SessionsRequest::FollowAlerts { .. }
+                    | SessionsRequest::FollowAlerts {}
                     | SessionsRequest::FollowRuns {}
                     | SessionsRequest::FollowUsage { .. }
             ) {

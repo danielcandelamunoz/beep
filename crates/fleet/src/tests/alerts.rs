@@ -224,7 +224,7 @@ impl Serves {
         }
 
         let alerts = match rx.recv::<SessionsRequest>().await {
-            Ok(Some(SessionsRequest::FollowAlerts { .. })) => true,
+            Ok(Some(SessionsRequest::FollowAlerts {})) => true,
             Ok(Some(SessionsRequest::FollowRuns {})) => false,
             _ => return,
         };

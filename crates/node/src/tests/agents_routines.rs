@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::{Agents, Begin, Parts, session::Session};
-use beep_proto::node::agent::{AlertKind, Status};
+use beep_proto::node::agent::Status;
 use beep_proto::watched;
 use chrono::Local;
 use chrono::{Datelike, TimeZone, Timelike, Weekday};
@@ -46,6 +46,12 @@ async fn until(session: &Session, done: impl FnMut(&crate::agents::live::Live) -
     .expect("the session is kept");
 }
 
+fn sent(log: &Path) -> bool {
+    std::fs::read_to_string(log)
+        .expect("the adapter's log")
+        .contains("check the logs")
+}
+
 fn prompts(log: &Path) -> usize {
     std::fs::read_to_string(log)
         .expect("the adapter's log")
@@ -78,12 +84,19 @@ async fn a_due_routine_prompts_its_session_and_reopens_an_ended_one() {
     until(&session, |live| live.info.turns == 1).await;
 
     let now = Local::now();
-    let past = u64::try_from(now.timestamp()).unwrap() - 10;
+    let at = u64::try_from(now.timestamp()).unwrap();
+    let past = at - 10;
     let due = routine(&session, Schedule::Every(Duration::from_secs(3600)), past);
     agents.routines.create(due.clone()).expect("it is kept");
     assert_eq!(agents.routines.due(now).len(), 1);
 
-    agents.starter.fire(due.clone(), now).await;
+    // A chat on its way to another machine is left alone, its slot kept.
+    agents.starter.fire(due.clone(), now, &|_| true).await;
+    assert_eq!(prompts(&log), 1, "only the chat's own prompt went");
+    let held = agents.routines.of(&session.link_name())[0].due_at;
+    assert!((at + 290..=at + 310).contains(&held), "{held}");
+
+    agents.starter.fire(due.clone(), now, &|_| false).await;
     until(&session, |live| live.info.turns == 2).await;
 
     let read = std::fs::read_to_string(&log).expect("the adapter's log");
@@ -92,19 +105,12 @@ async fn a_due_routine_prompts_its_session_and_reopens_an_ended_one() {
         read.contains("Routine a1b2c3 (every 1h) runs now"),
         "{read}"
     );
-    let alerts = agents.alerts.drain();
-    assert!(
-        alerts
-            .iter()
-            .any(|alert| matches!(alert.kind, AlertKind::Routine { .. })),
-        "{alerts:?}"
-    );
     let next = agents.routines.of(&session.link_name())[0].due_at;
     assert!(next > past + 3500, "{next}");
 
     session.close().await;
     until(&session, |live| live.status() == Status::Ended).await;
-    agents.starter.fire(due, now).await;
+    agents.starter.fire(due, now, &|_| false).await;
 
     let reopened = agents
         .sessions
@@ -208,7 +214,7 @@ async fn a_busy_chat_waits_and_a_cancelled_routine_is_not_sent() {
     let weekly = Schedule::Every(Duration::from_secs(7 * 24 * 3600));
     let busy = routine(&session, weekly, at - 10);
     agents.routines.create(busy.clone()).expect("it is kept");
-    agents.starter.fire(busy.clone(), now).await;
+    agents.starter.fire(busy.clone(), now, &|_| false).await;
 
     let held = &agents.routines.of(&session.link_name())[0];
     assert!(
@@ -216,13 +222,12 @@ async fn a_busy_chat_waits_and_a_cancelled_routine_is_not_sent() {
         "{}",
         held.due_at
     );
-    assert_eq!(prompts(&log), 1, "only the chat's own prompt went");
-    assert!(agents.alerts.drain().is_empty());
+    assert!(!sent(&log), "the routine's prompt went to a busy chat");
 
     // A routine cancelled while another fired is no longer kept: it does not run.
     assert!(agents.routines.cancel(&session.link_name(), &busy.id));
     assert!(!agents.routines.fired(&busy.id, now));
-    agents.starter.fire(busy, now).await;
-    assert_eq!(prompts(&log), 1);
+    agents.starter.fire(busy, now, &|_| false).await;
+    assert!(!sent(&log));
     agents.shutdown().await;
 }

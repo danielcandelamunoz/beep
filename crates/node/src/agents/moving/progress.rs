@@ -3,7 +3,7 @@
 //! that a session it ended is still served as running until it is done
 //! with it, and that it gave a move up.
 
-use super::saved::{Folder, Outgoing, Previous, SentTree, valid_id};
+use super::saved::{Folder, Outgoing, Phase, Previous, SentTree, valid_id};
 use crate::agents::{listings::Listings, reopen::Reopen, sessions::Sessions};
 use crate::{AsyncMutex, lock};
 use beep_proto::node::agent::{MoveEntry, MovePhase, MoveProgress};
@@ -428,6 +428,18 @@ impl Moves {
 
     pub(super) fn holds(&self, id: &SessionId) -> bool {
         lock(&self.state).held.contains(id)
+    }
+
+    /// Whether session `id` is on its way to another machine: its move runs
+    /// here, or this side ended it and waits for the target, even across a
+    /// restart.
+    pub(crate) fn leaving(&self, id: &SessionId) -> bool {
+        self.holds(id)
+            || self
+                .kept
+                .get()
+                .and_then(|folder| folder.load(id))
+                .is_some_and(|saved| matches!(saved.phase, Phase::Working | Phase::Closed))
     }
 
     /// The source gave the move of `id` up; a target that asks hears why.

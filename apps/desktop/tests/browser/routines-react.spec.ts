@@ -21,8 +21,12 @@ test("a session lists its routines above the field and cancels one", async ({ pa
   await lines.first().getByRole("button", { name: "Cancel" }).click();
   await expect.poll(() => page.evaluate(() => window.__navigation.calls().find(call => call.command === "agent_cancel_routine")?.args)).toEqual({ machineId: "build-box", session: "notice-one", id: "a1b2c3" });
 
+  await page.evaluate(() => window.__navigation.rejectOnce("agent_cancel_routine", "no such routine"));
+  await lines.nth(1).getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("alert")).toHaveText("no such routine");
+
   await page.evaluate(data => window.__navigation.publish("routines.notice-one", null, data, "build-box"), push([rows[1]]));
-  await expect(lines).toHaveCount(1);
+  await expect(lines).toHaveCount(2);
   await page.evaluate(data => window.__navigation.publish("routines.notice-one", null, data, "build-box"), push([]));
-  await expect(lines).toHaveCount(0);
+  await expect(page.locator(".ag-routines")).toHaveCount(1);
 });

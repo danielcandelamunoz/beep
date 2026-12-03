@@ -423,10 +423,11 @@ impl Agents {
     /// While the node runs: checks installed harness releases once an hour,
     /// deletes background children as they close and runs routines when due.
     pub fn start_upkeep(self: &Arc<Self>) -> tokio_util::task::AbortOnDropHandle<()> {
-        let (catalog, delete, starter) = (
+        let (catalog, delete, starter, moves) = (
             self.catalog.clone(),
             self.delete.clone(),
             self.starter.clone(),
+            self.moves.clone(),
         );
         tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
             let harness_checks = async {
@@ -443,7 +444,11 @@ impl Agents {
                     delete.delete_closed_background(closed).await;
                 }
             };
-            tokio::join!(harness_checks, background_children, starter.run_routines());
+            tokio::join!(
+                harness_checks,
+                background_children,
+                starter.run_routines(|id| moves.leaving(id))
+            );
         }))
     }
 
