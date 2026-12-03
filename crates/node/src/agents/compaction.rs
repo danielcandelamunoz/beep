@@ -89,6 +89,19 @@ impl Policy {
         u128::from(usage.used) * 100 >= u128::from(usage.size) * u128::from(percent)
     }
 
+    /// Extra tokens needed before retrying a compaction that stayed past the
+    /// threshold (stopped, failed, or a summary larger than the limit).
+    fn retry_step(self, size: u64) -> u64 {
+        let threshold = match self {
+            Self::Off => return 0,
+            Self::AtTokens(tokens) => tokens,
+            Self::At(percent) => {
+                u64::try_from(u128::from(size) * u128::from(percent) / 100).unwrap_or(u64::MAX)
+            }
+        };
+        (threshold / 10).max(1)
+    }
+
     /// The variable to add so the agent's own trigger matches, when `route`
     /// has one and the user has not set it.
     pub(super) fn env(self, route: Route, user: &BTreeMap<String, String>) -> Option<EnvVar> {
@@ -163,9 +176,12 @@ impl Route {
 pub(super) struct Compactor {
     policy: Policy,
     route: Route,
-    /// A turn ended past the threshold; `/compact` goes before any other
-    /// prompt.
-    due: bool,
+    /// The context tokens when a turn ended past the threshold; `/compact`
+    /// goes before any other prompt.
+    due: Option<u64>,
+    /// The context tokens when `/compact` was last sent, until usage drops
+    /// back below the threshold.
+    tried_at: Option<u64>,
     /// The node's `/compact` is running.
     running: bool,
     /// What the agent said while it ran: its summary.
@@ -186,7 +202,8 @@ impl Compactor {
         Self {
             policy,
             route,
-            due: false,
+            due: None,
+            tried_at: None,
             running: false,
             reply: String::new(),
             models: Vec::new(),
@@ -208,31 +225,52 @@ impl Compactor {
         }
 
         self.model = model.map(ModelId::from);
-        self.due = false;
+        self.due = None;
+        self.tried_at = None;
         true
+    }
+
+    fn active(&self) -> (Policy, Route) {
+        self.models
+            .iter()
+            .find(|rule| Some(rule.model.as_ref()) == self.model.as_ref().map(ModelId::as_ref))
+            .map(|rule| (Policy::from(Some(rule.compact)), Route::Advertised))
+            .unwrap_or((self.policy, self.route))
     }
 
     /// A turn the user asked for ended.
     pub(super) fn turn_ended(&mut self, end: TurnEnd<'_>) {
-        let override_policy = self
-            .models
-            .iter()
-            .find(|rule| Some(rule.model.as_ref()) == self.model.as_ref().map(ModelId::as_ref))
-            .map(|rule| Policy::from(Some(rule.compact)));
-        let (policy, route) = override_policy.map_or((self.policy, self.route), |policy| {
-            (policy, Route::Advertised)
-        });
-        self.due = policy.due(end.usage) && route.takes_compact(policy, end.commands);
+        let (policy, route) = self.active();
+        if !policy.due(end.usage) {
+            self.due = None;
+            if end.usage.is_some() {
+                self.tried_at = None;
+            }
+            return;
+        }
+
+        let Some(usage) = end.usage else {
+            self.due = None;
+            return;
+        };
+        let ready = self
+            .tried_at
+            .is_none_or(|tried| usage.used >= tried.saturating_add(policy.retry_step(usage.size)));
+        self.due = (ready && route.takes_compact(policy, end.commands)).then_some(usage.used);
     }
 
     /// Whether to send `/compact` now, before any other prompt: never while
     /// a question waits or a compaction already runs. True marks it sent.
     pub(super) fn start(&mut self, question_open: bool) -> bool {
-        if !self.due || self.running || question_open {
+        if self.running || question_open {
             return false;
         }
 
-        self.due = false;
+        let Some(used) = self.due.take() else {
+            return false;
+        };
+
+        self.tried_at = Some(used);
         self.running = true;
         true
     }
@@ -253,8 +291,11 @@ impl Compactor {
 
     /// The node's `/compact` finished, however it went. Returns what the
     /// agent said meanwhile.
-    pub(super) fn finished(&mut self) -> String {
+    pub(super) fn finished(&mut self, usage: Option<AgentContext>) -> String {
         self.running = false;
+        if usage.is_some_and(|u| !self.active().0.due(Some(u))) {
+            self.tried_at = None;
+        }
         std::mem::take(&mut self.reply)
     }
 }

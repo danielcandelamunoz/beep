@@ -36,10 +36,39 @@ fn at_the_threshold_it_compacts_once_before_the_next_prompt() {
     );
     assert!(compactor.start(false));
     assert!(!compactor.start(false), "once");
-    compactor.finished();
+    compactor.finished(None);
     assert!(
         !compactor.start(false),
         "not again until a turn ends past it"
+    );
+}
+
+#[test]
+fn a_cancelled_or_failed_compaction_waits_for_more_growth_before_retrying() {
+    let mut compactor = Compactor::new(route("claude"), Policy::AtTokens(400_000));
+    let cmds = commands(&["compact"]);
+
+    ended(&mut compactor, usage(402_000, 1_000_000), &cmds);
+    assert!(compactor.start(false));
+    compactor.finished(None);
+
+    ended(&mut compactor, usage(403_000, 1_000_000), &cmds);
+    assert!(!compactor.start(false), "not after a small follow-up turn");
+
+    ended(&mut compactor, usage(441_999, 1_000_000), &cmds);
+    assert!(!compactor.start(false), "still within the 10% retry step");
+
+    ended(&mut compactor, usage(442_000, 1_000_000), &cmds);
+    assert!(
+        compactor.start(false),
+        "retries once 10% more tokens accrue"
+    );
+    compactor.finished(usage(70_000, 1_000_000));
+
+    ended(&mut compactor, usage(400_000, 1_000_000), &cmds);
+    assert!(
+        compactor.start(false),
+        "a compaction that dropped below the limit clears the backoff"
     );
 }
 

@@ -973,8 +973,14 @@ test("agent with commands running and messages queued", async ({ page }) => {
 
 test("agent compacting after its reply, with a command running", async ({ page }) => {
   const tasks = [{ id: "task-0", name: "npm run dev", description: "npm run dev", state: "running", can_stop: true, output_file: null, summary: null, entry: null }];
-  await openAgent(page, { agent_view: { ...agentView, usage: sessionUsage, session: { ...session, doing: "Compacting the conversation" } }, agent_tasks: tasks });
+  const entries = [
+    ...transcript.slice(0, -1),
+    { kind: "thought", text: "Checking the query string.", ms: 3000 },
+    transcript[transcript.length - 1],
+  ];
+  await openAgent(page, { agent_view: { ...agentView, entries, usage: sessionUsage, session: { ...session, doing: "Compacting the conversation" } }, agent_tasks: tasks });
   await expect(page.getByText("Compacting the conversation")).toBeVisible();
+  await expect(page.getByText("Checking the query string.")).toHaveCount(0);
   await expect(page.getByText(/Waiting for/)).toHaveCount(0);
 });
 

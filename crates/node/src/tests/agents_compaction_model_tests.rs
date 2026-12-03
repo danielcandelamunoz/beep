@@ -39,7 +39,7 @@ fn model_rules_follow_switches_and_revert_to_harness_setting() {
             commands: &commands,
         });
         assert_eq!(compactor.start(false), due, "{model}");
-        compactor.finished();
+        compactor.finished(None);
     }
     compactor.turn_ended(TurnEnd {
         usage: Some(AgentContext {

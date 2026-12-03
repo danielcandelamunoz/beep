@@ -786,10 +786,11 @@ function turnUnits(p: AgentPage, news: boolean): Unit[] {
     if (newest != null) newestStep = newest;
     // What the agent thinks or does now, on one dim line, unless the
     // newest step says it already.
-    // Use the last thought only while it is the latest step.
-    const thought = running && lastStep != null && entry(lastStep).kind === "thought" ? lastStep : undefined;
+    // Use the last thought only while it is still arriving.
+    const thought = running ? liveAt : null;
     const status = s.doing?.split("\n")[0].trim() ?? "";
-    const doing = (thought != null ? thoughtLine(entry(thought).text) : "") || status;
+    const stopping = status === "Stopping" || status === "Taking your message";
+    const doing = (!stopping && thought != null ? thoughtLine(entry(thought).text) : "") || status;
     if (running) thinking = liveAt != null || status === "Thinking";
     return () => {
       const work = turnSections(p.entries, t, p.earlier).flatMap<TranscriptRow>(section => {

@@ -224,3 +224,27 @@ test("a log the node writes again from the start does not take the old log's tur
   drawAgentBody();
   assert.ok(Date.now() - since() < 60_000, "a turn after it is timed from when it came");
 });
+
+test("a finished thought or Stopping never hides the session's live status", () => {
+  globalThis.getSelection = () => null;
+  globalThis.getComputedStyle = () => ({ rowGap: "0" }) as CSSStyleDeclaration;
+  const id = "compacting-after-thought";
+  const page: AgentPage = {
+    session: { machine_id: "m1", machine_name: "build-box", id, agent: "claude", cwd: "/srv/project", status: "working", doing: "Compacting the conversation", external: false, question: null },
+    entries: [{ kind: "user", text: "Does it save threads?" },
+      { kind: "thought", text: "Checking OpenUI storage", ms: 3000 },
+      { kind: "agent", text: "Yes, on the server." }],
+    earlier: 0, plan: [], error: null, queued: 0, turns: 1, usage: null,
+  };
+  Object.assign(AG, { open: { machine_id: "m1", agent: "claude", session: id }, page, child: null });
+  showSessionBody();
+  drawAgentBody();
+  assert.ok(bar.querySelector(".dlive")?.textContent.includes("Compacting the conversation"));
+  assert.ok(!bar.querySelector(".dlive")?.textContent.includes("Checking OpenUI storage"));
+
+  page.entries = [{ kind: "user", text: "Stop now" }, { kind: "thought", text: "Still thinking", ms: null }];
+  page.session.doing = "Stopping";
+  drawAgentBody();
+  assert.ok(bar.querySelector(".dlive")?.textContent.includes("Stopping"));
+  assert.ok(!bar.querySelector(".dlive")?.textContent.includes("Still thinking"));
+});

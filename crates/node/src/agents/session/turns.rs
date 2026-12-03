@@ -36,6 +36,9 @@ impl Actor {
     /// the agent `stop_within` to end it before the node stops the agent.
     pub(super) fn stop_due(&mut self) {
         let Some(turn) = &mut self.turn else {
+            if self.compactor.running() {
+                self.show_stopping(Stopping::User);
+            }
             return;
         };
 
@@ -575,7 +578,8 @@ impl Actor {
         cx: &ConnectionTo<Agent>,
         result: Result<PromptResponse, agent_client_protocol::Error>,
     ) {
-        let reply = self.compactor.finished();
+        let usage = watched::read_sent(&self.live, |live| live.info.context);
+        let reply = self.compactor.finished(usage);
         let tokens = result.as_ref().map(turn_tokens).unwrap_or_default();
         self.live.send_modify(|live| live.spent(tokens));
         let entry = match result {
