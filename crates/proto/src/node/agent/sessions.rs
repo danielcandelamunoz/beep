@@ -156,8 +156,12 @@ pub enum SessionsRequest {
     /// `Alert` replies, until the caller closes the stream: a question a
     /// session asks, a turn that ended with no prompt queued behind it, and a
     /// session that failed. Alerts that came while no stream was open wait, a
-    /// bounded few.
-    FollowAlerts {},
+    /// bounded few. `routines` asks for the `Routine` alerts too, which
+    /// readers from before them cannot decode.
+    FollowAlerts {
+        #[serde(default)]
+        routines: bool,
+    },
     /// What changed in the checkout `ask.root`.
     /// Answered with `Diff`, or `Error` saying why.
     Diff {

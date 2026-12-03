@@ -8,7 +8,10 @@ use beep_proto::node::agent::RoutineView;
 use beep_proto::node::events::Topic;
 use beep_proto::{RoutineId, SessionId};
 use chrono::{DateTime, Local, TimeZone};
-use croner::Cron;
+use croner::{
+    Cron,
+    parser::{CronParser, Seconds, Year},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fmt,
@@ -37,6 +40,21 @@ pub(crate) enum Schedule {
     Cron(String),
 }
 
+/// The longest interval of an `every` schedule.
+const MAX_EVERY: Duration = Duration::from_secs(366 * 24 * 60 * 60);
+
+/// How long a routine waits when its chat is busy.
+pub(super) const BUSY_WAIT: u64 = 5 * 60;
+
+/// A 5-field cron expression: no seconds and no year.
+fn parser(text: &str) -> Result<Cron, croner::errors::CronError> {
+    CronParser::builder()
+        .seconds(Seconds::Disallowed)
+        .year(Year::Disallowed)
+        .build()
+        .parse(text)
+}
+
 impl Schedule {
     /// The schedule `every` or `cron` asks for; exactly one is given.
     pub(crate) fn parse(every: Option<&str>, cron: Option<&str>) -> Result<Self, String> {
@@ -45,16 +63,19 @@ impl Schedule {
                 let every = humantime::parse_duration(every.trim())
                     .map_err(|e| format!("every does not fit: {e}"))?;
 
-                if every < MIN_EVERY {
-                    return Err("every is at least 1m.".to_owned());
+                if every < MIN_EVERY || every > MAX_EVERY {
+                    return Err("every is between 1m and 366d.".to_owned());
                 }
 
                 Ok(Self::Every(Duration::from_secs(every.as_secs())))
             }
             (None, Some(cron)) => {
                 let cron = cron.trim();
-                cron.parse::<Cron>()
-                    .map_err(|e| format!("cron does not fit: {e}"))?;
+                let parsed = parser(cron).map_err(|e| format!("cron does not fit: {e}"))?;
+
+                if parsed.find_next_occurrence(&Local::now(), false).is_err() {
+                    return Err("cron never runs.".to_owned());
+                }
 
                 Ok(Self::Cron(cron.to_owned()))
             }
@@ -64,17 +85,17 @@ impl Schedule {
 
     /// Unix seconds of the next run after `now`.
     pub(crate) fn next_after(&self, now: DateTime<Local>) -> u64 {
-        let at = match self {
-            Self::Every(every) => now + *every,
-            Self::Cron(cron) => cron
-                .parse::<Cron>()
+        let at = u64::try_from(now.timestamp()).unwrap_or_default();
+
+        match self {
+            Self::Every(every) => at.saturating_add(every.as_secs()),
+            Self::Cron(cron) => parser(cron)
                 .ok()
                 .and_then(|cron| cron.find_next_occurrence(&now, false).ok())
-                // A stored expression that no longer parses runs daily.
-                .unwrap_or_else(|| now + Duration::from_secs(24 * 60 * 60)),
-        };
-
-        u64::try_from(at.timestamp()).unwrap_or_default()
+                .and_then(|next| u64::try_from(next.timestamp()).ok())
+                // A stored expression that no longer works runs daily.
+                .unwrap_or_else(|| at.saturating_add(24 * 60 * 60)),
+        }
     }
 }
 
@@ -212,11 +233,23 @@ impl Routines {
         });
     }
 
-    /// Moves routine `id` to its next run after `now`.
-    pub(crate) fn fired(&self, id: &RoutineId, now: DateTime<Local>) {
+    /// Moves routine `id` to its next run after `now`; whether it is still kept.
+    pub(crate) fn fired(&self, id: &RoutineId, now: DateTime<Local>) -> bool {
         self.change(|kept| {
             let routine = kept.iter_mut().find(|routine| routine.id == *id)?;
             routine.due_at = routine.schedule.next_after(now);
+
+            Some(routine.session.clone())
+        })
+    }
+
+    /// Holds routine `id` back until `BUSY_WAIT` after `now`, keeping its next slot.
+    pub(crate) fn postpone(&self, id: &RoutineId, now: DateTime<Local>) {
+        let later = u64::try_from(now.timestamp()).unwrap_or_default() + BUSY_WAIT;
+
+        self.change(|kept| {
+            let routine = kept.iter_mut().find(|routine| routine.id == *id)?;
+            routine.due_at = later;
 
             Some(routine.session.clone())
         });

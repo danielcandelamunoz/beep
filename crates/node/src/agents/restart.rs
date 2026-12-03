@@ -464,14 +464,24 @@ impl Starter {
     /// Sends `routine`'s session its prompt, opening the session again when
     /// it ended. A routine that fails waits for its next time.
     pub(crate) async fn fire(&self, routine: Routine, now: DateTime<Local>) {
-        self.routines.fired(&routine.id, now);
+        let live = self.sessions.get(&routine.session);
 
-        if self.sessions.get(&routine.session).is_none()
-            && self.reopen.saved(&routine.session).is_none()
-        {
+        if live.is_none() && self.reopen.saved(&routine.session).is_none() {
             log::info!("routine {} dropped: its session is gone", routine.id);
             self.routines.forget(&routine.session);
 
+            return;
+        }
+
+        // A chat in a turn or on a question hears it when it is free, in its own slot.
+        if live.is_some_and(|session| watched::read(&session.live, |live| live.info.state.runs())) {
+            self.routines.postpone(&routine.id, now);
+
+            return;
+        }
+
+        // Moved first, so a failing run never loops; gone when cancelled meanwhile.
+        if !self.routines.fired(&routine.id, now) {
             return;
         }
 

@@ -111,7 +111,7 @@ fn watch_slow(request: &SessionsRequest, caller: EndpointId) -> Option<AbortOnDr
     let what = match request {
         SessionsRequest::Watch { .. }
         | SessionsRequest::FollowPresence {}
-        | SessionsRequest::FollowAlerts {}
+        | SessionsRequest::FollowAlerts { .. }
         | SessionsRequest::FollowRuns {}
         | SessionsRequest::FollowIndex { .. }
         | SessionsRequest::FollowUsage { .. } => return None,
@@ -224,17 +224,22 @@ pub async fn serve_sessions(
                 .stream(super::presence_stream::follow(tx, rx, &agents))
                 .await;
         }
-        SessionsRequest::FollowAlerts {} => {
+        SessionsRequest::FollowAlerts { routines } => {
             return trace
                 .stream(send_alerts(tx, rx, &agents.alerts, caller, |alert| {
-                    SessionsReply::Alert { alert }
+                    (routines
+                        || !matches!(
+                            alert.kind,
+                            beep_proto::node::agent::AlertKind::Routine { .. }
+                        ))
+                    .then_some(SessionsReply::Alert { alert })
                 }))
                 .await;
         }
         SessionsRequest::FollowRuns {} => {
             return trace
                 .stream(send_alerts(tx, rx, &agents.ci.runs, caller, |news| {
-                    SessionsReply::Run { news }
+                    Some(SessionsReply::Run { news })
                 }))
                 .await;
         }
@@ -1007,14 +1012,16 @@ async fn send_alerts<T: Clone>(
     mut rx: LinkRx,
     alerts: &AlertHub<T>,
     caller: EndpointId,
-    reply: impl Fn(T) -> SessionsReply,
+    reply: impl Fn(T) -> Option<SessionsReply>,
 ) -> Result<()> {
     let follow = alerts.follow(caller);
 
     loop {
         tokio::select! {
             alert = follow.next() => {
-                tx.send(&reply(alert)).await?;
+                if let Some(reply) = reply(alert) {
+                    tx.send(&reply).await?;
+                }
                 follow.sent();
             }
             // The caller sends nothing more; anything is its goodbye.

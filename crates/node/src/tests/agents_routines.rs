@@ -17,6 +17,7 @@ while read -r line; do
   case "$line" in
     *'"session/new"'*) reply '{"sessionId":"held-1"}' ;;
     *'"session/load"'*) reply '{}' ;;
+    *'"text":"hold'*) ;;
     *'"session/prompt"'*) reply '{"stopReason":"end_turn"}' ;;
     *'"method"'*'"id"'*|*'"id"'*'"method"'*) reply '{}' ;;
   esac
@@ -170,5 +171,58 @@ fn a_cron_schedule_runs_at_the_next_local_time() {
     assert_eq!(next.weekday(), Weekday::Mon);
     assert_eq!((next.hour(), next.minute()), (9, 0));
     assert!(Schedule::parse(Some("30s"), None).is_err());
+    assert!(Schedule::parse(Some("400d"), None).is_err());
+    assert!(Schedule::parse(None, Some("* * * * * *")).is_err());
+    assert!(Schedule::parse(None, Some("0 0 30 2 *")).is_err());
     assert!(Schedule::parse(Some("5h"), Some("0 9 * * *")).is_err());
+}
+
+#[tokio::test]
+async fn a_busy_chat_waits_and_a_cancelled_routine_is_not_sent() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let log = dir.path().join("log");
+    let kind = crate::agents::tests::script("fake", ADAPTER, &log);
+    let agents = Agents::new(Parts {
+        kinds: vec![kind.clone()],
+        ..Parts::default()
+    });
+    let session = agents
+        .starter
+        .start(
+            &kind,
+            Some(&dir.path().to_string_lossy()),
+            Begin {
+                prompt: Some("hold".into()),
+                ..Begin::default()
+            },
+        )
+        .await
+        .expect("the session starts");
+    until(&session, |live| {
+        live.status() == Status::Working && live.agent_session.is_some()
+    })
+    .await;
+
+    let now = Local::now();
+    let at = u64::try_from(now.timestamp()).unwrap();
+    let weekly = Schedule::Every(Duration::from_secs(7 * 24 * 3600));
+    let busy = routine(&session, weekly, at - 10);
+    agents.routines.create(busy.clone()).expect("it is kept");
+    agents.starter.fire(busy.clone(), now).await;
+
+    let held = &agents.routines.of(&session.link_name())[0];
+    assert!(
+        (at + 290..=at + 310).contains(&held.due_at),
+        "{}",
+        held.due_at
+    );
+    assert_eq!(prompts(&log), 1, "only the chat's own prompt went");
+    assert!(agents.alerts.drain().is_empty());
+
+    // A routine cancelled while another fired is no longer kept: it does not run.
+    assert!(agents.routines.cancel(&session.link_name(), &busy.id));
+    assert!(!agents.routines.fired(&busy.id, now));
+    agents.starter.fire(busy, now).await;
+    assert_eq!(prompts(&log), 1);
+    agents.shutdown().await;
 }
