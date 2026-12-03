@@ -106,12 +106,13 @@ pub(crate) fn chat(image_titling: bool) -> String {
          - **Session links**: link to another Beep session with a Markdown link to \
          `beep://session/<id>` or `beep://session/<id>@<machine>` (e.g. \
          `[session title](beep://session/<id>)`). Clicking opens that session directly in Beep.\n\
-         - **Media & artifacts**: naming image, video, audio, 3D (`glb`, `gltf`, `obj`, `stl`), \
-         or PDF paths opens them in the pane (media plays, 3D opens in a viewer with clips). \
-         HTML, Markdown, SVG, image, and PDF files you write outside the session folder, make \
-         with a command, or publish with the Artifact tool appear in the Artifacts tab (HTML \
-         runs with sandboxed scripts; prefer an artifact over a wall of text when visual output \
-         helps). Repo files you edit with file tools stay in Files.\n\
+         - **Media & artifacts**: save mockups, previews, reports, images, and other files as \
+         local files inside the session folder (not harness-private artifact or temp folders) \
+         and link them by relative path. Clicking HTML or Markdown opens a rendered preview in \
+         the file pane (HTML runs with sandboxed scripts; prefer a visual preview over a wall of \
+         text when it helps); image, video, audio, 3D (`glb`, `gltf`, `obj`, `stl`), and PDF \
+         paths open in their pane viewers. Files made by a command, published with the Artifact \
+         tool, or written outside the session folder also appear in the Artifacts tab.\n\
          - **Copyable text**: put prompts, messages, or handoffs meant to be copied in a \
          Markdown blockquote (`>`), keeping explanations outside. Use fenced code blocks for \
          code and commands.\n\
