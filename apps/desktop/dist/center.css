@@ -1091,7 +1091,9 @@ html[data-phone] .side-collapsed .cc-side { padding-inline: 0 }
 .bd-review .cc-sec { min-height: var(--ctl-h) }
 .bd-review .cc-panel { padding: 4px }
 .bd-deck { display: grid; align-content: start; gap: 12px; min-height: 232px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--surface) 82%, transparent) }
+.bd-deck.expanded { min-height: 320px; padding: 18px 20px; gap: 14px }
 .bd-deck > .acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px }
+.bd-deck .bd-deck-expand { width: 24px; padding: 0; color: var(--muted) }
 .bd-deck kbd { margin-left: 7px }
 .bd-deck > .bar { height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--fg) 9%, transparent) }
 .bd-deck > .bar > i { display: block; height: 100%; border-radius: 1px; background: var(--accent) }
@@ -1099,10 +1101,18 @@ html[data-phone] .side-collapsed .cc-side { padding-inline: 0 }
 .bd-deck-end { display: inline-flex; align-items: center; gap: 8px }
 .bd-deck .rail-diff { display: inline-flex; gap: 5px; font: 11px var(--mono) }
 .bd-deck > b { font-size: 16px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere }
+.bd-deck.expanded > b { font-size: 18px; line-height: 25px }
+.bd-deck-title { all: unset; font: inherit; color: inherit; cursor: default }
+.bd-deck-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm) }
 .bd-deck > .reply { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 13.5px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere }
+.bd-deck > .reply-full { max-height: 48vh; overflow-y: auto; font-size: 14px; line-height: 1.6; color: color-mix(in srgb, var(--fg) 88%, var(--muted)); overflow-wrap: anywhere }
+.bd-deck-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); font: 11px var(--mono); color: var(--dim) }
+.bd-deck-foot > span { display: inline-flex; align-items: center; gap: 6px }
 .bd-deck .rail-reply { font: inherit; color: inherit }
 .bd-reply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px }
+.bd-deck.expanded .bd-reply { align-items: flex-end }
 .bd-reply > input { flex: 1 1 160px; min-width: 0; min-height: var(--ctl-h); padding: 0 8px; font-size: 12.5px }
+.bd-reply > .bd-reply-area { flex: 1 1 220px; min-width: 0; min-height: 52px; max-height: 160px; padding: 7px 9px; font: 13px/1.45 var(--body); resize: vertical }
 .bd-reply > .cc-err { flex: 1 0 100% }
 
 /* Split session tab inside PaneDock. */
@@ -1134,10 +1144,10 @@ html[data-phone] .side-collapsed .cc-side { padding-inline: 0 }
 .bd-lane > h4 button { all: unset; cursor: default }
 .bd-lane > h4 button:focus-visible { color: var(--fg) }
 .bd-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--surface) 82%, transparent); cursor: default; min-width: 0 }
-:is(.bd-card, .bd-deck):focus-visible { border-color: var(--muted); outline: 0 }
+:is(.bd-card, .bd-deck:not(.expanded)):focus-visible { border-color: var(--muted); outline: 0 }
 @media (hover: hover) and (pointer: fine) {
-  .bd-lane > h4 button:hover { color: var(--fg) }
-  :is(.bd-card, .bd-deck):hover { border-color: var(--muted); outline: 0 }
+  .bd-lane > h4 button:hover, .bd-deck .bd-deck-expand:hover { color: var(--fg) }
+  :is(.bd-card, .bd-deck:not(.expanded)):hover { border-color: var(--muted); outline: 0 }
 }
 .bd-card > b { font-weight: 500; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .bd-card .sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); min-width: 0 }

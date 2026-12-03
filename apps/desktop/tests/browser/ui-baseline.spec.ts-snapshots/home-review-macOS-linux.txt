@@ -141,6 +141,8 @@ body.cbody
                         kbd "←"
                       button.dbtn.small [type="button"] "Next"
                         kbd "→"
+                      button.bd-deck-expand.dbtn.ibtn.quiet.small [aria-expanded="false" aria-label="Expand card" title="Expand (E)" type="button"]
+                        svg [fill="none" height="13" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="13"]
                     div.bar [aria-hidden="true"]
                       i style(width)
                     div.meta

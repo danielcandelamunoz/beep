@@ -574,23 +574,23 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dchat.kid { margin-left: calc(var(--depth, 1) * 22px); width: calc(100% - var(--depth, 1) * 22px); border-left: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 }
 .dsubrow .mk { height: 20px; display: grid; place-items: center } .dsubrow .mk .dspin { width: 11px; height: 11px }
 :is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res { padding: 0 8px 6px 32px; white-space: pre-wrap; overflow-wrap: anywhere }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md { display: block; min-width: 0; max-width: 100%; white-space: normal; line-height: 1.55 }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md > :first-child { margin-top: 0 }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md > :last-child { margin-bottom: 0 }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md :is(p, ul, ol, pre, blockquote, table) { margin: 0 0 8px }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md :is(ul, ol) { display: block; min-width: 0; padding-left: 20px }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md li { min-width: 0; white-space: normal; overflow-wrap: anywhere }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md li > :is(ul, ol) { margin-bottom: 0 }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md :is(h1, h2) { font-size: 13.5px; font-weight: 600; margin: 10px 0 4px; color: var(--fg) }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md :is(h3, h4, h5, h6) { font-size: 13px; font-weight: 600; margin: 8px 0 2px; color: var(--fg) }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md strong { font-weight: 600; color: var(--fg) }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md :not(pre) > code { font-family: var(--mono); font-size: 11.5px; background: var(--elev); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md pre { font-family: var(--mono); font-size: 12px; line-height: 18px }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md pre code { font-family: inherit; border: 0; padding: 0; background: none }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md a { color: var(--accent); overflow-wrap: anywhere }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md blockquote { padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted) }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0 10px; width: 100% }
-:is(.dsubgrp, .agpview.subs, .ag-steps .subs) .res.md img { max-width: 100%; height: auto }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md { display: block; min-width: 0; max-width: 100%; white-space: normal; line-height: 1.55 }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md > :first-child { margin-top: 0 }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md > :last-child { margin-bottom: 0 }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md :is(p, ul, ol, pre, blockquote, table) { margin: 0 0 8px }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md :is(ul, ol) { display: block; min-width: 0; padding-left: 20px }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md li { min-width: 0; white-space: normal; overflow-wrap: anywhere }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md li > :is(ul, ol) { margin-bottom: 0 }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md :is(h1, h2) { font-size: 13.5px; font-weight: 600; margin: 10px 0 4px; color: var(--fg) }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md :is(h3, h4, h5, h6) { font-size: 13px; font-weight: 600; margin: 8px 0 2px; color: var(--fg) }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md strong { font-weight: 600; color: var(--fg) }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md :not(pre) > code { font-family: var(--mono); font-size: 11.5px; background: var(--elev); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md pre { font-family: var(--mono); font-size: 12px; line-height: 18px }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md pre code { font-family: inherit; border: 0; padding: 0; background: none }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md a { color: var(--accent); overflow-wrap: anywhere }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md blockquote { padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted) }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0 10px; width: 100% }
+:is(.dsubgrp, .agpview.subs, .ag-steps .subs, .bd-deck) .res.md img { max-width: 100%; height: auto }
 .dsubrow .t { display: grid; min-width: 0; line-height: 20px }
 .dsubrow .t b { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .dsubrow .t small { font-size: 11.5px; line-height: 16px; color: var(--muted) }

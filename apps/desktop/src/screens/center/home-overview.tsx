@@ -1,8 +1,11 @@
-import { Fragment, useEffect, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import type { AgentEntry, AgentPage } from "../../stores/agents/agents-state.ts";
 import { closeSession, sessionVisible, visibleRunning } from "../../stores/agents/closing.ts";
+import { openOf, where } from "../../stores/agents/conversation-state.ts";
 import { moveLabel } from "../../stores/agents/move-store.ts";
 import { runningLineAt } from "../../stores/agents/place.ts";
 import { agentName, byRecent, projectOf, runningKey, runningLine, type RunningAgent } from "../../stores/agents/running-state.ts";
+import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
 import { Board, Card, CardRow, type BoardCard } from "./lanes-view.tsx";
 import { LANES, STRETCHES, byLane, endedToday, laneOf, stretchOf } from "../../stores/center/lanes-state.ts";
 import { sessionMenu } from "../../parts/session/sessionmenu.ts";
@@ -21,10 +24,11 @@ import { projectWindowProps } from "../../parts/project/projectops.ts";
 import { HomeAssistant } from "./home-assistant.tsx";
 import { state } from "../../stores/center/state.ts";
 import { go, openFromMain } from "../../parts/center/nav.ts";
-import { formatAgo, reason } from "../../ui/format.ts";
+import { formatAgo, linkified, reason } from "../../ui/format.ts";
 import { conflicted, invoke, openUrl } from "../../ui/tauri.ts";
 import { machinesReach } from "../../parts/machines/machine-state.ts";
-import { Button, LineRow, Section, SectionHead, EmptyPanel, onRowKey } from "../../ui/kit.tsx";
+import { Button, LineRow, NO_AUTO, Section, SectionHead, EmptyPanel, Spinner, onRowKey } from "../../ui/kit.tsx";
+import { useRichHtml } from "../../ui/openui.tsx";
 import { Segmented } from "../../ui/aria-kit.tsx";
 import { Dropdown } from "../../ui/dropdown.tsx";
 import { setHeroCard, withMove } from "../../ui/motion.ts";
@@ -173,6 +177,7 @@ function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMa
   const [order, setOrder] = useState(readOrder);
   const [project, setProject] = useState(ALL_PROJECTS);
   const [picked, setPicked] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const changeOrder = (next: Order) => { setOrder(next); try { localStorage.setItem(ORDER_KEY, next); } catch { /* kept for this launch only */ } };
 
   const lanes = byLane(cards), now = Date.now();
@@ -183,16 +188,18 @@ function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMa
   const at = Math.max(0, idle.findIndex(card => card.key === picked)), inHand = idle.at(at) ?? null;
   const step = (by: number) => setPicked(idle.at((at + by) % idle.length)?.key ?? null);
   const open = (card: BoardCard) => { setHeroCard(null); withMove("open", card.open); };
-  useArrowKeys(step);
+  const toggleExpand = () => setExpanded(on => !on);
+  const collapse = () => setExpanded(false);
+  useReviewKeys(step, expanded, toggleExpand, collapse);
 
   const running = !!lanes.working.length && <div><SectionHead title="Running" count={lanes.working.length}/><div className="bd-runs">{lanes.working.map(card => <Card key={card.key} card={card} open={() => open(card)}/>)}</div></div>;
   if (!inHand) return running;
   const stretches = order === "oldest" ? [...STRETCHES].reverse() : STRETCHES;
   const stretchOfCard = (card: BoardCard) => { const row = rows.get(card.key); return stretchOf(row ? row.last_activity || row.started_at : now, now); };
 
-  return <div className="bd-review">
+  return <div className={`bd-review${expanded ? " expanded" : ""}`}>
     <div className="bd-side">
-      <div><SectionHead title={`${at + 1} of ${idle.length}`}/><Deck key={inHand.key} card={inHand} row={rows.get(inHand.key) ?? null} done={(at + 1) / idle.length} open={() => open(inHand)} step={step}/></div>
+      <div><SectionHead title={`${at + 1} of ${idle.length}`}/><Deck key={inHand.key} card={inHand} row={rows.get(inHand.key) ?? null} done={(at + 1) / idle.length} expanded={expanded} toggleExpand={toggleExpand} open={() => open(inHand)} step={step}/></div>
       {running}
     </div>
     <div>
@@ -209,14 +216,51 @@ function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMa
   </div>;
 }
 
+/// The last agent message in a session's transcript entries, if any.
+function lastAgentEntry(entries: readonly AgentEntry[]): AgentEntry | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].kind === "agent") return entries[i];
+  }
+  return null;
+}
+
+/// Loads the full last agent reply when the deck card is expanded, reusing any cached transcript first.
+function useExpandedReply(row: RunningAgent | null, expanded: boolean): { entry: AgentEntry | null; loading: boolean } {
+  const key = row ? transcriptKey(openOf(row)) : null;
+  const cached = key ? lastAgentEntry(transcripts.peek(key)?.page.entries ?? []) : null;
+  const [loaded, setLoaded] = useState<{ key: string; entry: AgentEntry | null } | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!expanded || !row || !key) { setLoading(false); return; }
+    let active = true;
+    setLoading(true);
+    invoke<AgentPage>("agent_view", { ...where(openOf(row)), last: 12 })
+      .then(page => { if (active) setLoaded({ key, entry: lastAgentEntry(page.entries) }); })
+      .catch(() => { /* falls back to the card snippet */ })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [expanded, key, row?.last_activity]);
+
+  const entry = loaded && loaded.key === key ? loaded.entry : cached;
+  return { entry, loading: expanded && loading && !entry };
+}
+
+function ExpandedReply({ entry, fallback }: { entry: AgentEntry | null; fallback: ReactNode }) {
+  const html = useRichHtml(entry ? (entry.html || linkified(entry.text)) : "");
+  return entry ? <div className="reply-full res md">{html}</div> : <div className="reply-full">{fallback}</div>;
+}
+
 /// The idle session in hand, which a click opens: how far down the list it is, its line
-/// changes and last reply, Close, and an inline quick-reply field.
-function Deck({ card, row, done, open, step }: { card: BoardCard; row: RunningAgent | null; done: number; open(): void; step(by: number): void }) {
+/// changes and last reply, Close, expand/collapse, and an inline quick-reply field.
+function Deck({ card, row, done, expanded, toggleExpand, open, step }: { card: BoardCard; row: RunningAgent | null; done: number; expanded: boolean; toggleExpand(): void; open(): void; step(by: number): void }) {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [replyError, setReplyError] = useState("");
-  // A step stays off the card, which would open the session.
+  const fullReply = useExpandedReply(row, expanded);
+  // A step or expand stays off the card, which would open the session.
   const stepBy = (by: number) => (event: MouseEvent) => { event.stopPropagation(); step(by); };
+  const onToggleExpand = (event: MouseEvent) => { event.stopPropagation(); toggleExpand(); };
   const canManage = !!row && !row.external && row.status !== "ended";
 
   const close = (event: MouseEvent) => {
@@ -224,9 +268,7 @@ function Deck({ card, row, done, open, step }: { card: BoardCard; row: RunningAg
     if (row) closeSession(row).catch(error => console.warn("close:", error));
   };
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const sendReply = () => {
     const text = reply.trim();
     if (!row || !text || sending) return;
     setSending(true);
@@ -237,15 +279,44 @@ function Deck({ card, row, done, open, step }: { card: BoardCard; row: RunningAg
       .finally(() => setSending(false));
   };
 
-  return <div className="bd-deck" role="button" tabIndex={0} onClick={open} onKeyDown={onRowKey(open)}>
-    <div className="acts">{canManage && <Button look="quiet" small className="bd-deck-close" onClick={close}>Close</Button>}<Button small onClick={stepBy(-1)}>Back<kbd>←</kbd></Button><Button small onClick={stepBy(1)}>Next<kbd>→</kbd></Button></div>
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    sendReply();
+  };
+
+  const onReplyKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      sendReply();
+    }
+  };
+
+  const cardInteractive = expanded ? {} : { role: "button" as const, tabIndex: 0, onClick: open, onKeyDown: onRowKey(open) };
+
+  return <div className={`bd-deck${expanded ? " expanded" : ""}`} {...cardInteractive}>
+    <div className="acts">
+      {canManage && <Button look="quiet" small className="bd-deck-close" onClick={close}>Close</Button>}
+      <Button small onClick={stepBy(-1)}>Back<kbd>←</kbd></Button>
+      <Button small onClick={stepBy(1)}>Next<kbd>→</kbd></Button>
+      <Button look="quiet" small className="ibtn bd-deck-expand" aria-label={expanded ? "Collapse card" : "Expand card"} aria-expanded={expanded} title={expanded ? "Collapse (Esc)" : "Expand (E)"} onClick={onToggleExpand}>
+        <Icon name={expanded ? "collapse" : "expand"} size={13}/>
+      </Button>
+    </div>
     <div className="bar" aria-hidden><i style={{ width: `${done * 100}%` }}/></div>
     <div className="meta"><ProjectTag card={card}/><span className="bd-deck-end">{row && <LineCounts changes={row.changes}/>}<span>{card.foot}</span></span></div>
-    <b>{card.title}</b>
-    {row && <div className="reply">{workLine(row)}</div>}
-    {canManage && <form className="bd-reply" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onSubmit={submit}>
-      <input className="ip-field" type="text" autoComplete="off" autoCorrect="off" placeholder={`Reply to ${agentName(row.agent)}…`} aria-label="Quick reply" value={reply} disabled={sending}
-        onChange={event => { setReply(event.currentTarget.value); if (replyError) setReplyError(""); }} />
+    <b>{expanded ? <button type="button" className="bd-deck-title" onClick={open}>{card.title}</button> : card.title}</b>
+    {row && (expanded ? <ExpandedReply entry={fullReply.entry} fallback={workLine(row)}/> : <div className="reply">{workLine(row)}</div>)}
+    {expanded && <div className="bd-deck-foot">
+      <span>{fullReply.loading ? <><Spinner/> Loading full reply…</> : row ? `Last reply · ${agentName(row.agent)}` : null}</span>
+      <Button look="quiet" small onClick={open}><Icon name="openWindow" size={12}/>Open session</Button>
+    </div>}
+    {canManage && <form className="bd-reply" onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); }} onSubmit={submit}>
+      {expanded
+        ? <textarea className="ip-field bd-reply-area" rows={2} {...NO_AUTO} placeholder={`Reply to ${agentName(row.agent)}…`} aria-label="Quick reply" value={reply} disabled={sending}
+            onChange={event => { setReply(event.currentTarget.value); if (replyError) setReplyError(""); }} onKeyDown={onReplyKey} />
+        : <input className="ip-field" type="text" autoComplete="off" autoCorrect="off" placeholder={`Reply to ${agentName(row.agent)}…`} aria-label="Quick reply" value={reply} disabled={sending}
+            onChange={event => { setReply(event.currentTarget.value); if (replyError) setReplyError(""); }} />}
       <Button look="primary" small type="submit" disabled={sending || !reply.trim()}>Send</Button>
       {replyError && <span className="cc-err">{replyError}</span>}
     </form>}
@@ -257,15 +328,27 @@ function ProjectTag({ card }: { card: BoardCard }) {
   return <span className="bd-tag">{card.color !== null && <span className="pj-swatch" style={{ "--c": card.color } as CSSProperties}/>}<span className="bd-tag-name">{card.project}</span></span>;
 }
 
-/// The left and right arrows step back and on while the review shows and nothing else takes them.
-function useArrowKeys(step: (by: number) => void) {
+/// Left/Right arrows step back and on, `E` toggles expand, and `Escape` collapses the deck card.
+function useReviewKeys(step: (by: number) => void, expanded: boolean, toggleExpand: () => void, collapse: () => void) {
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || dialogOpen() || !document.querySelector(".bd-review")?.checkVisibility()) return;
+      if (event.key === "Escape" && expanded && !event.shiftKey) {
+        event.preventDefault();
+        collapse();
+        return;
+      }
       const target = event.target instanceof HTMLElement ? event.target : null;
-      // A field, a menu or a group of options moves its own caret or choice with the arrows.
+      // A field, a menu or a group of options takes its own keys.
       const taken = !!target && (target.isContentEditable || !!target.closest("input, textarea, select, [role=menu], [role=radiogroup], [role=tablist], [role=listbox]"));
-      if (!by || taken || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || dialogOpen() || !document.querySelector(".bd-review")?.checkVisibility()) return;
+      if (taken) return;
+      if (!event.shiftKey && (event.key === "e" || event.key === "E")) {
+        event.preventDefault();
+        toggleExpand();
+        return;
+      }
+      const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!by || event.shiftKey) return;
 
       event.preventDefault();
       step(by);

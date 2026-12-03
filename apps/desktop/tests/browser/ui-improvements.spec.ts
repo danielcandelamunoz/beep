@@ -34,6 +34,74 @@ test("Home Review deck shows diff counts, sends quick replies, and closes sessio
   await expect(deck).toBeHidden();
 });
 
+test("Home Review deck expands inline wide, loads the full last reply, and collapses on Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const first = {
+    kind: "agent", machine_id: machineId, machine_name: machineId, id: "idle-one", agent: "codex",
+    title: "Refactor token parser", cwd: project.folder, status: "idle", doing: null,
+    reply_html: "Short preview snippet that cuts off", changes: { additions: 12, deletions: 4 },
+    started_at: 1_000, last_activity: 3_000, external: false, question: null,
+  };
+  const second = {
+    kind: "agent", machine_id: machineId, machine_name: machineId, id: "idle-two", agent: "claude",
+    title: "Tighten cache eviction", cwd: project.folder, status: "idle", doing: null,
+    reply_html: "Second short preview", changes: null,
+    started_at: 1_000, last_activity: 2_000, external: false, question: null,
+  };
+  const viewOne = {
+    session: first, plan: [], error: null, earlier: 0, queued: 0, queued_messages: [], turns: 1, usage: null,
+    entries: [
+      { kind: "user", text: "Check the parser" },
+      { kind: "agent", text: "Full reply one", html: "<p>Full reply with <code>parser.rs</code> details and benchmarks.</p>" },
+    ],
+  };
+  const viewTwo = {
+    session: second, plan: [], error: null, earlier: 0, queued: 0, queued_messages: [], turns: 1, usage: null,
+    entries: [
+      { kind: "agent", text: "Full reply two", html: "<p>Eviction cap lowered and verified across 40k entries.</p>" },
+    ],
+  };
+  await openDesktop(page, false, {
+    center_home: { machines: [machine], projects: [project], running: [first, second], needs_you: [] },
+    agent_views: { "idle-one": viewOne, "idle-two": viewTwo },
+    agent_steer: [],
+  });
+  await page.getByRole("radio", { name: "Review" }).click();
+
+  const deck = page.locator(".bd-deck");
+  const narrowBox = await deck.boundingBox();
+  expect(narrowBox).not.toBeNull();
+  expect(await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_view").length)).toBe(0);
+
+  await deck.getByRole("button", { name: "Expand card" }).click();
+  await expect(deck).toHaveClass(/expanded/);
+  await expect(deck.locator(".reply-full")).toContainText("Full reply with parser.rs details and benchmarks.");
+  const wideBox = await deck.boundingBox();
+  expect(wideBox).not.toBeNull();
+  expect(wideBox!.width).toBeGreaterThan(narrowBox!.width + 200);
+
+  // Stepping keeps expanded mode and loads the next session's full reply.
+  await deck.getByRole("button", { name: "Next" }).click();
+  await expect(deck).toHaveClass(/expanded/);
+  await expect(deck.locator(".reply-full")).toContainText("Eviction cap lowered and verified across 40k entries.");
+
+  // Expanded quick reply uses a textarea and submits on Enter.
+  const area = deck.locator("textarea.bd-reply-area");
+  await area.fill("Ship it");
+  await area.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_steer").map(c => c.args))).toEqual([
+    expect.objectContaining({ machineId, session: "idle-two", steer: { prompt: { text: "Ship it" } } }),
+  ]);
+
+  // Escape collapses back to the side-by-side layout, and E expands again.
+  await page.keyboard.press("Escape");
+  await expect(deck).not.toHaveClass(/expanded/);
+  await page.keyboard.press("e");
+  await expect(deck).toHaveClass(/expanded/);
+  await deck.getByRole("button", { name: "Collapse card" }).click();
+  await expect(deck).not.toHaveClass(/expanded/);
+});
+
 test("palette runs new navigation and shortcut actions", async ({ page }) => {
   const index = {
     actions: [
