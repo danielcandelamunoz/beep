@@ -1,0 +1,18 @@
+//! Routines: prompts a session sends itself on a schedule, kept by the
+//! node that runs it.
+
+use crate::{RoutineId, SessionId};
+use serde::{Deserialize, Serialize};
+
+/// One routine of a session, as `SessionsRequest::Routines` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineView {
+    pub id: RoutineId,
+    pub session: SessionId,
+    pub prompt: String,
+    /// The schedule in words, such as `every 5h`.
+    pub schedule: String,
+    /// Unix seconds of the next run.
+    pub next: u64,
+    pub created_at: u64,
+}

@@ -1,0 +1,174 @@
+use super::*;
+use crate::agents::{Agents, Begin, Parts, session::Session};
+use beep_proto::node::agent::{AlertKind, Status};
+use beep_proto::watched;
+use chrono::Local;
+use chrono::{Datelike, TimeZone, Timelike, Weekday};
+use std::{path::Path, time::Duration};
+use tokio::time::timeout;
+
+/// An ACP adapter in shell that logs each line it reads to `$1`, names
+/// its session, can load it and ends every prompt at once.
+const ADAPTER: &str = r#"
+read -r line; log "$1"
+reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
+while read -r line; do
+  log "$1"
+  case "$line" in
+    *'"session/new"'*) reply '{"sessionId":"held-1"}' ;;
+    *'"session/load"'*) reply '{}' ;;
+    *'"session/prompt"'*) reply '{"stopReason":"end_turn"}' ;;
+    *'"method"'*'"id"'*|*'"id"'*'"method"'*) reply '{}' ;;
+  esac
+done
+"#;
+
+fn routine(session: &Session, schedule: Schedule, due_at: u64) -> Routine {
+    Routine {
+        id: RoutineId::new("a1b2c3"),
+        session: session.link_name(),
+        agent: session.agent.clone(),
+        prompt: "check the logs".to_owned(),
+        schedule,
+        due_at,
+        created_at: 0,
+    }
+}
+
+async fn until(session: &Session, done: impl FnMut(&crate::agents::live::Live) -> bool) {
+    timeout(
+        Duration::from_secs(20),
+        watched::wait_for(&mut session.live.clone(), done),
+    )
+    .await
+    .expect("the session got there in time")
+    .expect("the session is kept");
+}
+
+fn prompts(log: &Path) -> usize {
+    std::fs::read_to_string(log)
+        .expect("the adapter's log")
+        .matches(r#""method":"session/prompt""#)
+        .count()
+}
+
+#[tokio::test]
+async fn a_due_routine_prompts_its_session_and_reopens_an_ended_one() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let log = dir.path().join("log");
+    let kind = crate::agents::tests::script("fake", ADAPTER, &log);
+    let agents = Agents::new(Parts {
+        kinds: vec![kind.clone()],
+        node_dir: Some(dir.path().to_path_buf()),
+        ..Parts::default()
+    });
+    let session = agents
+        .starter
+        .start(
+            &kind,
+            Some(&dir.path().to_string_lossy()),
+            Begin {
+                prompt: Some("hello".into()),
+                ..Begin::default()
+            },
+        )
+        .await
+        .expect("the session starts");
+    until(&session, |live| live.info.turns == 1).await;
+
+    let now = Local::now();
+    let past = u64::try_from(now.timestamp()).unwrap() - 10;
+    let due = routine(&session, Schedule::Every(Duration::from_secs(3600)), past);
+    agents.routines.create(due.clone()).expect("it is kept");
+    assert_eq!(agents.routines.due(now).len(), 1);
+
+    agents.starter.fire(due.clone(), now).await;
+    until(&session, |live| live.info.turns == 2).await;
+
+    let read = std::fs::read_to_string(&log).expect("the adapter's log");
+    assert!(read.contains("check the logs"), "{read}");
+    assert!(
+        read.contains("Routine a1b2c3 (every 1h) runs now"),
+        "{read}"
+    );
+    let alerts = agents.alerts.drain();
+    assert!(
+        alerts
+            .iter()
+            .any(|alert| matches!(alert.kind, AlertKind::Routine { .. })),
+        "{alerts:?}"
+    );
+    let next = agents.routines.of(&session.link_name())[0].due_at;
+    assert!(next > past + 3500, "{next}");
+
+    session.close().await;
+    until(&session, |live| live.status() == Status::Ended).await;
+    agents.starter.fire(due, now).await;
+
+    let reopened = agents
+        .sessions
+        .get(&session.link_name())
+        .expect("the session is back");
+    until(&reopened, |live| live.info.turns >= 1).await;
+    let read = std::fs::read_to_string(&log).expect("the adapter's log");
+    assert!(read.contains(r#""method":"session/load""#), "{read}");
+    assert_eq!(prompts(&log), 3);
+    agents.shutdown().await;
+}
+
+#[tokio::test]
+async fn routines_survive_a_restart_and_a_missed_run_fires_once() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let events = crate::events::Hub::default();
+    let routines = Routines::open(Some(dir.path()), events.clone());
+    let session = SessionId::new("held-1");
+    let hour = Schedule::Every(Duration::from_secs(3600));
+    let now = Local::now();
+    let at = u64::try_from(now.timestamp()).unwrap();
+    let new = |id: &str, due_at: u64| Routine {
+        id: RoutineId::new(id),
+        session: session.clone(),
+        agent: "fake".to_owned(),
+        prompt: "again".to_owned(),
+        schedule: hour.clone(),
+        due_at,
+        created_at: 0,
+    };
+
+    // Two hours missed, one hour ahead, and one cancelled.
+    routines.create(new("missed", at - 7200)).unwrap();
+    routines.create(new("ahead", at + 3600)).unwrap();
+    routines.create(new("gone", at - 5)).unwrap();
+    assert!(routines.cancel(&session, &RoutineId::new("gone")));
+    drop(routines);
+
+    let routines = Routines::open(Some(dir.path()), events);
+    assert_eq!(routines.of(&session).len(), 2);
+    let due = routines.due(now);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].id, RoutineId::new("missed"));
+
+    routines.fired(&due[0].id, now);
+    assert!(routines.due(now).is_empty());
+    let saved = std::fs::read_to_string(dir.path().join("routines.json")).unwrap();
+    assert!(saved.contains(&(at + 3600).to_string()), "{saved}");
+
+    routines.forget(&session);
+    assert!(routines.of(&session).is_empty());
+}
+
+#[test]
+fn a_cron_schedule_runs_at_the_next_local_time() {
+    let schedule = Schedule::parse(None, Some("0 9 * * mon")).expect("it parses");
+    // A Wednesday.
+    let now = Local.with_ymd_and_hms(2026, 12, 2, 12, 0, 0).unwrap();
+    let next = schedule.next_after(now);
+    let next = Local
+        .timestamp_opt(i64::try_from(next).unwrap(), 0)
+        .unwrap();
+
+    assert_eq!(next.weekday(), Weekday::Mon);
+    assert_eq!((next.hour(), next.minute()), (9, 0));
+    assert!(Schedule::parse(Some("30s"), None).is_err());
+    assert!(Schedule::parse(Some("5h"), Some("0 9 * * *")).is_err());
+}

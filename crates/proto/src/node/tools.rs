@@ -118,6 +118,8 @@ pub enum Tool {
     /// What this mesh's apps ask of its teams: `TeamAppArgs`. A node sends
     /// what only a team's gateway knows or may send on to that gateway.
     TeamApp,
+    /// Schedules prompts the calling session sends itself, on its own node.
+    Routine,
     /// A tool a newer node calls that this one does not know.
     #[serde(other)]
     Unknown,

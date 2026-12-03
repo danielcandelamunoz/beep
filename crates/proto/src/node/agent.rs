@@ -21,6 +21,7 @@ mod external;
 mod follow;
 mod models;
 mod review;
+mod routine;
 mod session;
 mod sessions;
 
@@ -29,5 +30,6 @@ pub use external::*;
 pub use follow::*;
 pub use models::*;
 pub use review::*;
+pub use routine::*;
 pub use session::*;
 pub use sessions::*;

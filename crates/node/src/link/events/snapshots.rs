@@ -301,6 +301,18 @@ impl Snapshots {
             ))
         }));
 
+        wanted.extend(topics_named(topics, "routines").filter_map(|topic| {
+            let session = topic.key().filter(|_| !topic.is_pattern())?;
+            let request = SessionsRequest::Routines {
+                session: Into::<SessionId>::into(session),
+            };
+
+            Some((
+                topic.clone(),
+                Projected::Read(Read::Sessions(Box::new(request))),
+            ))
+        }));
+
         // A topic naming one task gets that task alone.
         for topic in topics {
             if let Some(id) = numbered(topic, "process-output") {
@@ -809,12 +821,13 @@ fn named(value: Value, touched: Touched) -> Value {
 
 /// The names `replace` gives a source of their own. An exact topic of any other name is a
 /// plugin's, and a name missing here would be overwritten by `Projected::Plugin`.
-const PROJECTED: [&str; 18] = [
+const PROJECTED: [&str; 19] = [
     "files",
     "agents",
     "agent",
     "agent-log",
     "processes",
+    "routines",
     "process-output",
     "terminals",
     "terminal-output",

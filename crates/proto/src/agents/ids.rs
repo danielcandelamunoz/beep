@@ -144,3 +144,10 @@ text_id!(ModelId);
 pub struct SessionId(String);
 
 text_id!(SessionId);
+
+/// A routine's identifier: six hex characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RoutineId(String);
+
+text_id!(RoutineId);

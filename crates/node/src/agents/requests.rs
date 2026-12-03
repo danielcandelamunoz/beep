@@ -618,6 +618,23 @@ pub async fn serve_sessions(
             let (turns, more) = agents.timeline.query(before, since, limit);
             SessionsReply::Timeline { turns, more }
         }
+        SessionsRequest::Routines { session } => SessionsReply::Routines {
+            routines: agents
+                .routines
+                .of(&session)
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        },
+        SessionsRequest::CancelRoutine { session, id } => {
+            if agents.routines.cancel(&session, &id) {
+                SessionsReply::RoutineCancelled {}
+            } else {
+                SessionsReply::Error {
+                    message: "no such routine".to_owned(),
+                }
+            }
+        }
         other => SessionsReply::Error {
             message: format!("this node does not serve {other:?}"),
         },

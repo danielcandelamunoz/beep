@@ -24,6 +24,7 @@ host = [
     "dep:beep-report",
     "dep:blake3",
     "dep:chrono",
+    "dep:croner",
     "dep:diffy",
     "dep:dirs",
     "dep:dunce",
@@ -115,6 +116,7 @@ beep-proto.workspace = true
 beep-report = { workspace = true, optional = true }
 blake3 = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
+croner = { workspace = true, optional = true }
 clap = { workspace = true, features = ["derive", "env"], optional = true }
 diffy = { workspace = true, optional = true }
 dirs = { workspace = true, optional = true }

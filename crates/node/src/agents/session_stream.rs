@@ -59,30 +59,20 @@ pub(crate) async fn send_session(
     id: &SessionId,
     request: Request,
 ) -> Result<SessionInfo, String> {
-    let found = agents
-        .sessions
-        .get(id)
-        .filter(|session| session.agent == agent);
     let message = matches!(
         request,
         Request::Prompt { .. } | Request::PromptImages { .. } | Request::Steer { .. }
     );
-    let ended = found
-        .as_ref()
-        .is_none_or(|session| matches!(session.info().state.status, Status::Ended));
 
     // A message to a session that ended opens it again first.
-    let session = match found {
-        _ if message && ended => {
-            let kind = agents.catalog.kind_or_refusal(agent)?;
-            agents
-                .starter
-                .resume(&kind, id, None, None)
-                .await
-                .map_err(|e| format!("{e:#}"))?
-        }
-        Some(session) => session,
-        None => return Err("session is no longer on the machine".to_owned()),
+    let session = if message {
+        agents.starter.open_for_message(agent, id).await?
+    } else {
+        agents
+            .sessions
+            .get(id)
+            .filter(|session| session.agent == agent)
+            .ok_or("session is no longer on the machine")?
     };
 
     if matches!(request, Request::Close {}) {

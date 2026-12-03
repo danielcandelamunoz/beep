@@ -9,8 +9,8 @@ use crate::{
     },
 };
 use beep_mesh::MeshError;
-use beep_proto::SessionId;
 use beep_proto::node::agent::{SESSIONS_PROTOCOL, SessionsReply, SessionsRequest};
+use beep_proto::{RoutineId, SessionId};
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::time::{error::Elapsed, timeout};
@@ -38,6 +38,49 @@ pub async fn agent_stop_process(
         )
         .await
         .map(|_| ())
+}
+
+/// Cancels routine `id` of `session` on its machine.
+#[tauri::command]
+pub async fn agent_cancel_routine(
+    fleet: Machines<'_>,
+    machine_id: String,
+    session: SessionId,
+    id: RoutineId,
+) -> Result<()> {
+    let machine = fleet.member(&machine_id).ok_or_else(|| {
+        DesktopError::BadRequest("The session's machine is not in the mesh.".into())
+    })?;
+    let client = timeout(Duration::from_secs(3), fleet.client(machine))
+        .await
+        .map_err(|_| {
+            DesktopError::TimedOut(format!(
+                "{} did not answer in time.",
+                fleet.name_of(machine)
+            ))
+        })??;
+    let reply = client
+        .call_within::<_, SessionsReply>(
+            Duration::from_secs(5),
+            SESSIONS_PROTOCOL,
+            &SessionsRequest::CancelRoutine { session, id },
+        )
+        .await;
+    let too_old = || {
+        DesktopError::BadRequest(format!(
+            "Update beep-node on {} to cancel routines.",
+            fleet.name_of(machine)
+        ))
+    };
+
+    match reply {
+        Ok(SessionsReply::RoutineCancelled {}) => Ok(()),
+        Ok(SessionsReply::Error { message }) => Err(DesktopError::BadRequest(message)),
+        Ok(_) => Err(too_old()),
+        // A node from before it closes the stream.
+        Err(MeshError::Link(e)) if e.downcast_ref::<Elapsed>().is_none() => Err(too_old()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Ends the process running `agent`'s session `session` outside Beep, which

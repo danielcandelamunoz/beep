@@ -1158,6 +1158,8 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 /* A page a running server shows, above the field and first among its row's ports. */
 .ag-page button, .agrunningrow .t .ports a.page { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; text-decoration: none }
 .ag-page button:focus-visible { text-decoration: underline }
+/* A routine is one line, its Cancel at the end. */
+.ag-routines > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
 /* The plan is one line above the field, which opens to its steps; a step opens to its subagents. */
 .ag-plan > span:not(.ddot, .drun, .dspin) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
 .ag-plan b { margin-left: 8px; font-weight: 400; color: var(--fg) }

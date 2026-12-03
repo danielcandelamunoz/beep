@@ -747,6 +747,7 @@ dependencies = [
  "bytes",
  "chrono",
  "clap",
+ "croner",
  "diffy",
  "dirs 7.0.0",
  "dunce",
@@ -1599,6 +1600,17 @@ name = "critical-section"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
+
+[[package]]
+name = "croner"
+version = "5.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecc2cf2521b1ad228da5c87b135855eb146b4aed7a2da389afc682c540e5d515"
+dependencies = [
+ "chrono",
+ "jiff 1.0.2",
+ "serde",
+]
 
 [[package]]
 name = "crossbeam-channel"

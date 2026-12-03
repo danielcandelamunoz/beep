@@ -119,6 +119,8 @@ mod restart;
 #[cfg(feature = "host")]
 pub(crate) mod reviews;
 #[cfg(feature = "host")]
+pub(crate) mod routines;
+#[cfg(feature = "host")]
 pub(crate) mod running;
 #[cfg(feature = "host")]
 pub mod search;
@@ -240,6 +242,8 @@ pub struct Agents {
     pub(crate) transcripts: Arc<transcripts::Transcripts>,
     /// Persistent log of top-level session turns for the Timeline.
     pub(crate) timeline: Arc<timeline::TimelineLog>,
+    /// The prompts sessions send themselves on a schedule.
+    pub(crate) routines: Arc<routines::Routines>,
     /// Starts sessions and puts each in its family.
     pub(crate) starter: Arc<running::Starter>,
 }
@@ -272,6 +276,10 @@ pub struct Parts {
 impl Agents {
     pub fn new(parts: Parts) -> Self {
         let events = crate::events::Hub::default();
+        let routines = Arc::new(routines::Routines::open(
+            parts.node_dir.as_deref(),
+            events.clone(),
+        ));
         let sessions = Arc::new(sessions::Sessions::default());
         let catalog = Arc::new(catalog::Catalog::new(
             parts.kinds,
@@ -349,6 +357,7 @@ impl Agents {
             occupancy: parts.occupancy.clone(),
             search: search.clone(),
             timeline: timeline.clone(),
+            routines: routines.clone(),
         });
         let family = Arc::new(family::Family {
             sessions: sessions.clone(),
@@ -381,6 +390,7 @@ impl Agents {
             reviews: reviews.clone(),
             delete: delete.clone(),
             timeline: timeline.clone(),
+            routines: routines.clone(),
         });
 
         Self {
@@ -405,14 +415,19 @@ impl Agents {
             family,
             transcripts,
             timeline,
+            routines,
             starter,
         }
     }
 
-    /// While the node runs: checks installed harness releases once an hour
-    /// and deletes background children as they close.
+    /// While the node runs: checks installed harness releases once an hour,
+    /// deletes background children as they close and runs routines when due.
     pub fn start_upkeep(self: &Arc<Self>) -> tokio_util::task::AbortOnDropHandle<()> {
-        let (catalog, delete) = (self.catalog.clone(), self.delete.clone());
+        let (catalog, delete, starter) = (
+            self.catalog.clone(),
+            self.delete.clone(),
+            self.starter.clone(),
+        );
         tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
             let harness_checks = async {
                 let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
@@ -428,7 +443,7 @@ impl Agents {
                     delete.delete_closed_background(closed).await;
                 }
             };
-            tokio::join!(harness_checks, background_children);
+            tokio::join!(harness_checks, background_children, starter.run_routines());
         }))
     }
 

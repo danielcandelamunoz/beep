@@ -17,6 +17,7 @@ use super::{
     machine_list, projects,
     reopen::Reopen,
     reviews::kept::Reviews,
+    routines::Routines,
     session::{Begin, Start},
     sessions::Sessions,
     sessions::new_id,
@@ -57,6 +58,7 @@ pub(crate) struct Starter {
     pub(super) reviews: Arc<Reviews>,
     pub(super) delete: Arc<Delete>,
     pub(super) timeline: Arc<TimelineLog>,
+    pub(super) routines: Arc<Routines>,
 }
 
 impl Starter {

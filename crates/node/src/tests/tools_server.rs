@@ -139,7 +139,7 @@ fn request(id: i64, method: &str, params: Value) -> Value {
 }
 
 /// Every tool a session gets without API keys, in order.
-const ALL: [&str; 35] = [
+const ALL: [&str; 36] = [
     "list_machines",
     "list_projects",
     "harness_info",
@@ -174,6 +174,7 @@ const ALL: [&str; 35] = [
     "beep_logs",
     "beep_metrics",
     "beep_report",
+    "routine",
     "team_join",
 ];
 

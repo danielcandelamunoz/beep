@@ -165,6 +165,7 @@ crates/node/src/agents/processes/mod.rs | pace | sleep#1 | outside | reads the O
 crates/node/src/agents/requests.rs | send_usage | sleep#1 | outside | reads plan usage through agent CLIs every 5 min
 crates/node/src/agents/requests.rs | warn_if_slow_after | sleep#1 | deadline | logs a request that got no answer in time
 crates/node/src/agents/mod.rs | start_upkeep | interval#1 | outside | hourly check of harness releases
+crates/node/src/agents/restart.rs | run_routines | sleep_until#1 | deadline | sleeps until the next due routine, rearmed when routines change; capped at 15 min because a suspended machine's monotonic clock does not advance
 crates/node/src/agents/search/schedule.rs | next_pass | sleep_until#1 | retry | next failed session read, or a notified change
 crates/node/src/agents/search/schedule.rs | next_pass | sleep_until#2 | pace | at most one search pass per minute
 crates/node/src/agents/session/actor.rs | drive | sleep_until#1 | deadline | alerts a held turn end if subagents stay silent

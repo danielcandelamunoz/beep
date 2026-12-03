@@ -149,6 +149,10 @@ pub(super) fn tools(reviewer: bool, alone: bool, assistant: bool) -> Value {
     ]);
     tools.extend(beep());
 
+    if reviewer {
+        tools.retain(|tool| tool["name"] != "routine");
+    }
+
     if assistant {
         tools.retain(|tool| tool["name"] != REVIEW);
         tools.extend(threads());
@@ -363,6 +367,16 @@ fn beep() -> Vec<Value> {
         }, "Send a problem report about Beep with its logs and status, after asking the user. \
             period is hour, today or day. Returns its reference and, when the user picks it, the \
             GitHub issue opened with their gh." },
+        spec! { "routine", Act("Schedule a routine"), ["action"], {
+            "action": Enum(&["create", "list", "cancel"]),
+            "prompt": Desc("What this chat is told when the routine runs; create only"),
+            "every": Desc("Interval such as 5h, 90m or 2d; create only, exclusive with cron"),
+            "cron": Desc("5-field cron in the machine's local time, such as 0 9 * * mon; create only"),
+            "id": Desc("The routine to cancel"),
+        }, "Schedule a prompt for this chat: create runs it every interval or at cron times, \
+            on this machine while the chat lives here (it reopens the chat if needed and does not \
+            follow a move); list and cancel manage them. Routines survive restarts; a run missed \
+            while the machine was off happens once at start." },
         spec! { "team_join", OpenAct("Join a team"), ["ticket"], {
             "ticket": Desc("The beepteam1 invite code"),
             "machine": Machine,

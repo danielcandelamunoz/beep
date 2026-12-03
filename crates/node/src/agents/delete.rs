@@ -3,6 +3,7 @@
 use super::{
     listings::Listings,
     reopen::Reopen,
+    routines::Routines,
     search::Opener,
     session::{Session, ended_for_good},
     sessions::{self, Sessions},
@@ -44,6 +45,7 @@ pub(crate) struct Delete {
     pub(super) occupancy: Occupancy,
     pub(super) search: Arc<Opener>,
     pub(super) timeline: Arc<TimelineLog>,
+    pub(super) routines: Arc<Routines>,
 }
 
 impl Delete {
@@ -154,6 +156,7 @@ impl Delete {
         let attachment_id = agent_id.unwrap_or_else(|| id.clone());
         let indexed = attachment_id.clone();
         self.reopen.forget_saved(&indexed);
+        self.routines.forget(&indexed);
         spawn_blocking(move || super::uploads::remove(&attachment_agent, &attachment_id)).await??;
 
         self.sessions.remove(

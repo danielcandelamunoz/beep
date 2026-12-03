@@ -3,9 +3,9 @@
 
 use super::{
     Activity, Entry, ExternalSession, LiveStatus, ModelList, Question, ReviewOrder, ReviewRun,
-    SessionFolder, SessionInfo, Steer, StopReason,
+    RoutineView, SessionFolder, SessionInfo, Steer, StopReason,
 };
-use crate::SessionId;
+use crate::{RoutineId, SessionId};
 use iroh::EndpointAddr;
 use serde::{Deserialize, Serialize};
 
@@ -422,6 +422,16 @@ pub enum SessionsRequest {
         #[serde(default)]
         since: Option<u64>,
         limit: u32,
+    },
+    /// The routines of a session, by the agent's own id. Answered with
+    /// `Routines`. Older nodes refuse this request.
+    Routines {
+        session: SessionId,
+    },
+    /// Cancels routine `id` of `session`. Answered with `RoutineCancelled`.
+    CancelRoutine {
+        session: SessionId,
+        id: RoutineId,
     },
 }
 
@@ -849,6 +859,12 @@ pub enum SessionsReply {
         turns: Vec<TimelineTurn>,
         more: bool,
     },
+    /// The answer to `Routines`.
+    Routines {
+        routines: Vec<RoutineView>,
+    },
+    /// The answer to `CancelRoutine`.
+    RoutineCancelled {},
 }
 
 /// Who sent a turn's opening prompt on the Timeline.
@@ -1028,6 +1044,8 @@ pub enum AlertKind {
     },
     /// The agent stopped on its own: it failed or exited.
     Failed { reason: String },
+    /// A routine started a turn, with the `prompt` it sent.
+    Routine { prompt: String },
 }
 
 /// The version every agent protocol shares.

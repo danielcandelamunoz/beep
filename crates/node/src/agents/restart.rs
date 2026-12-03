@@ -6,21 +6,24 @@ use super::{
     acp::Prompt,
     checkout, moving,
     reopen::{OpenSession, Reopen, SavedSession},
+    routines::Routine,
     running::Starter,
     session::{CONTINUE, Command, NODE_STOPPED, Session},
     sessions::find_session,
 };
-use crate::logs::found::Agent;
+use crate::{logs::found::Agent, tags};
 use anyhow::{Context, Result};
 use beep_proto::SessionId;
-use beep_proto::node::agent::{SessionInfo, Status};
+use beep_proto::node::agent::{Alert, AlertKind, SessionInfo, Status};
 use beep_proto::watched;
+use chrono::{DateTime, Local};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
-use tokio::task::spawn_blocking;
+use tokio::{select, task::spawn_blocking, time::sleep_until};
 
 /// The first line of a resumed session's transcript.
 const RESUMED: &str = "Resumed after beep-node restarted";
@@ -424,4 +427,113 @@ fn kept_with<T: Clone>(
     let over = kept.len().saturating_sub(KEPT_SAVED);
     kept.drain(..over);
     kept.clone()
+}
+
+/// The longest the routine runner sleeps at once: a suspended machine's
+/// clock does not advance, so it looks at the wall clock again this often.
+const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
+
+impl Starter {
+    /// Sends each routine its prompt when it is due, until aborted.
+    pub(crate) async fn run_routines(&self) {
+        // The restart's own resumes come first.
+        self.reopen.until_reopened().await;
+
+        loop {
+            let now = Local::now();
+
+            for routine in self.routines.due(now) {
+                self.fire(routine, now).await;
+            }
+
+            match self.routines.next_due() {
+                None => self.routines.changed.notified().await,
+                Some(due) => {
+                    let ahead = due.saturating_sub(u64::try_from(now.timestamp()).unwrap_or(due));
+                    let wait = Duration::from_secs(ahead).min(MAX_WAIT);
+
+                    select! {
+                        () = sleep_until(tokio::time::Instant::now() + wait) => {}
+                        () = self.routines.changed.notified() => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sends `routine`'s session its prompt, opening the session again when
+    /// it ended. A routine that fails waits for its next time.
+    pub(crate) async fn fire(&self, routine: Routine, now: DateTime<Local>) {
+        self.routines.fired(&routine.id, now);
+
+        if self.sessions.get(&routine.session).is_none()
+            && self.reopen.saved(&routine.session).is_none()
+        {
+            log::info!("routine {} dropped: its session is gone", routine.id);
+            self.routines.forget(&routine.session);
+
+            return;
+        }
+
+        if let Err(e) = self.send_routine(&routine).await {
+            log::warn!("routine {} did not run: {e}", routine.id);
+        }
+    }
+
+    async fn send_routine(&self, routine: &Routine) -> Result<(), String> {
+        let session = self
+            .open_for_message(&routine.agent, &routine.session)
+            .await?;
+        // The tag is in the text: a prompt with only user parts would answer
+        // an open question of the session.
+        let text = format!(
+            "{}\n{}",
+            tags::context(&format!(
+                "Routine {} ({}) runs now. It is already scheduled: do not create it again.",
+                routine.id, routine.schedule
+            )),
+            routine.prompt
+        );
+        self.family
+            .order_by_user(&session, Command::Prompt(Prompt::from(text)))
+            .await?;
+
+        let info = session.info();
+        self.alerts.record(Alert {
+            session: info.id,
+            agent: routine.agent.clone(),
+            title: info.title,
+            cwd: info.cwd,
+            kind: AlertKind::Routine {
+                prompt: routine.prompt.clone(),
+            },
+        });
+
+        Ok(())
+    }
+
+    /// Session `id` of `agent`, opened again first when it ended or is not
+    /// here.
+    pub(super) async fn open_for_message(
+        &self,
+        agent: &str,
+        id: &SessionId,
+    ) -> Result<Arc<Session>, String> {
+        let found = self
+            .sessions
+            .get(id)
+            .filter(|session| session.agent == agent);
+
+        if let Some(session) = found
+            && !matches!(session.info().state.status, Status::Ended)
+        {
+            return Ok(session);
+        }
+
+        let kind = self.catalog.kind_or_refusal(agent)?;
+
+        self.resume(&kind, id, None, None)
+            .await
+            .map_err(|e| format!("{e:#}"))
+    }
 }

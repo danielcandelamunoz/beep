@@ -148,6 +148,7 @@ impl Alert {
                 _ => format!("Stopped: {stop_reason}"),
             },
             AlertKind::Failed { reason } => format!("Failed: {reason}"),
+            AlertKind::Routine { prompt } => format!("Routine: {prompt}"),
         };
         clip(&said)
     }

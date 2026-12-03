@@ -1,0 +1,273 @@
+//! Routines: prompts a session sends itself on a schedule. They belong to
+//! one session, live on the node that runs it, and are kept in
+//! `routines.json` in the node's folder. `Starter::run_routines`
+//! (`restart.rs`) wakes each one when it is due.
+
+use crate::{fs::note, lock};
+use beep_proto::node::agent::RoutineView;
+use beep_proto::node::events::Topic;
+use beep_proto::{RoutineId, SessionId};
+use chrono::{DateTime, Local, TimeZone};
+use croner::Cron;
+use serde::{Deserialize, Serialize};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
+use tokio::sync::Notify;
+
+/// The most routines one session keeps.
+const MAX_PER_SESSION: usize = 8;
+
+/// The longest prompt a routine sends, in characters.
+pub(crate) const MAX_PROMPT: usize = 4000;
+
+/// The shortest interval of an `every` schedule.
+const MIN_EVERY: Duration = Duration::from_secs(60);
+
+/// When a routine runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Schedule {
+    /// Every interval, counted from the last run.
+    Every(Duration),
+    /// At the times a 5-field cron expression names, in local time.
+    Cron(String),
+}
+
+impl Schedule {
+    /// The schedule `every` or `cron` asks for; exactly one is given.
+    pub(crate) fn parse(every: Option<&str>, cron: Option<&str>) -> Result<Self, String> {
+        match (every, cron) {
+            (Some(every), None) => {
+                let every = humantime::parse_duration(every.trim())
+                    .map_err(|e| format!("every does not fit: {e}"))?;
+
+                if every < MIN_EVERY {
+                    return Err("every is at least 1m.".to_owned());
+                }
+
+                Ok(Self::Every(Duration::from_secs(every.as_secs())))
+            }
+            (None, Some(cron)) => {
+                let cron = cron.trim();
+                cron.parse::<Cron>()
+                    .map_err(|e| format!("cron does not fit: {e}"))?;
+
+                Ok(Self::Cron(cron.to_owned()))
+            }
+            _ => Err("Give exactly one of every and cron.".to_owned()),
+        }
+    }
+
+    /// Unix seconds of the next run after `now`.
+    pub(crate) fn next_after(&self, now: DateTime<Local>) -> u64 {
+        let at = match self {
+            Self::Every(every) => now + *every,
+            Self::Cron(cron) => cron
+                .parse::<Cron>()
+                .ok()
+                .and_then(|cron| cron.find_next_occurrence(&now, false).ok())
+                // A stored expression that no longer parses runs daily.
+                .unwrap_or_else(|| now + Duration::from_secs(24 * 60 * 60)),
+        };
+
+        u64::try_from(at.timestamp()).unwrap_or_default()
+    }
+}
+
+impl fmt::Display for Schedule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Every(every) => write!(f, "every {}", humantime::format_duration(*every)),
+            Self::Cron(cron) => write!(f, "cron {cron}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Routine {
+    pub id: RoutineId,
+    /// The agent's own id for the session, which outlives a restart.
+    pub session: SessionId,
+    pub agent: String,
+    pub prompt: String,
+    pub schedule: Schedule,
+    /// Unix seconds of the next run.
+    pub due_at: u64,
+    pub created_at: u64,
+}
+
+impl Routine {
+    /// A routine of `session` that first runs at its schedule's next time.
+    pub(crate) fn new(
+        session: SessionId,
+        agent: String,
+        prompt: String,
+        schedule: Schedule,
+        now: DateTime<Local>,
+    ) -> Self {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+
+        Self {
+            id: RoutineId::new(&id[..6]),
+            session,
+            agent,
+            prompt,
+            due_at: schedule.next_after(now),
+            schedule,
+            created_at: u64::try_from(now.timestamp()).unwrap_or_default(),
+        }
+    }
+
+    /// The next run as the local day and time, such as `Mon 09:00`.
+    pub(crate) fn next_local(&self) -> String {
+        i64::try_from(self.due_at)
+            .ok()
+            .and_then(|at| Local.timestamp_opt(at, 0).single())
+            .map_or_else(String::new, |at| at.format("%a %H:%M").to_string())
+    }
+}
+
+impl From<Routine> for RoutineView {
+    fn from(routine: Routine) -> Self {
+        Self {
+            id: routine.id,
+            session: routine.session,
+            prompt: routine.prompt,
+            schedule: routine.schedule.to_string(),
+            next: routine.due_at,
+            created_at: routine.created_at,
+        }
+    }
+}
+
+/// The routines of this node's sessions, and the only writer of them.
+pub(crate) struct Routines {
+    kept: Mutex<Vec<Routine>>,
+    /// `routines.json` in the node's folder; none keeps them in memory only.
+    file: Option<PathBuf>,
+    events: crate::events::Hub,
+    /// Woken when the list changes, so the runner looks again.
+    pub(super) changed: Notify,
+}
+
+impl Routines {
+    pub(crate) fn open(dir: Option<&Path>, events: crate::events::Hub) -> Self {
+        let file = dir.map(|dir| dir.join("routines.json"));
+
+        Self {
+            kept: Mutex::new(file.as_deref().map(note::read).unwrap_or_default()),
+            file,
+            events,
+            changed: Notify::new(),
+        }
+    }
+
+    /// Keeps `routine`, unless its session has too many or the prompt is too long.
+    pub(crate) fn create(&self, routine: Routine) -> Result<(), String> {
+        if routine.prompt.chars().count() > MAX_PROMPT {
+            return Err(format!("The prompt is at most {MAX_PROMPT} characters."));
+        }
+
+        let mut refused = None;
+        self.change(|kept| {
+            if kept
+                .iter()
+                .filter(|kept| kept.session == routine.session)
+                .count()
+                >= MAX_PER_SESSION
+            {
+                refused = Some(format!("A chat keeps at most {MAX_PER_SESSION} routines."));
+                return None;
+            }
+            let session = routine.session.clone();
+            kept.push(routine);
+
+            Some(session)
+        });
+
+        refused.map_or(Ok(()), Err)
+    }
+
+    /// Drops routine `id` of `session`; whether it was there.
+    pub(crate) fn cancel(&self, session: &SessionId, id: &RoutineId) -> bool {
+        self.change(|kept| {
+            let before = kept.len();
+            kept.retain(|routine| !(routine.session == *session && routine.id == *id));
+
+            (kept.len() < before).then(|| session.clone())
+        })
+    }
+
+    /// Drops every routine of `session`, which was deleted or moved away.
+    pub(crate) fn forget(&self, session: &SessionId) {
+        self.change(|kept| {
+            let before = kept.len();
+            kept.retain(|routine| routine.session != *session);
+
+            (kept.len() < before).then(|| session.clone())
+        });
+    }
+
+    /// Moves routine `id` to its next run after `now`.
+    pub(crate) fn fired(&self, id: &RoutineId, now: DateTime<Local>) {
+        self.change(|kept| {
+            let routine = kept.iter_mut().find(|routine| routine.id == *id)?;
+            routine.due_at = routine.schedule.next_after(now);
+
+            Some(routine.session.clone())
+        });
+    }
+
+    pub(crate) fn of(&self, session: &SessionId) -> Vec<Routine> {
+        lock(&self.kept)
+            .iter()
+            .filter(|routine| routine.session == *session)
+            .cloned()
+            .collect()
+    }
+
+    /// The routines whose time came by `now`.
+    pub(crate) fn due(&self, now: DateTime<Local>) -> Vec<Routine> {
+        let now = u64::try_from(now.timestamp()).unwrap_or_default();
+
+        lock(&self.kept)
+            .iter()
+            .filter(|routine| routine.due_at <= now)
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn next_due(&self) -> Option<u64> {
+        lock(&self.kept).iter().map(|routine| routine.due_at).min()
+    }
+
+    /// Applies `edit`, which gives the session it changed routines of, then
+    /// writes the file and tells the followers and the runner.
+    fn change(&self, edit: impl FnOnce(&mut Vec<Routine>) -> Option<SessionId>) -> bool {
+        let mut kept = lock(&self.kept);
+        let Some(session) = edit(&mut kept) else {
+            return false;
+        };
+
+        if let Some(file) = &self.file
+            && let Err(e) = note::write_json(file, &*kept)
+        {
+            log::warn!("could not write {}: {e:#}", file.display());
+        }
+        drop(kept);
+
+        self.events
+            .changed(Topic::keyed("routines", session.to_string()));
+        self.changed.notify_one();
+
+        true
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/agents_routines.rs"]
+mod tests;
