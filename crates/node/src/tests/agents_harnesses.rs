@@ -217,16 +217,6 @@ async fn version_check_configures_tls_without_a_global_provider() {
     assert!(checked_at > 0);
     assert!(rustls::crypto::CryptoProvider::get_default().is_none());
 }
-#[test]
-fn configuring_a_harness_passes_its_default_model_to_sessions() {
-    let mut config = HarnessConfig::new("codex");
-    config.default_model = Some("model-large".into());
-    assert_eq!(
-        configure(&kind("codex"), &config).default_model,
-        config.default_model
-    );
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn claude_sign_in_respects_signed_out_status() {

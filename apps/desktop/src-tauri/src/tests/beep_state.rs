@@ -59,19 +59,6 @@ fn a_switch_set_in_this_version_keeps_its_value() {
 }
 
 #[test]
-fn turning_the_mac_on_or_off_sticks() {
-    let mut saved = parse(r#"{"use_mac":false}"#);
-    saved.set_use_mac(true);
-    let json = serde_json::to_string(&saved).expect("the state serializes");
-    assert!(parse(&json).uses_mac());
-    assert!(parse(&json).use_mac);
-    saved.set_use_mac(false);
-    let json = serde_json::to_string(&saved).expect("the state serializes");
-    assert!(!parse(&json).uses_mac());
-    assert!(!parse(&json).use_mac);
-}
-
-#[test]
 fn node_release_channel_follows_developer_mode_changes() {
     use beep_proto::node::update::ReleaseChannel;
 

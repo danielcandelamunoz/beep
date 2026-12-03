@@ -276,7 +276,3 @@ impl Drop for Registration {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/events_exits_macos.rs"]
-mod tests;

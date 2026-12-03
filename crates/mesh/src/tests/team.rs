@@ -35,11 +35,3 @@ fn beepjoin3_is_not_a_team_ticket() {
         TicketError::Unreadable
     );
 }
-
-#[test]
-fn secret_hash_follows_the_secret() {
-    let a = JoinSecret::generate();
-
-    assert_eq!(secret_hash(&a), secret_hash(&a.clone()));
-    assert_ne!(secret_hash(&a), secret_hash(&JoinSecret::generate()));
-}

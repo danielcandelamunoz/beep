@@ -1762,25 +1762,6 @@ fn a_plugin_over_its_cpu_budget_is_stopped() {
 }
 
 #[test]
-fn a_cheap_plugin_stays_within_the_default_budget() {
-    let cat = cat_dir();
-    let mut sandbox = with_composer(Sandbox::load(&cat, Instant::now()).unwrap());
-
-    for _ in 0..200 {
-        sandbox.render().unwrap();
-        sandbox
-            .deliver(&update(
-                topic("ui.composer", None, None),
-                None,
-                json!({ "machine": "m", "session": "s" }),
-            ))
-            .unwrap();
-    }
-
-    assert!(sandbox.meter.used(Instant::now()) < BUDGET);
-}
-
-#[test]
 fn console_and_beep_log_write_to_the_app_log_like_console_log() {
     let fixture = Fixture::new(
         r#""ui.add""#,

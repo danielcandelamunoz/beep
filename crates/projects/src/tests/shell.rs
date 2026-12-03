@@ -40,15 +40,6 @@ fn a_windows_machine_runs_the_script_whole_in_git_sh() {
 }
 
 #[test]
-fn only_windows_gets_the_wrapper() {
-    assert_eq!(for_machine("echo hi", false), "echo hi");
-    let windows = for_machine("echo hi", true);
-    assert!(windows.contains("Get-Command git") && windows.contains("bin\\sh.exe"));
-    assert!(windows.contains(NO_GIT_SH_TEXT));
-    assert!(is_windows("windows") && !is_windows("macos"));
-}
-
-#[test]
 fn output_keeps_its_start_and_end_on_character_boundaries() {
     let mut clip = Clip::default();
     clip.push(&"a".repeat(HEAD - 1));

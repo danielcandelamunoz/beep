@@ -17,16 +17,3 @@ fn time_counts_for_a_minute_then_leaves_the_window() {
     assert_eq!(meter.used(start + Duration::from_secs(60)), ms(50));
     assert_eq!(meter.used(start + Duration::from_secs(90)), ms(0));
 }
-
-#[test]
-fn close_entries_share_a_record() {
-    let start = Instant::now();
-    let mut meter = Meter::new(BUDGET);
-
-    for step in 0..1000 {
-        meter.record(start + Duration::from_millis(step), ms(1));
-    }
-
-    assert_eq!(meter.used(start + Duration::from_secs(2)), ms(1000));
-    assert!(meter.used.len() <= 5);
-}

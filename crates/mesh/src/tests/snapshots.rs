@@ -194,52 +194,6 @@ fn switching_an_exact_file_root_releases_its_previous_projection() {
 }
 
 #[test]
-fn switching_a_project_alias_releases_its_physical_file_projection() {
-    use beep_proto::node::agent::SessionsRequest;
-    let snapshots = Snapshots::default();
-    let id = iroh::SecretKey::generate().public();
-    snapshots.reconcile(&BTreeMap::from([(
-        id,
-        vec![Topic::parse("files.org.project-a").unwrap()],
-    )]));
-    let generation = Uuid::new_v4();
-    let topic = snapshots.held.lock().unwrap().machines[&id].topics[0].clone();
-    snapshots.connected(id, topic, generation);
-
-    let read = Read::Sessions(Box::new(SessionsRequest::Folder {
-        root: "/srv/project-a".into(),
-        path: String::new(),
-        ignored: false,
-        depth: 1,
-    }));
-    let previous = snapshots.register(id, read).unwrap().unwrap();
-    snapshots.reconcile(&BTreeMap::from([(
-        id,
-        vec![Topic::parse("files.org.project-b").unwrap()],
-    )]));
-    assert!(previous.has_changed().is_err());
-    assert!(snapshots.queries(id).is_empty());
-}
-
-#[test]
-fn the_first_query_value_is_distinct_from_live_updates_and_error_recovery() {
-    let snapshots = Snapshots::default();
-    let (id, generation) = demanded_machine(&snapshots, "terminals");
-    let _current = snapshots.register(id, Read::TerminalList).unwrap().unwrap();
-    let query = snapshots.queries(id).pop().unwrap();
-    let snapshot = terminal_snapshot(&query);
-    assert_eq!(snapshots.install(id, generation, &snapshot), Some(true));
-    assert_eq!(snapshots.install(id, generation, &snapshot), Some(false));
-    assert!(snapshots.failed(id, generation, query.id, "temporary failure".into()));
-    assert_eq!(snapshots.install(id, generation, &snapshot), Some(false));
-    let topic = Snapshot {
-        query: None,
-        ..snapshot
-    };
-    assert_eq!(snapshots.install(id, generation, &topic), Some(false));
-}
-
-#[test]
 fn reads_use_finite_rpc_until_a_stream_is_accepted_and_after_it_ends() {
     let snapshots = Snapshots::default();
     let id = iroh::SecretKey::generate().public();

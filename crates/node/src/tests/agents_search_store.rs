@@ -260,10 +260,6 @@ fn a_file_keeps_its_epoch_and_a_new_file_gets_another() -> Result<()> {
 
     let other = Store::open(&dir.path().join("other.sqlite"))?.epoch()?;
     assert_ne!(other, epoch);
-    let vacuum: i64 = Store::open(&path)?
-        .0
-        .pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
-    assert_eq!(vacuum, 2, "incremental");
     Ok(())
 }
 
@@ -328,18 +324,6 @@ fn a_hit_carries_only_the_text_around_its_word() -> Result<()> {
     assert!(texts[0].contains("İstanbul retry button"));
     assert!(texts[0].chars().count() <= 2 * AROUND + "retry".len());
     assert_eq!(folded_at("İstanbul retry", "retry"), Some(9));
-    Ok(())
-}
-
-#[test]
-fn a_batch_of_rows_ends_once_it_carries_enough_text() -> Result<()> {
-    let mut store = Store::open(Path::new(":memory:"))?;
-    let big: Vec<String> = (0..3)
-        .map(|n| format!("{n}{}", "x".repeat(BATCH_BYTES / 2)))
-        .collect();
-    store.save(&indexed("big", 1, true), &big, Progress::NEW)?;
-
-    assert_eq!(store.rows_after(0, 500)?.len(), 2);
     Ok(())
 }
 

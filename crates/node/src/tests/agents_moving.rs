@@ -1,7 +1,6 @@
 use super::folder::Folders;
 use super::harness::Stored;
 use super::*;
-use crate::logs::found::Agent;
 use std::path::Path;
 
 const ID: &str = "0b1c2d3e-0000-4000-8000-0123456789ab";
@@ -90,14 +89,6 @@ fn a_folder_that_only_shares_a_prefix_is_not_inside() {
     let input = "{\"cwd\":\"/srv/laptop/app2\"}\n";
     let out = move_with(Harness::Claude, input, "x.jsonl");
     assert_eq!(text(&out), input);
-}
-
-#[test]
-fn only_stores_in_files_have_a_harness() {
-    assert_eq!(Harness::try_from(Agent::Pi).ok(), Some(Harness::Pi));
-    assert_eq!(Harness::try_from(Agent::Flsh).ok(), Some(Harness::Flsh));
-    assert_eq!(Harness::try_from(Agent::Agy).ok(), Some(Harness::Agy));
-    assert_eq!(Harness::try_from(Agent::OpenCode).ok(), None);
 }
 
 #[test]

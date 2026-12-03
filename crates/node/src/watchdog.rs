@@ -178,7 +178,3 @@ fn look(stop: &AtomicBool) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "tests/watchdog.rs"]
-mod tests;

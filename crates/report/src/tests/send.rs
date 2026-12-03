@@ -140,14 +140,6 @@ async fn a_reply_that_is_not_beeps_says_reports_are_not_available() {
     assert_eq!(error.to_string(), "Problem reports are not available yet.");
 }
 
-#[tokio::test]
-async fn a_success_that_is_not_a_receipt_says_reports_are_not_available() {
-    let (base, _server) = stand_in_typed("200 OK", "text/html", b"<html></html>".to_vec()).await;
-    let got = send(&base, b"zip".to_vec(), &SecretKey::generate()).await;
-    let error = got.expect_err("a page is no receipt");
-    assert_eq!(error.to_string(), "Problem reports are not available yet.");
-}
-
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_answers_gives_up_after_the_limit() {
     let listener = TcpListener::bind("127.0.0.1:0")

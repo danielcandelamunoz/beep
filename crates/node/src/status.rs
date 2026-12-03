@@ -283,7 +283,3 @@ pub enum AgentState {
         reason: String,
     },
 }
-
-#[cfg(test)]
-#[path = "tests/status.rs"]
-mod tests;

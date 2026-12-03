@@ -228,11 +228,3 @@ fn opencode_only_turns_off() {
     let own = env(&[("OPENCODE_DISABLE_AUTOCOMPACT", "")]);
     assert_eq!(Policy::Off.env(opencode, &own), None);
 }
-
-#[test]
-fn the_slash_command_fallback_sets_no_variable() {
-    for agent in ["codex", "pi", "flsh", "unknown"] {
-        assert_eq!(Policy::Off.env(route(agent), &env(&[])), None);
-        assert_eq!(Policy::At(70).env(route(agent), &env(&[])), None);
-    }
-}

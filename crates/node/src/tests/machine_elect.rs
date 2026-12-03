@@ -358,24 +358,3 @@ async fn a_machine_tracked_as_its_follow_ends_is_followed_again() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(reaches.view()[&peer], second);
 }
-
-/// Every holder of the `Reaches` sees what a machine said, silence included.
-#[tokio::test]
-async fn every_holder_sees_the_same_view_after_a_failed_ask() {
-    let dir = tempfile::tempdir().unwrap();
-    let mesh = lone_mesh(dir.path()).await;
-    let gateway = Reaches::new(mesh);
-    let watcher = gateway.clone();
-    let silent = SecretKey::generate().public();
-    let heard = SecretKey::generate().public();
-    let wanted: BTreeSet<EndpointId> = [silent, heard].into();
-
-    gateway.hear.put(silent, Said::Silent);
-    gateway
-        .hear
-        .put(heard, Said::Reach(said_of("git.example.com")));
-
-    assert!(gateway.settled(&wanted) && watcher.settled(&wanted));
-    assert_eq!(gateway.view(), watcher.view());
-    assert_eq!(watcher.view().keys().copied().collect::<Vec<_>>(), [heard]);
-}

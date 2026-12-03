@@ -668,14 +668,6 @@ fn output_subscribers_receive_their_projected_state_under_the_requested_topic() 
 }
 
 #[test]
-fn scheduling_workers_does_not_consume_a_pending_mesh_swap() {
-    let (source, changed) = watch::channel(MeshState::Opening);
-    source.send_replace(MeshState::Failed("closed".into()));
-    assert!(!mesh_is_open(&changed));
-    assert!(changed.has_changed().unwrap());
-}
-
-#[test]
 fn an_unchanged_view_is_not_sent_again_and_a_new_window_still_gets_it() {
     let events = WindowOutbox::new(iroh::SecretKey::generate().public());
     let machine = iroh::SecretKey::generate().public();

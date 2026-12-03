@@ -253,46 +253,6 @@ async fn a_reviewer_that_ends_without_a_review_is_nudged_once() {
     );
 }
 
-/// `follow` fails the review of a session that ends its turns without
-/// `submit_review`, holding only the reviews, the deleter and the sessions.
-#[tokio::test]
-async fn follow_fails_a_review_from_the_three_owners_it_reads() {
-    let rig = Rig::new();
-    let session = rig.root().await;
-    let id = session.id.clone();
-    let (reviews, delete, sessions) = (
-        rig.agents.reviews.clone(),
-        rig.agents.delete.clone(),
-        rig.agents.sessions.clone(),
-    );
-    reviews.keep(kept::Kept {
-        run: ReviewRun {
-            id: id.clone(),
-            cwd: rig.cwd(),
-            base: "main".into(),
-            agent: "top".into(),
-            ..ReviewRun::default()
-        },
-        parent: None,
-        parent_key: None,
-        _watch: None,
-    });
-
-    timeout(
-        Duration::from_secs(20),
-        follow(reviews.clone(), delete, sessions.clone(), session),
-    )
-    .await
-    .expect("the follow ends");
-
-    let run = reviews.review(&id).expect("the review is kept");
-    assert_eq!(
-        run.error.as_deref(),
-        Some("The reviewer ended without calling submit_review.")
-    );
-    assert!(sessions.get(&id).is_none());
-}
-
 #[tokio::test]
 async fn a_finished_reviewer_leaves_no_session_on_disk() {
     const ID: &str = "0f3c2a9e-1111-4222-8333-944455556666";

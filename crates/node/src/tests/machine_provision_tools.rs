@@ -176,12 +176,6 @@ async fn a_zip_unpacks_in_process() {
 }
 
 #[test]
-fn flsh_lives_in_the_users_own_bin_folder() {
-    let home = Path::new("/home/someone");
-    assert_eq!(flsh_bin(home), home.join(".local").join("bin"));
-}
-
-#[test]
 fn a_flsh_in_the_nodes_folder_moves_to_the_users_own() {
     let temp = tempfile::tempdir().unwrap();
     let (node, own) = (

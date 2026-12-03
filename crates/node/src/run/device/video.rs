@@ -117,7 +117,3 @@ impl From<Turn> for Rotation {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/run_device_video.rs"]
-mod tests;

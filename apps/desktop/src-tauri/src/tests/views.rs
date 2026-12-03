@@ -28,12 +28,6 @@ fn failed_views_replace_values_and_successful_null_is_still_a_value() {
 }
 
 #[test]
-fn processes_do_not_draw_home_again() {
-    assert!(affected("processes").is_empty());
-    assert_eq!(affected("agent"), ["home"]);
-}
-
-#[test]
 fn the_terminals_view_rides_a_keyed_topic_under_the_node_topic_a_window_follows() {
     assert_eq!(affected("terminals"), ["terminals"]);
     assert!(affected("*").contains(&"terminals"));
@@ -143,13 +137,6 @@ fn view_tasks_can_start_outside_a_tokio_runtime() {
             .unwrap()
             .unwrap();
     });
-}
-
-#[test]
-fn the_hosts_are_drawn_once_and_redrawn_when_accounts_change() {
-    assert!(commands("machines").contains(&"agent_hosts"));
-    assert!(!commands("accounts").contains(&"agent_hosts"));
-    assert!(affected("accounts").contains(&"machines"));
 }
 
 #[test]

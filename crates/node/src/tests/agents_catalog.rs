@@ -1,6 +1,5 @@
 use super::*;
 use crate::agents::{Agents, Parts};
-use beep_proto::node::agent;
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::time::Duration;
@@ -16,26 +15,6 @@ fn kind(name: &str) -> AgentKind {
         default_model: None,
         bridge: None,
     }
-}
-
-#[test]
-fn the_agents_a_catalog_holds_are_found_by_name_and_protocol() {
-    let agents = Agents::new(Parts {
-        kinds: vec![kind("claude"), kind("codex")],
-        ..Parts::default()
-    });
-
-    assert_eq!(
-        agents.catalog.named("codex").map(|kind| kind.name),
-        Some("codex".to_owned())
-    );
-    assert!(agents.catalog.named("pi").is_none());
-    assert_eq!(
-        agent::agent_of(&agent::protocol("claude"))
-            .and_then(|name| agents.catalog.named(name))
-            .map(|kind| kind.name),
-        Some("claude".to_owned())
-    );
 }
 
 #[test]

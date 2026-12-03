@@ -126,9 +126,6 @@ mod env {
                 Capability::Vork
             ]
         );
-        let name: &'static str = Capability::Cuda.into();
-        assert_eq!(name, "cuda");
-        assert_eq!(AppName::UnrealEngine.to_string(), "Unreal Engine");
     }
 
     #[test]

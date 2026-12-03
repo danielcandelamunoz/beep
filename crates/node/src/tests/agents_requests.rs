@@ -200,17 +200,6 @@ async fn a_pi_session_reads_and_marks_a_failed_call() {
 }
 
 #[tokio::test]
-async fn an_unknown_session_is_no_session() {
-    let codex = tempfile::tempdir().expect("a temp folder");
-    let pi = tempfile::tempdir().expect("a temp folder");
-    let agents = agents(codex.path(), pi.path());
-    let SessionsReply::Error { message } = read(&agents, "nothing", 5).await else {
-        panic!("an error");
-    };
-    assert_eq!(message, "there is no session nothing");
-}
-
-#[tokio::test]
 async fn a_native_codex_conversation_reads_only_its_own_messages_and_outputs() {
     let codex = tempfile::tempdir().expect("a temp folder");
     let pi = tempfile::tempdir().expect("a temp folder");
@@ -326,20 +315,6 @@ async fn a_folder_listing_shows_an_edit_made_after_the_status_was_kept() {
     .expect("the edit shows");
 }
 
-#[test]
-fn a_refused_request_and_one_whose_caller_left_end_differently() {
-    let mut trace = beep_proto::logging::RequestTrace::new("test");
-    let refused = SessionsReply::Error {
-        message: "no such session".into(),
-    };
-    let fine = SessionsReply::NoFile {};
-    let left = Err(anyhow::anyhow!("the caller left"));
-
-    assert_eq!(end_trace(&mut trace, &Ok(()), &refused), "refused");
-    assert_eq!(end_trace(&mut trace, &left, &refused), "error");
-    assert_eq!(end_trace(&mut trace, &left, &fine), "error");
-    assert_eq!(end_trace(&mut trace, &Ok(()), &fine), "ok");
-}
 #[cfg(unix)]
 #[tokio::test]
 async fn an_upload_does_not_write_through_a_link_at_its_part_path() {

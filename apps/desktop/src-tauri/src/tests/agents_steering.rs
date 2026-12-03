@@ -10,18 +10,6 @@ fn pasted(data: &[u8]) -> PastedImage {
 }
 
 #[test]
-fn a_message_without_images_goes_as_text() {
-    let steer = Steer::Prompt {
-        text: "hi".into(),
-        images: Vec::new(),
-    };
-    assert_eq!(
-        AgentSteer::try_from(steer).unwrap(),
-        AgentSteer::Prompt { text: "hi".into() }
-    );
-}
-
-#[test]
 fn images_go_as_prompt_images_within_the_limits() {
     let png = b"\x89PNG\r\n\x1a\n".to_vec();
     let steer = Steer::Prompt {

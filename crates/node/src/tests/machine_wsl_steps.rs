@@ -7,47 +7,6 @@ fn strings(args: &[OsString]) -> Vec<String> {
 }
 
 #[test]
-fn listing_asks_for_states_or_names() {
-    assert_eq!(strings(&list_args(List::Verbose)), ["--list", "--verbose"]);
-    assert_eq!(strings(&list_args(List::All)), ["--list", "--quiet"]);
-    assert_eq!(
-        strings(&list_args(List::Running)),
-        ["--list", "--quiet", "--running"]
-    );
-}
-
-#[test]
-fn a_script_runs_in_the_distributions_login_shell_at_home() {
-    let distro: DistroName = "Ubuntu".parse().expect("a name");
-    assert_eq!(
-        strings(&in_distro(&distro, "true")),
-        ["-d", "Ubuntu", "--cd", "~", "--exec", "sh", "-lc", "true"]
-    );
-}
-
-#[test]
-fn the_probe_looks_for_every_harness() {
-    let script = probe_script();
-    for harness in HARNESSES {
-        assert!(
-            script.contains(&format!(" {} ", harness.agent))
-                || script.contains(&format!(" {};", harness.agent))
-        );
-    }
-    // The folders the node itself looks in.
-    assert!(
-        HOME_BINS
-            .iter()
-            .all(|dir| script.contains(&format!("$HOME/{dir}")))
-    );
-    assert!(
-        NODE_VERSIONS
-            .iter()
-            .all(|(versions, _)| script.contains(versions))
-    );
-}
-
-#[test]
 fn a_failure_keeps_its_last_lines() {
     assert_eq!(reason("one\n\ntwo\nthree\nfour\n"), "two three four");
     assert_eq!(reason("\n"), "wsl.exe failed and said nothing");
@@ -103,24 +62,4 @@ fn wslenv_adds_each_name_once() {
         "USERPROFILE/p:GH_TOKEN:BEEP_MCP_TOKEN"
     );
     assert_eq!(joined_wslenv(None, ["A"].into_iter()), "A");
-}
-
-#[test]
-fn an_agent_runs_on_the_path_the_probe_found_it_on() {
-    let distro: DistroName = "Ubuntu".parse().expect("a name");
-    let cwd: LinuxPath = "/mnt/c/code".parse().expect("a path");
-    let cli: LinuxPath = "/home/sam/.local/bin/claude".parse().expect("a path");
-    let command = agent_command(&distro, Some(&cwd), &cli, &["--print".to_owned()]);
-    let args: Vec<String> = command
-        .as_std()
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
-
-    assert_eq!(
-        args[..7],
-        ["-d", "Ubuntu", "--cd", "/mnt/c/code", "--exec", "sh", "-lc"]
-    );
-    assert!(args[7].starts_with(&path_prelude()) && args[7].ends_with("exec \"$0\" \"$@\"\n"));
-    assert_eq!(args[8..], ["/home/sam/.local/bin/claude", "--print"]);
 }

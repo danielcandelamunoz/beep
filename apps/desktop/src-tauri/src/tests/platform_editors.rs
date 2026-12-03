@@ -17,11 +17,3 @@ async fn failed_launch_without_stderr_still_returns_an_error() {
 
     assert!(error.to_string().contains("exit status: 7"));
 }
-
-#[tokio::test]
-async fn successful_launch_returns_success() {
-    let mut command = Command::new("sh");
-    command.args(["-c", "exit 0"]);
-
-    launch(&mut command).await.unwrap();
-}

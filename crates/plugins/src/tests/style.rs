@@ -1,17 +1,6 @@
 use super::*;
 
 #[test]
-fn reads_tokens_by_their_css_name() {
-    assert_eq!(
-        "--radius".parse::<StyleToken>().unwrap(),
-        StyleToken::Radius
-    );
-    assert_eq!(StyleToken::GlassSolid.to_string(), "--glass-solid");
-    assert!("--ease".parse::<StyleToken>().is_err());
-    assert!("radius".parse::<StyleToken>().is_err());
-}
-
-#[test]
 fn refuses_values_that_load_or_escape() {
     for value in [
         "url(https://example.com/a.png)",

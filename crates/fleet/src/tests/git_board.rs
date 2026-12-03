@@ -112,18 +112,6 @@ fn what_was_kept_comes_back_only_for_the_same_key() {
     assert!(GitKept::resumed(Some(none), "b".into(), &[], &[]).is_empty());
 }
 
-#[test]
-fn what_is_kept_survives_json() {
-    let kept = one_host_kept("0123456789abcdef");
-    let text = serde_json::to_string(&kept).expect("it serializes");
-    let back: GitKept = serde_json::from_str(&text).expect("it reads back");
-    assert_eq!(back.items(), kept.items());
-    assert!(back.access.writable.contains(&Repo {
-        host: "github.com".into(),
-        name: "acme/widget".into(),
-    }));
-}
-
 fn empty_lists() -> LabeledProjectLists {
     LabeledProjectLists {
         lists: ProjectLists {

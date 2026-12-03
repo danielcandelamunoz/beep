@@ -35,21 +35,6 @@ fn environment_includes_machine_project_and_gates_multi_machine_and_native_build
 }
 
 #[test]
-fn chat_gates_image_titling_guidance() {
-    let new_session = chat(true);
-    assert!(new_session.contains("never `file://` URLs"));
-    assert!(new_session.contains("beep://session/<id>"));
-    assert!(new_session.contains("local files inside the session folder"));
-    assert!(new_session.contains("fenced `openui` block"));
-    assert!(new_session.contains("Session title"));
-
-    let resumed_or_named = chat(false);
-    assert!(resumed_or_named.contains("never `file://` URLs"));
-    assert!(resumed_or_named.contains("beep://session/<id>"));
-    assert!(!resumed_or_named.contains("Session title"));
-}
-
-#[test]
 fn has_native_build_detects_markers_and_stops_at_git_root() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

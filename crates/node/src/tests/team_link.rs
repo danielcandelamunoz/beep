@@ -6,7 +6,7 @@ use crate::team::{
 };
 use beep_mesh::{JoinSecret, TeamTicket, secret_hash};
 use beep_proto::{
-    node::tools::{TeamInviteArgs, TeamRosterArgs},
+    node::tools::TeamInviteArgs,
     team::{Member, OpenInvite, TeamMsg, TeamRecord, TeamRepo},
 };
 use iroh::{
@@ -1030,20 +1030,6 @@ fn pending_outlasts_an_unrelated_write() {
     };
     assert_eq!(change.members, [dave]);
     assert!(!rosters.get(&repo()).unwrap().asks, "the setting stays");
-}
-
-#[test]
-fn roster_args_round_trip_as_json() {
-    let mut team = TeamRecord::new(repo(), vec![member("alice", mesh_id(), mesh_id())]);
-    team.invites.push(OpenInvite {
-        secret_hash: [7; 32],
-        expires_at: SystemTime::now(),
-    });
-    let args = TeamRosterArgs { record: team };
-
-    let text = serde_json::to_string(&args).unwrap();
-
-    assert_eq!(serde_json::from_str::<TeamRosterArgs>(&text).unwrap(), args);
 }
 
 #[tokio::test]

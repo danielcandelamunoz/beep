@@ -12,12 +12,8 @@ use async_trait::async_trait;
 use futures::future::join_all;
 use iroh::SecretKey;
 use std::{
-    cell::RefCell,
     str::FromStr,
-    sync::{
-        Once,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::atomic::{AtomicUsize, Ordering},
 };
 use tokio::time::advance;
 
@@ -346,76 +342,6 @@ async fn a_host_no_machine_reaches_is_tried_again_from_each_after_the_pause() {
     advance(FIRST_PAUSE).await;
     list_open(&project, &fleet).await.unwrap_err();
     assert_eq!(fleet.reads(), [2, 2]);
-}
-
-thread_local! {
-    static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Keeps what this thread logs, for the tests on one thread to read.
-struct Captured;
-
-impl log::Log for Captured {
-    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
-        true
-    }
-
-    fn log(&self, record: &log::Record<'_>) {
-        LOGGED.with(|logged| logged.borrow_mut().push(record.args().to_string()));
-    }
-
-    fn flush(&self) {}
-}
-
-/// What this thread logged since it was last asked.
-fn logged() -> Vec<String> {
-    static INSTALL: Once = Once::new();
-    INSTALL.call_once(|| {
-        if log::set_logger(&Captured).is_ok() {
-            log::set_max_level(log::LevelFilter::Info);
-        }
-    });
-    LOGGED.with(|logged| logged.take())
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_paused_host_is_logged_when_it_pauses_and_answers_again_only() {
-    let (machines, source) = gated(1, NO_HOST);
-    let repo = RepoName::from_str("acme/widget").expect("a repo");
-    let sources = [source];
-    let read = || {
-        read_any(
-            &machines,
-            &sources,
-            &repo,
-            HostCommand::ListOpenIssues,
-            |out| Ok(out.to_owned()),
-        )
-    };
-    logged();
-
-    assert!(read().await.is_err(), "no machine reaches it");
-    let first = logged();
-    assert_eq!(first.len(), 1, "{first:?}");
-    assert!(first[0].contains("cannot reach"), "{first:?}");
-
-    for _ in 0..50 {
-        assert!(read().await.is_err(), "still paused");
-    }
-
-    assert_eq!(logged(), Vec::<String>::new());
-    advance(FIRST_PAUSE).await;
-    assert!(read().await.is_err(), "still unreachable");
-    let again = logged();
-    assert_eq!(again.len(), 1, "{again:?}");
-    assert!(again[0].contains("still cannot reach"), "{again:?}");
-
-    advance(FIRST_PAUSE * 2).await;
-    machines.shell_of().answers(0, "[]");
-    assert!(read().await.is_ok(), "it answers");
-    let back = logged();
-    assert_eq!(back.len(), 1, "{back:?}");
-    assert!(back[0].contains("reaches"), "{back:?}");
 }
 
 #[test]

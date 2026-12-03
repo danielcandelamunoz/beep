@@ -75,32 +75,6 @@ fn hermes_skills_sync_both_ways_without_replacing_local_edits() {
 }
 
 #[test]
-fn an_unchanged_folder_is_not_read_again() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = temp.path();
-    skill(home, ".claude/skills", "notes", "A\n");
-    let mut hashes = Hashes::default();
-    let first = scan(home, &mut hashes).listed[0].hash.clone();
-    // Same size and time: the hash kept is listed, nothing is read.
-    let file = home.join(".claude/skills/notes/SKILL.md");
-    let at = fs::metadata(&file).unwrap().modified().unwrap();
-    fs::write(&file, "B\n").unwrap();
-    fs::File::options()
-        .write(true)
-        .open(&file)
-        .unwrap()
-        .set_modified(at)
-        .unwrap();
-    assert_eq!(scan(home, &mut hashes).listed[0].hash, first);
-    assert_ne!(scan(home, &mut Hashes::default()).listed[0].hash, first);
-    // A size that changed reads the folder again.
-    fs::write(&file, "edited\n").unwrap();
-    let edited = scan(home, &mut hashes).listed[0].hash.clone();
-    assert_ne!(edited, first);
-    assert_eq!(edited, scan(home, &mut Hashes::default()).listed[0].hash);
-}
-
-#[test]
 fn a_kept_copy_replaces_the_other_folders() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();

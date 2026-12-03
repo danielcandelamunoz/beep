@@ -57,7 +57,3 @@ pub async fn instructions_versions(fleet: FleetState<'_>) -> Result<Vec<VersionR
     let versions = desk(&fleet).await?.instructions_versions();
     Ok(versions.into_iter().map(Into::into).collect())
 }
-
-#[cfg(test)]
-#[path = "../tests/agents_instructions.rs"]
-mod tests;

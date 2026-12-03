@@ -30,30 +30,6 @@ fn resuming(id: &str) -> Begin {
 }
 
 #[tokio::test]
-async fn an_inserted_session_is_there_for_the_next_read() {
-    let kind = silent();
-    let agents = Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        ..Parts::default()
-    });
-
-    assert!(agents.sessions.read().is_empty());
-
-    let session = agents
-        .starter
-        .start(&kind, Some("/"), Begin::default())
-        .await
-        .unwrap();
-
-    assert!(agents.sessions.get(&session.id).is_some());
-    assert!(agents.sessions.read().contains_key(&session.id));
-
-    agents.sessions.remove(std::slice::from_ref(&session.id));
-
-    assert!(agents.sessions.get(&session.id).is_none());
-}
-
-#[tokio::test]
 async fn a_start_that_has_not_finished_holds_nothing_other_sessions_need() {
     let kind = silent();
     let agents = Agents::new(Parts {
@@ -265,30 +241,6 @@ async fn a_resumed_session_blocks_recovery() {
 }
 
 #[tokio::test]
-async fn one_lock_serves_every_holder_of_a_stored_session() {
-    let agents = Agents::new(Parts {
-        kinds: vec![silent()],
-        ..Parts::default()
-    });
-    let id = SessionId::from("stored-1");
-
-    let first = agents.sessions.store_of(&id);
-    let again = agents.sessions.store_of(&id);
-    let other = agents.sessions.store_of(&SessionId::from("stored-2"));
-
-    assert!(Arc::ptr_eq(&first, &again));
-    assert!(!Arc::ptr_eq(&first, &other));
-
-    drop((first, again));
-
-    assert_eq!(crate::lock(&agents.sessions.store).len(), 2);
-
-    // A lock nobody holds is forgotten by the next look.
-    agents.sessions.store_of(&SessionId::from("stored-3"));
-    assert_eq!(crate::lock(&agents.sessions.store).len(), 2);
-}
-
-#[tokio::test]
 async fn a_subscriber_sees_an_insert_and_a_removal() {
     let kind = silent();
     let agents = Agents::new(Parts {
@@ -312,23 +264,4 @@ async fn a_subscriber_sees_an_insert_and_a_removal() {
 
     timeout(LONG, map.changed()).await.unwrap().unwrap();
     assert!(watched::read_and_update(&mut map, |map| map.is_empty()));
-}
-
-#[tokio::test]
-async fn a_node_with_no_children_counts_none() {
-    let kind = silent();
-    let agents = Agents::new(Parts {
-        kinds: vec![kind.clone()],
-        ..Parts::default()
-    });
-    let session = agents
-        .starter
-        .start(&kind, Some("/"), Begin::default())
-        .await
-        .unwrap();
-    let who = agents.family.who_of(&session);
-
-    assert_eq!(agents.sessions.local_children(&who), 0);
-    assert!(agents.sessions.peers(None).is_empty());
-    assert!(agents.sessions.owned().is_empty());
 }

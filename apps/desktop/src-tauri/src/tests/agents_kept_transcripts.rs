@@ -81,10 +81,15 @@ fn a_five_megabyte_json_window_fits_and_a_page_over_the_limit_is_refused() {
 fn trimming_keeps_the_newest_within_both_limits() {
     let kept = store();
 
-    for session in ["s1", "s2", "s3"] {
+    for (age, session) in [(30, "s1"), (20, "s2"), (10, "s3")] {
         kept.write(&key(session), &page(session)).unwrap();
         // Distinct times, so the newest is plain.
-        std::thread::sleep(Duration::from_millis(20));
+        fs::File::options()
+            .write(true)
+            .open(kept.file(&key(session)))
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(age))
+            .unwrap();
     }
 
     trim(&kept.dir, 2, u64::MAX);

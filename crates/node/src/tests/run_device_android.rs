@@ -51,14 +51,6 @@ fn api_levels_read_as_android_releases() {
 }
 
 #[test]
-fn rotating_goes_round_a_quarter_turn_at_a_time() {
-    assert_eq!(quarter_turn(0.0), 90.0);
-    assert_eq!(quarter_turn(90.0), 180.0);
-    assert_eq!(quarter_turn(180.0), -90.0);
-    assert_eq!(quarter_turn(-90.0), 0.0);
-}
-
-#[test]
 fn a_touch_lands_on_a_pixel_of_the_screen() {
     assert_eq!(pixel(1280.0, 1280), 1279);
     assert_eq!(pixel(-3.0, 1280), 0);

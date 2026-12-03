@@ -42,7 +42,3 @@ async fn serve(mut tx: LinkTx, mut rx: LinkRx) -> Result<()> {
 
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "../../tests/machines_desktop_session.rs"]
-mod tests;

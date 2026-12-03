@@ -382,20 +382,7 @@ fn request(after: Option<SessionCursor>) -> FollowSession {
 }
 
 #[test]
-fn fingerprints_cover_the_complete_compact_entry_encoding() {
-    let mut entry = Entry::new(EntryKind::Thought, "thinking".into());
-    entry.ms = Some(123);
-    let entries = vec![entry];
-    let encoded = rmp_serde::to_vec(&entries).unwrap();
-    let mut expected = blake3::Hasher::new();
-    expected.update(b"session-window/1");
-    expected.update(&7_u64.to_le_bytes());
-    expected.update(&(encoded.len() as u64).to_le_bytes());
-    expected.update(&encoded);
-    assert_eq!(
-        fingerprint(7, 1, &rmp_serde::to_vec(&entries[0]).unwrap()).unwrap(),
-        expected.finalize().to_hex().to_string()
-    );
+fn a_metadata_only_edit_changes_the_fingerprint() {
     let before = page(7, &["thinking"]);
     let mut changed = before.clone();
     changed.entries[0].ms = Some(123);

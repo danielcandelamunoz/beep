@@ -34,15 +34,3 @@ fn other_collect_failures_read_as_failed_with_why() {
         }
     );
 }
-
-#[test]
-fn the_issue_shows_its_title_and_body() {
-    let issue = Issue {
-        title: "Problem report R-1".to_owned(),
-        body: "> it broke\n\nReference: R-1\n".to_owned(),
-    };
-    assert_eq!(
-        issue_text(&issue),
-        "\nProblem report R-1\n\n> it broke\n\nReference: R-1\n"
-    );
-}

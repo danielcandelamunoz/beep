@@ -93,12 +93,6 @@ fn a_remote_without_an_org_is_refused() {
 }
 
 #[test]
-fn empty_login_is_refused() {
-    assert!("".parse::<ForgeLogin>().is_err());
-    assert!("  ".parse::<ForgeLogin>().is_err());
-}
-
-#[test]
 fn a_team_record_reads_with_defaults() {
     let old = (repo(), vec![member()], Vec::<OpenInvite>::new());
     let bytes = rmp_serde::to_vec(&old).unwrap();

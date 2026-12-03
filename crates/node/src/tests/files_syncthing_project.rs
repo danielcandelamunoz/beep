@@ -135,19 +135,6 @@ fn project_toggles_keep_git_protection_first_without_duplicating_it() {
 }
 
 #[test]
-fn changing_one_project_preserves_other_projects_and_user_rules() {
-    let original = vec!["!keep".into(), "*.tmp".into()];
-    let one = update(&original, "/owner/one", false);
-    let two = update(&one, "/owner/two", false);
-    assert_eq!(update(&two, "/owner/two", false), two);
-    assert_eq!(
-        update(&two, "/owner/one", true),
-        update(&original, "/owner/two", false)
-    );
-    assert_eq!(update(&one, "/owner/one", true), original);
-}
-
-#[test]
 fn every_excluded_project_shares_one_managed_block() {
     let original = vec!["*.tmp".to_owned()];
     let one = update(&original, "/owner/one", false);

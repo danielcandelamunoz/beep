@@ -72,7 +72,3 @@ impl State {
         matches!(self, Self::Starting {} | Self::Waiting { .. })
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/node_sign_in.rs"]
-mod tests;

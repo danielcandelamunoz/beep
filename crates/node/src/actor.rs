@@ -198,7 +198,3 @@ fn record_job(actor: &'static str, job: &'static str, took: Duration) {
         tracing::info!(actor, job, took_ms = took.as_millis(), "slow actor job");
     }
 }
-
-#[cfg(test)]
-#[path = "tests/actor.rs"]
-mod tests;

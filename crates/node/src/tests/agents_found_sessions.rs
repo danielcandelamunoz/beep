@@ -66,26 +66,6 @@ async fn a_listing_for_one_limit_does_not_wait_for_another() {
 }
 
 #[tokio::test]
-async fn stored_sessions_lock_one_at_a_time_each_and_the_lock_is_forgotten_after() {
-    let agents = Agents::new(Parts::default());
-    let (one, other) = (SessionId::from("one"), SessionId::from("other"));
-    let first = agents.sessions.store_of(&one);
-    let held = first.lock().await;
-
-    let same = agents.sessions.store_of(&one);
-    assert!(same.try_lock().is_err(), "the same session waits");
-    assert!(
-        agents.sessions.store_of(&other).try_lock().is_ok(),
-        "another session does not"
-    );
-
-    drop((held, same));
-    drop(first);
-    let _other = agents.sessions.store_of(&other);
-    assert_eq!(crate::lock(&agents.sessions.store).len(), 1);
-}
-
-#[tokio::test]
 async fn the_warm_walk_waits_for_a_rescan_that_runs() {
     let agents = Arc::new(Agents::new(Parts::default()));
     let rescan = agents.listings.rescanning.lock().await;

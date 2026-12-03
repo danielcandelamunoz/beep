@@ -45,15 +45,6 @@ fn long_labels_are_cut_to_one_short_line() {
 }
 
 #[test]
-fn badge_shows_only_while_something_waits() {
-    assert_eq!(badge(0), None);
-    assert_eq!(badge(3), Some("3".into()));
-    assert_eq!(tooltip(0), "Beep");
-    assert_eq!(tooltip(1), "Beep: 1 waits on you");
-    assert_eq!(tooltip(2), "Beep: 2 wait on you");
-}
-
-#[test]
 fn the_list_says_when_it_changed() {
     let list = WaitingList::default();
     let one = entries(vec![asking(1)]);

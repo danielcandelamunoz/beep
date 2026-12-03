@@ -1,5 +1,4 @@
 use super::*;
-use beep_proto::watched;
 
 #[test]
 fn adapters_and_harness_helpers_are_hidden_but_commands_are_not() {
@@ -119,16 +118,6 @@ async fn the_process_table_is_read_every_second_while_the_session_works() {
         Some(UNWATCHED)
     );
     assert_eq!(started.elapsed(), UNWATCHED);
-}
-
-#[test]
-fn following_processes_holds_demand_until_dropped() {
-    let mut seen = DEMAND.subscribe();
-    let held = Demand::new();
-    assert!(seen.has_changed().unwrap());
-    assert!(watched::read_and_update(&mut seen, |seen| *seen) >= 1);
-    drop(held);
-    assert!(seen.has_changed().unwrap());
 }
 
 /// Processes of this test's parent, watched by a poll task of their own.

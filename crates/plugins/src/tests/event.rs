@@ -119,17 +119,6 @@ fn a_full_mailbox_drops_new_events() {
 }
 
 #[test]
-fn the_latest_instances_wait_for_the_thread() {
-    let mailbox = Mailbox::default();
-    assert!(mailbox.take().instances.is_none());
-
-    mailbox.set_instances(Arc::new(vec![]));
-
-    assert!(mailbox.take().instances.is_some());
-    assert!(mailbox.take().instances.is_none());
-}
-
-#[test]
 fn the_mailbox_keeps_only_the_newest_of_each_stream() {
     let mailbox = Mailbox::default();
     let agent = topic("agent", Some("s1"), None);

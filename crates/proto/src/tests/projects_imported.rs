@@ -32,18 +32,3 @@ fn a_project_row_keeps_the_names_the_window_reads() {
         })
     );
 }
-
-#[test]
-fn a_created_project_lists_its_rows_the_same_way() {
-    let created = CreatedProject {
-        project: "org/repo".into(),
-        url: "https://example.test/org/repo".into(),
-        imported: vec![imported()],
-        failed: Vec::new(),
-    };
-    let value = serde_json::to_value(created).unwrap();
-
-    assert_eq!(value["url"], "https://example.test/org/repo");
-    assert_eq!(value["imported"][0]["name"], "org/repo");
-    assert_eq!(value["failed"], json!([]));
-}

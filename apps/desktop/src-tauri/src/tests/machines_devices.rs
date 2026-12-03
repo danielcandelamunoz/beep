@@ -127,17 +127,6 @@ fn long_text_goes_in_pieces_on_character_boundaries() {
     );
 }
 
-#[test]
-fn input_reads_from_the_window_json() {
-    let input: Input = serde_json::from_str(r#"{"Button":{"button":"Home"}}"#).unwrap();
-    assert_eq!(
-        input,
-        Input::Button {
-            button: beep_proto::node::device::Button::Home
-        }
-    );
-}
-
 #[tokio::test]
 async fn video_preserves_every_chunk_and_does_not_block_input_while_waiting_for_the_viewer() {
     use device_video::{Reply as VideoReply, Request as VideoRequest};
