@@ -55,6 +55,12 @@ function openUiCode(node: DOMNode): { source: string; streaming: boolean } | nul
   return null;
 }
 
+/// Whether sanitized Markdown HTML contains live OpenUI blocks or Mermaid diagrams
+/// that require React reconciliation instead of direct innerHTML rendering.
+export function needsRichHtml(html: string): boolean {
+  return html.includes("language-openui") || html.includes("language-mermaid");
+}
+
 /// Sanitized Markdown HTML as React elements, replacing fenced `openui` blocks
 /// with live Beep components while preserving stable positional keys for streaming.
 export function useRichHtml(html: string) {

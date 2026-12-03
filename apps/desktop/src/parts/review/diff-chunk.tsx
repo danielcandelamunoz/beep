@@ -78,20 +78,48 @@ const NO_SPANS: readonly Span[] = [];
 /// `text` cut where a colour or a mark starts or ends, each piece in its colour
 /// and inside its mark.
 function Code({ text, spans, want, current }: { text: string; spans: readonly Span[]; want: string; current: number | null }) {
-  const marks = occurrences(text, want);
+  const marks = want ? occurrences(text, want) : NO_MARKS;
   if (!spans.length && !marks.length) return text;
-  const cuts = new Set([0, text.length]);
-  for (const span of spans) cuts.add(span.from).add(span.to);
-  for (const mark of marks) cuts.add(mark).add(mark + want.length);
-  const points = [...cuts].sort((a, b) => a - b), pieces: ReactNode[] = [];
 
-  for (let i = 0; i + 1 < points.length; i++) {
-    const from = points[i], to = points[i + 1], piece = text.slice(from, to);
-    const span = spans.find(span => span.from <= from && to <= span.to);
-    const mark = marks.find(mark => mark <= from && to <= mark + want.length);
-    const coloured = span ? <span className={span.cls}>{piece}</span> : piece;
-    pieces.push(<Fragment key={from}>{mark === undefined ? coloured : <mark className={mark === current ? "cur" : undefined}>{coloured}</mark>}</Fragment>);
+  // Common case (no active filter): single linear pass over non-overlapping syntax spans.
+  if (!marks.length) {
+    const pieces: ReactNode[] = [];
+    let at = 0;
+
+    for (let i = 0; i < spans.length; i++) {
+      const span = spans[i];
+      if (span.from > at) pieces.push(text.slice(at, span.from));
+      pieces.push(<span key={span.from} className={span.cls}>{text.slice(span.from, span.to)}</span>);
+      at = span.to;
+    }
+
+    if (at < text.length) pieces.push(text.slice(at));
+    return pieces;
+  }
+
+  // Linear two-pointer merge over sorted spans and sorted filter marks.
+  const pieces: ReactNode[] = [], markLen = want.length;
+  let pos = 0, si = 0, mi = 0;
+
+  while (pos < text.length) {
+    while (si < spans.length && spans[si].to <= pos) si++;
+    while (mi < marks.length && marks[mi] + markLen <= pos) mi++;
+
+    const span = si < spans.length && spans[si].from <= pos ? spans[si] : null;
+    const mark = mi < marks.length && marks[mi] <= pos ? marks[mi] : undefined;
+    let next = text.length;
+    if (span) next = Math.min(next, span.to);
+    else if (si < spans.length) next = Math.min(next, spans[si].from);
+    if (mark !== undefined) next = Math.min(next, mark + markLen);
+    else if (mi < marks.length) next = Math.min(next, marks[mi]);
+
+    const piece = text.slice(pos, next);
+    const coloured = span ? <span key={pos} className={span.cls}>{piece}</span> : piece;
+    pieces.push(mark === undefined ? coloured : <mark key={pos} className={mark === current ? "cur" : undefined}>{coloured}</mark>);
+    pos = next;
   }
 
   return pieces;
 }
+
+const NO_MARKS: readonly number[] = [];

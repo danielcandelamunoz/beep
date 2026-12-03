@@ -111,8 +111,14 @@ export function pillLabel(id: number, lines: number) {
   return `${MARK}Pasted text · ${plural(lines, "line", "lines")}${MARK}${id.toString(2).replace(/0/g, ZERO).replace(/1/g, ONE)}${MARK}`;
 }
 
+/// Whether `value` may contain paste pills or triple-newline code fences that need the overlay layer.
+export function hasOverlay(value: string): boolean {
+  return value.includes(MARK) || value.includes(TRIPLE);
+}
+
 /// The pills in `value`, in order.
 export function pillsIn(value: string): Pill[] {
+  if (!value.includes(MARK)) return [];
   return [...value.matchAll(PILL)].map(m => ({
     id: parseInt(m[2].replace(/​/g, "0").replace(/‌/g, "1"), 2),
     lines: Number(m[1]),
@@ -124,6 +130,7 @@ export function pillsIn(value: string): Pill[] {
 /// `value` with each pill as the text it stands for. A pill whose text is
 /// gone keeps its visible label.
 export function expandPills(value: string, pastes: Pick<Pastes, "get">) {
+  if (!value.includes(MARK)) return value;
   let out = "", at = 0;
 
   for (const p of pillsIn(value)) {
@@ -143,6 +150,7 @@ export function composeMessage(value: string, pastes: Pick<Pastes, "get">) {
 /// Where the code fences go in `value`, each from the start of its content
 /// to its trimmed end. Empty when sending adds none.
 export function fenceSpans(value: string, pastes: Pick<Pastes, "get">) {
+  if (!value.includes(TRIPLE) && !value.includes(MARK)) return [];
   const expanded = expandPills(value, pastes);
   if (fenceAfterBlankLine(expanded) === expanded.trim()) return [];
   const spans: { start: number; end: number }[] = [];

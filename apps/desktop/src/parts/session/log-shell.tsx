@@ -40,7 +40,7 @@ export function disposeLogShell(body: HTMLElement) {
 }
 
 /// Defer changed siblings that contain a selection or focused control.
-export function showLogShell(body: HTMLElement, value: LogShell, units: readonly Unit[] | null, held: readonly Node[]) {
+export function showLogShell(body: HTMLElement, value: LogShell, units: readonly Unit[] | null, held: readonly Node[], deferPublish = false) {
   let owner = owners.get(body);
   if (!owner) {
     owner = { view: createDocumentView(body), value: null, log: createLog(body) };
@@ -65,12 +65,12 @@ export function showLogShell(body: HTMLElement, value: LogShell, units: readonly
     if (heldPart("retry", prior.retry !== value.retry)) { next.retry = prior.retry; deferred = true; }
     if (log.el && !value.log && held.some(node => log.el?.contains(node))) { next.log = true; deferred = true; }
   }
-  if (log.el && next.log && value.log && units && !setUnits(log, units, held)) deferred = true;
+  if (log.el && next.log && value.log && units && !setUnits(log, units, held, deferPublish)) deferred = true;
   if (log.el && !next.log) resetLog(log);
   if (!prior || !sameShell(prior, next)) {
     owner.value = next;
     flushSync(() => owner?.view.render(<AgentLogShell value={next} log={log} />));
   }
-  if (log.el && next.log && units && !prior?.log) setUnits(log, units, held);
+  if (log.el && next.log && units && !prior?.log) setUnits(log, units, held, deferPublish);
   return !deferred;
 }

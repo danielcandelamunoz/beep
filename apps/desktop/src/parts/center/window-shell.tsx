@@ -112,6 +112,8 @@ export function windowHost(name: Host): HTMLElement {
 
 function SideEffects() {
   const side = useStore(shell, s => s.side);
+  const view = useStore(shell, s => s.view);
+  const timelineSplit = useStore(shell, s => s.timelineSplit);
   const collapsed = sideCollapsed(side), rail = !!side.rail && !side.railHidden, over = rail && side.over;
 
   useLayoutEffect(() => {
@@ -120,6 +122,13 @@ function SideEffects() {
     win?.classList.toggle("rail-on", rail);
     win?.classList.toggle("side-over", over);
   }, [collapsed, rail, over]);
+
+  useLayoutEffect(() => {
+    const main = hosts.get("main");
+    if (!main) return;
+    if (view === "timeline") main.dataset.timeline = timelineSplit;
+    else delete main.dataset.timeline;
+  }, [view, timelineSplit]);
 
   // A click beside the sidebar laid over the rail takes it away. The session's bar is the page's
   // own element moved in (`adoptBar`), outside React's tree, so the listener is the DOM's.

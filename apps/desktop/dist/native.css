@@ -116,17 +116,17 @@ body:not(.mobile).pw .cwin:not(.rail-on) .cc-main:has(> #pw-back:not([hidden])):
 body:not(.mobile).pw .cwin:not(.rail-on) .cc-main:has(> #pw-back:not([hidden])):not(:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"])) > .cc-top { padding-left: 4px }
 body:not(.mobile) .cc-main:has(> #pw-back:not([hidden])):not(:has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"])) > .cc-box:not([hidden]) { grid-area: 2 / 1 / 3 / 3 }
 
-body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 42px minmax(0, 1fr); align-items: center; border-color: transparent; background: transparent; overflow: visible }
-body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { grid-area: 1 / 1; margin-right: 4px }
-body:not(.mobile) .cwin:not(.rail-on) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { margin-left: 84px }
-body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box, body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box > .dbar[data-view="agent"] { grid-area: 1 / 1 / 3 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center }
-body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top { grid-area: 1 / 3; z-index: 3; height: 42px; min-height: 0; padding: 0 4px 0 2px; border: 0 }
-body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > :not(#tools, #usage, #bell, .vo-btn), .dict-btn, .dict-canvas, .dict-status { display: none }
+body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 42px minmax(0, 1fr); align-items: center; border-color: transparent; background: transparent; overflow: visible }
+body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { grid-area: 1 / 1; margin-right: 4px }
+body:not(.mobile) .cwin:not(.rail-on) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pw-back:not([hidden]) { margin-left: 84px }
+body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box, body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > #pane-box > .dbar[data-view="agent"] { grid-area: 1 / 1 / 3 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center }
+body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top { grid-area: 1 / 3; z-index: 3; height: 42px; min-height: 0; padding: 0 4px 0 2px; border: 0 }
+body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > :not(#tools, #usage, #bell, .vo-btn), .dict-btn, .dict-canvas, .dict-status { display: none }
 /* A narrow session in the main window gives its title the space used by the plan usage pill. */
-@container (max-width: 1100px) { body:not(.mobile, .pw) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > #usage { display: none } }
+@container (max-width: 1100px) { body:not(.mobile, .pw) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) > .cc-top > #usage { display: none } }
 body:not(.mobile) .nt-bell { border: 0 }
 body:not(.mobile) .dhead.ag-head { grid-area: 1 / 2; min-width: 0; height: 42px; padding: 0 6px; gap: 8px; border-bottom: 0 }
-body:not(.mobile) .cc-main:not(:has(> .tline-host)):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) .agshell { grid-area: 2 / 1 / 3 / 4; align-self: stretch; min-height: 0 }
+body:not(.mobile) .cc-main:not([data-timeline]):has(> #pane-box:not([hidden], .pj-split) > .dbar[data-view="agent"]) .agshell { grid-area: 2 / 1 / 3 / 4; align-self: stretch; min-height: 0 }
 body:not(.mobile) :is(.ag-head, .dchat) .dcoderav { width: 18px; height: 18px; border: 0; background: none }
 /* The title, with where the session runs on a line of its own under it, so neither is cut short. */
 body:not(.mobile) .ag-head .tt { display: grid; min-width: 10em; line-height: 16px }
@@ -173,24 +173,24 @@ body:not(.mobile) .tl-view > .tl > .tl-list { overflow-y: auto }
 /* Timeline (#781): horizontal session rows with fixed left label column + resizable split live session pane. */
 @property --tline-pane-h { syntax: "<percentage>"; inherits: false; initial-value: 54%; }
 @property --tline-pane-w { syntax: "<percentage>"; inherits: false; initial-value: 44%; }
-body:not(.mobile) .cc-main:has(> .tline-host) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) 8px minmax(180px, var(--tline-pane-h)); gap: 0 }
-body:not(.mobile) .cc-main:has(> .tline-host.split-right) { grid-template-columns: minmax(320px, 1fr) 8px minmax(300px, var(--tline-pane-w)); grid-template-rows: auto minmax(0, 1fr) }
-body:not(.mobile) .cc-main:has(> .tline-host) > .cc-top { grid-column: 1 / -1; grid-row: 1; margin-bottom: 4px }
-body:not(.mobile) .cc-main:has(> .tline-host) > .tline-host { display: flex; min-width: 0; min-height: 0; grid-column: 1; grid-row: 2 }
-body:not(.mobile) .cc-main:has(> .tline-host) > .tline-div { display: block; position: relative; touch-action: none; outline: none }
-body:not(.mobile) .cc-main:has(> .tline-host) > .tline-div::after { content: ""; position: absolute; border-radius: 1px; background: transparent; transition: background .12s var(--ease-out) }
-body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > .tline-div { grid-column: 1; grid-row: 3; cursor: row-resize }
-body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > .tline-div::after { inset: 3px 38% }
-body:not(.mobile) .cc-main:has(> .tline-host.split-right) > .tline-div { grid-column: 2; grid-row: 2; cursor: col-resize }
-body:not(.mobile) .cc-main:has(> .tline-host.split-right) > .tline-div::after { inset: 30% 3px }
+body:not(.mobile) .cc-main[data-timeline] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) 8px minmax(180px, var(--tline-pane-h)); gap: 0 }
+body:not(.mobile) .cc-main[data-timeline="right"] { grid-template-columns: minmax(320px, 1fr) 8px minmax(300px, var(--tline-pane-w)); grid-template-rows: auto minmax(0, 1fr) }
+body:not(.mobile) .cc-main[data-timeline] > .cc-top { grid-column: 1 / -1; grid-row: 1; margin-bottom: 4px }
+body:not(.mobile) .cc-main[data-timeline] > .tline-host { display: flex; min-width: 0; min-height: 0; grid-column: 1; grid-row: 2 }
+body:not(.mobile) .cc-main[data-timeline] > .tline-div { display: block; position: relative; touch-action: none; outline: none }
+body:not(.mobile) .cc-main[data-timeline] > .tline-div::after { content: ""; position: absolute; border-radius: 1px; background: transparent; transition: background .12s var(--ease-out) }
+body:not(.mobile) .cc-main[data-timeline="bottom"] > .tline-div { grid-column: 1; grid-row: 3; cursor: row-resize }
+body:not(.mobile) .cc-main[data-timeline="bottom"] > .tline-div::after { inset: 3px 38% }
+body:not(.mobile) .cc-main[data-timeline="right"] > .tline-div { grid-column: 2; grid-row: 2; cursor: col-resize }
+body:not(.mobile) .cc-main[data-timeline="right"] > .tline-div::after { inset: 30% 3px }
 body:not(.mobile) .tline-div:is(:focus-visible, .active)::after { background: var(--accent) }
 @media (hover: hover) and (pointer: fine) { body:not(.mobile) .tline-div:hover::after { background: var(--accent) } }
 body:not(.mobile) .cc-main.resizing { user-select: none; -webkit-user-select: none }
-body:not(.mobile) .cc-main:has(> .tline-host.split-bottom) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 1; grid-row: 4; min-width: 0; min-height: 0 }
-body:not(.mobile) .cc-main:has(> .tline-host.split-right) > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0 }
-body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box > .dbar[data-view="agent"] { display: flex; flex-direction: column; flex: 1; min-height: 0 }
-body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box .dhead.ag-head { height: 38px; flex: none; padding: 0 8px }
-body:not(.mobile) .cc-main:has(> .tline-host) > #pane-box .agshell { flex: 1; min-height: 0 }
+body:not(.mobile) .cc-main[data-timeline="bottom"] > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 1; grid-row: 4; min-width: 0; min-height: 0 }
+body:not(.mobile) .cc-main[data-timeline="right"] > :is(#pane-box:not([hidden]), .cc-box:not([hidden])) { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0 }
+body:not(.mobile) .cc-main[data-timeline] > #pane-box > .dbar[data-view="agent"] { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+body:not(.mobile) .cc-main[data-timeline] > #pane-box .dhead.ag-head { height: 38px; flex: none; padding: 0 8px }
+body:not(.mobile) .cc-main[data-timeline] > #pane-box .agshell { flex: 1; min-height: 0 }
 
 body:not(.mobile) .htl-card { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; outline: none }
 body:not(.mobile) .htl-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none }
@@ -724,7 +724,7 @@ html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"],
 html[data-material="vibrant"][data-skin="glass-light"] body:not(.mobile) .cwin::before { background: linear-gradient(172deg, color-mix(in srgb, #fff 42%, transparent) 0%, color-mix(in srgb, #fff 8%, transparent) 28%, transparent 54%) }
 html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) .cwin .dlive { background: transparent }
 html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) :is(.cc-box:not(:has(> .dbar[data-view="agent"])):not(:has(.tl-view)), .agshell :is(.agconv, .agpane), .tl-view > .tl > *, .htl-card) { border-color: color-mix(in srgb, var(--fg) 14%, transparent); background: var(--lit), color-mix(in srgb, var(--ink) var(--glass-pane), transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff var(--glass-rim), transparent) }
-html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) :is(#agfield#agfield.dinput.small::before, .cc-pjc .box::before) { background: color-mix(in srgb, var(--elev) max(var(--glass-card), var(--glass-solid)), transparent); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass) }
+html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) :is(#agfield#agfield.dinput.small::before, .cc-pjc .box::before) { background: color-mix(in srgb, var(--elev) max(var(--glass-card), var(--glass-solid)), transparent) }
 html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) .pj-board .bd-card { background: var(--lit), color-mix(in srgb, var(--surface) max(var(--glass-card), var(--glass-solid)), transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff calc(var(--glass-rim) * .7), transparent) }
 html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) .cc-set::before { background: var(--lit), color-mix(in srgb, var(--ink) max(78%, var(--glass-solid)), transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff var(--glass-rim), transparent) }
 html[data-material="vibrant"]:is([data-skin="glass"], [data-skin="glass-clear"], [data-skin="glass-light"]) body:not(.mobile) :is(.cc-pal, .cc-menu, .agctx, .agc-pick, .agc-menu, .us-pop, .nt-pop) { background: var(--lit), color-mix(in srgb, var(--elev) max(64%, var(--glass-solid)), transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff var(--glass-rim), transparent), 0 24px 64px -12px color-mix(in srgb, var(--shade) 55%, transparent) }

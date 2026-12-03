@@ -118,7 +118,7 @@ export function watchLogSearch(log: HTMLElement, changed: () => void) {
 /// Gives the log the turns `units`. The turns drawn now take their new rows,
 /// and those that left the log go; nothing new is drawn until `fillLog`.
 /// False, changing nothing, when a row that would change or go holds one of `held`.
-export function setUnits(w: LogWindow, units: readonly Unit[], held: readonly Node[]) {
+export function setUnits(w: LogWindow, units: readonly Unit[], held: readonly Node[], deferPublish = false) {
   const keys = new Set(units.map(u => u.key));
   const next = new Map<string, DrawnTurn>();
   const going: Element[] = [];
@@ -160,7 +160,7 @@ export function setUnits(w: LogWindow, units: readonly Unit[], held: readonly No
   // The spacers stand for the turns as they are now, so a scroll kept by a row
   // in view is kept against the new heights.
   space(w, at[first] ?? units.length, (at.at(-1) ?? units.length - 1) + 1);
-  publish(w);
+  if (!deferPublish) publish(w);
   return true;
 }
 
@@ -187,6 +187,7 @@ export function fillLog(b: ChatBody, follow: boolean) {
     const needsMeasure = shown.some(u => !w.sizes.has(u.key) || w.dirty.has(u.key));
 
     if (same && !needsMeasure) {
+      publish(w);
       if (pin) { b.scrollTop = b.scrollHeight; markPlace(b); }
       break;
     }
@@ -200,6 +201,9 @@ export function fillLog(b: ChatBody, follow: boolean) {
       for (const u of shown) if (!w.drawn.has(u.key)) w.dirty.add(u.key);
       w.drawn = new Map(shown.map(u => [u.key, w.drawn.get(u.key) ?? drawnTurn(u, null)]));
       space(w, from, to);
+      publish(w);
+    } else {
+      // Commit any deferred setUnits update before measuring dirty turns.
       publish(w);
     }
 

@@ -189,7 +189,7 @@ function PaintedArt({ scene }: { scene: Scene }) {
 const PLAY_MS: Record<Scene, number> = { sunrise: 9000, haze: 2600, wanderer: 4200, haystacks: 4200, lilies: 4200, parliament: 4200 }, FRAME_MS = 33;
 /// A living painting: the time between two beats, the share of its pixels that take a new light at
 /// each, the longest run that changes together and how far its light moves either way.
-const BEAT_MS = 100, BEAT_SHARE = 0.03, RUN = 4, SWING = 0.13;
+const BEAT_MS = 250, BEAT_SHARE = 0.03, RUN = 4, SWING = 0.13;
 /// How far a row sways to either side, in painted pixels: everywhere, and at the near edge of water
 /// and open ground, where the waves are widest.
 const SWAY = 1.1, SWAY_NEAR = 3;

@@ -30,16 +30,46 @@ interface PaneArtifacts {
   turnStart: (turn: number) => number | undefined;
 }
 
-/// What the log last gave the pane, as JSON, and for which session.
-let given: { session: typeof P.session; key: string } | null = null;
+/// What the log last gave the pane, and for which session.
+let given: { session: typeof P.session; subs: { rows: SubagentRow[]; count: number } | null; arts: Artifact[] | null } | null = null;
+
+function sameSubs(a: { rows: SubagentRow[]; count: number } | null, b: { rows: SubagentRow[]; count: number } | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.count !== b.count || a.rows.length !== b.rows.length) return false;
+  for (let i = 0; i < a.rows.length; i++) {
+    const x = a.rows[i], y = b.rows[i];
+    if (x === y) continue;
+    if (x.at !== y.at || x.title !== y.title || x.agent !== y.agent || x.meta !== y.meta || x.mark !== y.mark
+      || x.dismiss !== y.dismiss || x.stoppable !== y.stoppable || x.target.kind !== y.target.kind
+      || x.result?.kind !== y.result?.kind || x.prompt?.open !== y.prompt?.open || x.prompt?.text !== y.prompt?.text) return false;
+    if (x.target.kind === "child" && y.target.kind === "child" && (x.target.id !== y.target.id || x.target.key !== y.target.key)) return false;
+    if (x.result && y.result) {
+      if (x.result.kind === "html" && y.result.kind === "html" && x.result.html !== y.result.html) return false;
+      if (x.result.kind === "text" && y.result.kind === "text" && x.result.text !== y.result.text) return false;
+    }
+  }
+  return true;
+}
+
+function sameArtifacts(a: Artifact[] | null, b: Artifact[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x === y) continue;
+    if (x.path !== y.path || x.at !== y.at || x.status !== y.status || x.versions !== y.versions
+      || x.url !== y.url || x.published !== y.published || x.made !== y.made || x.turn !== y.turn || x.turnNo !== y.turnNo) return false;
+  }
+  return true;
+}
 
 /// Draws the pane again: its tabs and the one on screen. A log draw that
 /// gives it the same subagents and artifacts, as each streamed word does,
 /// leaves it as it is; the pane draws itself when its own state changes.
 export function drawPane(subs?: { rows: SubagentRow[]; count: number }, arts?: PaneArtifacts) {
-  const key = JSON.stringify([subs ?? null, arts?.list ?? null]);
-  if (given?.session === P.session && given.key === key) return;
-  given = { session: P.session, key };
+  const nextSubs = subs ?? null, nextArts = arts?.list ?? null;
+  if (given?.session === P.session && sameSubs(given.subs, nextSubs) && sameArtifacts(given.arts, nextArts)) return;
+  given = { session: P.session, subs: nextSubs, arts: nextArts };
   if (subs) paneModel.setState({ subs: subs.rows, subCount: subs.count });
   if (arts) setArtifacts(arts.list, arts.turnStart);
   draw();

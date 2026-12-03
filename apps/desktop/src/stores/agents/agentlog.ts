@@ -52,9 +52,11 @@ export function sentText(text: string, images: readonly { name: string }[]) {
 /// writes for each picture the agent showed (`[image: image-<key>]`), and
 /// the names those lines give, in order.
 export function imageLines(text: string) {
+  const raw = String(text);
+  if (!raw.includes("[image: ")) return { text: raw.replace(/\s+$/, ""), names: [] };
   const kept: string[] = [], names: string[] = [];
 
-  for (const line of String(text).split("\n")) {
+  for (const line of raw.split("\n")) {
     const m = IMAGE_LINE.exec(line.trim());
     if (m) names.push(m[1]);
     else kept.push(line);
@@ -124,6 +126,7 @@ interface SubStep {
 /// (the session to open), then `[model] <model>` when known, before the
 /// answer. Null for any other call.
 export function subagent(output: string): { count: number; steps: SubStep[]; result: string; model: string | null; agent?: string; child?: SubChild; session?: string } | null {
+  if (!output.startsWith("[steps] ")) return null;
   const lines = output.split("\n");
   const head = /^\[steps\] (\d+)$/.exec(lines[0] ?? "");
   if (!head) return null;
@@ -182,6 +185,7 @@ const REPLY = /^\s*<send_user_message_question_reply>([\s\S]*)<\/send_user_messa
 /// answered questions (`<send_user_message_question_reply>[{…}]</…>`), or
 /// null when it is not one or its JSON does not read.
 export function answeredQuestions(text: string): Answered[] | null {
+  if (!text.includes("<send_user_message_question_reply>")) return null;
   const m = REPLY.exec(text);
   if (!m) return null;
 
@@ -213,6 +217,7 @@ const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").rep
 /// Agent warnings, Claude API errors and Antigravity's ⚠ notices (such as
 /// its quota message) use the warning color.
 export function markWarnings(html: string) {
+  if (!html.includes("<p>")) return html;
   return html.replace(/<p>(?=(?:Warning: |API Error: |\u26a0\ufe0f?\s))/g, '<p class="agwarn">');
 }
 
@@ -247,6 +252,7 @@ export function linkImagePaths(html: string) {
 /// The reply's inline code that names a file (`codeFile`), such as
 /// `src/main.rs:12`, marked for the pane to open; code blocks stay as they are.
 export function linkCodeFiles(html: string) {
+  if (!html.includes("<code>")) return html;
   return html.replace(/(?<!<pre>)<code>([^<&]+)<\/code>/g, (whole, text: string) =>
     codeFile(text) ? `<code class="fref" data-file="${attr(text)}" role="link" tabindex="0">${text}</code>` : whole);
 }

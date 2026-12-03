@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { NO_AUTO } from "../../ui/kit.tsx";
 import { onPhone } from "../../ui/platform.ts";
 import { ComposeOverlay, ComposePopup } from "./compose-overlay.tsx";
-import { composeMessage as compose, expandPills, fenceSpans, imagePath, lineCount, normalizeNewlines, PASTE_PILL_LINES, pillAt, pillsIn, Pastes, quoteAppend, snapCaret, snapSelection } from "../../stores/chat/compose-text.ts";
+import { composeMessage as compose, expandPills, fenceSpans, hasOverlay, imagePath, lineCount, normalizeNewlines, PASTE_PILL_LINES, pillAt, pillsIn, Pastes, quoteAppend, snapCaret, snapSelection } from "../../stores/chat/compose-text.ts";
 import { bytesOf } from "../../stores/agentpane/media-state.ts";
 import { invoke } from "../../ui/tauri.ts";
 import { sessionBody } from "../../stores/agents/session-frame-state.ts";
@@ -96,16 +96,19 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
   const field = useRef<HTMLTextAreaElement | null>(null), layer = useRef<HTMLDivElement>(null), pillNodes = useRef(new Map<number, HTMLSpanElement>());
   const draftKey = draft === undefined ? null : draftKeyOf(draft);
   const [initial] = useState(() => keptDraft(draftKey));
-  const [value, setValue] = useState(initial);
+  const valueRef = useRef(initial);
+  const [overlayValue, setOverlayValue] = useState(() => hasOverlay(initial) ? initial : "");
   const [box, setBox] = useState<CSSProperties | null>(null);
   const [size, setSize] = useState(0);
   const [pop, setPop] = useState<number | null>(null);
   /// The caret before the last move, to skip a pill in the direction it went.
   const caret = useRef(0), composing = useRef(false);
-  const measured = useRef<{ height: number | null; length: number; size: number }>({ height: null, length: initial.length, size: 0 });
+  const measured = useRef<{ height: number | null; length: number }>({ height: null, length: initial.length });
   const pendingDraft = useRef<{ timer: ReturnType<typeof setTimeout> | null; key: string | null; text: string | null }>({ timer: null, key: null, text: null });
   const activeDraftKey = useRef<string | null>(draftKey);
-  const pills = pillsIn(value), fences = fenceSpans(value, pastes), shown = pills.length > 0 || fences.length > 0;
+  const growRef = useRef(grow);
+  growRef.current = grow;
+  const pills = overlayValue ? pillsIn(overlayValue) : [], fences = overlayValue ? fenceSpans(overlayValue, pastes) : [], shown = pills.length > 0 || fences.length > 0;
 
   const writeDraftTo = useCallback((key: string | null, text: string) => {
     if (!key) return;
@@ -145,6 +148,53 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     pending.timer = setTimeout(flushDraft, DRAFT_SAVE_MS);
   }, [flushDraft, writeDraftTo]);
 
+  const fitHeight = useCallback((node: HTMLTextAreaElement, text: string, forceCollapse: boolean) => {
+    const cap = growRef.current;
+    if (!cap) return;
+
+    const prev = measured.current;
+    const emptyKey = `${node.id}:${cap}`;
+    const cachedEmpty = emptyHeights.get(emptyKey);
+    if (!text && prev.height === null && cachedEmpty !== undefined) {
+      node.style.height = `${cachedEmpty}px`;
+      prev.height = cachedEmpty;
+      prev.length = 0;
+      return;
+    }
+
+    // Already at single-line minimum height and text did not grow: cannot shrink or wrap.
+    if (!forceCollapse && prev.height !== null && cachedEmpty !== undefined && prev.height <= cachedEmpty && text.length <= prev.length) {
+      prev.length = text.length;
+      return;
+    }
+
+    // Growing on the same line needs no collapse-and-reflow pass: scrollHeight
+    // already reflects wrapping, so skip DOM writes unless the height changes.
+    if (!forceCollapse && prev.height !== null && text.length >= prev.length) {
+      const needed = Math.min(node.scrollHeight, cap);
+      prev.length = text.length;
+      if (needed <= prev.height) return;
+      const log = sessionBody(), top = log?.scrollTop ?? 0;
+      node.style.height = `${needed}px`;
+      prev.height = needed;
+      if (log && log.scrollTop !== top) log.scrollTop = top;
+      return;
+    }
+
+    // Collapsing the field to measure it makes the log above taller for a
+    // moment, which moves a log scrolled to its end.
+    const log = sessionBody(), top = log?.scrollTop ?? 0;
+    node.style.height = "auto";
+    node.style.minHeight = "0px";
+    const height = Math.min(node.scrollHeight, cap);
+    node.style.minHeight = "";
+    node.style.height = `${height}px`;
+    if (!text && height > 0) emptyHeights.set(emptyKey, height);
+    prev.height = height;
+    prev.length = text.length;
+    if (log && log.scrollTop !== top) log.scrollTop = top;
+  }, []);
+
   // Switching conversations swaps the draft in place so an empty focused textarea stays mounted.
   useLayoutEffect(() => {
     if (activeDraftKey.current === draftKey) return;
@@ -152,16 +202,25 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     activeDraftKey.current = draftKey;
     const next = keptDraft(draftKey);
     const node = field.current;
-    if (next === value && (!node || node.value === next)) return;
+    if (next === valueRef.current && (!node || node.value === next)) return;
+    valueRef.current = next;
     if (node && VALUE?.set) VALUE.set.call(node, next);
     setPop(null);
     caret.current = next.length;
-    setValue(next);
-  }, [draftKey, flushDraft, value]);
+    const nextOverlay = hasOverlay(next) ? next : "";
+    setOverlayValue(prev => prev === nextOverlay ? prev : nextOverlay);
+    if (node) fitHeight(node, next, true);
+  }, [draftKey, flushDraft, fitHeight]);
 
   useEffect(() => () => flushDraft(), [flushDraft]);
 
-  const changed = useCallback((text: string, immediate = true) => { scheduleDraft(text, immediate); setValue(text); }, [scheduleDraft]);
+  const changed = useCallback((text: string, immediate = true) => {
+    valueRef.current = text;
+    scheduleDraft(text, immediate);
+    const nextOverlay = hasOverlay(text) ? text : "";
+    setOverlayValue(prev => prev === nextOverlay ? prev : nextOverlay);
+    if (field.current) fitHeight(field.current, text, false);
+  }, [scheduleDraft, fitHeight]);
 
   // Text set from code (sending, a queued message put back, the mention menu)
   // draws and saves too. Callers set `value` directly; until they all go
@@ -180,47 +239,8 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
   useLayoutEffect(() => {
     const node = field.current;
     if (!node || !grow) return;
-
-    const prev = measured.current;
-    const emptyKey = !value ? `${node.id}:${grow}` : null;
-    if (emptyKey && prev.height === null) {
-      const cached = emptyHeights.get(emptyKey);
-      if (cached !== undefined) {
-        node.style.height = `${cached}px`;
-        prev.height = cached;
-        prev.length = 0;
-        prev.size = size;
-        return;
-      }
-    }
-
-    // Growing on the same line needs no collapse-and-reflow pass: scrollHeight
-    // already reflects wrapping, so skip DOM writes unless the height changes.
-    if (prev.height !== null && prev.size === size && value.length >= prev.length) {
-      const needed = Math.min(node.scrollHeight, grow);
-      prev.length = value.length;
-      if (needed <= prev.height) return;
-      const log = sessionBody(), top = log?.scrollTop ?? 0;
-      node.style.height = `${needed}px`;
-      prev.height = needed;
-      if (log && log.scrollTop !== top) log.scrollTop = top;
-      return;
-    }
-
-    // Collapsing the field to measure it makes the log above taller for a
-    // moment, which moves a log scrolled to its end.
-    const log = sessionBody(), top = log?.scrollTop ?? 0;
-    node.style.height = "auto";
-    node.style.minHeight = "0px";
-    const height = Math.min(node.scrollHeight, grow);
-    node.style.minHeight = "";
-    node.style.height = `${height}px`;
-    if (emptyKey && height > 0) emptyHeights.set(emptyKey, height);
-    prev.height = height;
-    prev.length = value.length;
-    prev.size = size;
-    if (log && log.scrollTop !== top) log.scrollTop = top;
-  }, [value, grow, size]);
+    fitHeight(node, valueRef.current, true);
+  }, [grow, size, fitHeight]);
 
   // The layer takes the field's place and type, so the same text lays out the same way.
   useLayoutEffect(() => {
@@ -232,7 +252,7 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
     for (const k of COPIED) next[k] = cs[k];
     setBox(old => old && COPIED_BOX.every(k => old[k] === next[k]) ? old : next);
     if (layer.current) layer.current.scrollTop = node.scrollTop;
-  }, [value, shown, size]);
+  }, [overlayValue, shown, size]);
 
   // A resize, of the window or of the field moved to another host, lays it out again.
   useEffect(() => {
@@ -258,7 +278,7 @@ export function ComposeField({ draft, images, grow, removeLast, ref, className, 
   };
 
   return <>
-    <div ref={layer} className="cx-layer" aria-hidden="true" hidden={!shown} style={box ?? undefined}>{shown && <ComposeOverlay value={value} pills={pills} fences={fences} pillNode={(id, node) => { if (node) pillNodes.current.set(id, node); else pillNodes.current.delete(id); }} />}</div>
+    <div ref={layer} className="cx-layer" aria-hidden="true" hidden={!shown} style={box ?? undefined}>{shown && <ComposeOverlay value={overlayValue} pills={pills} fences={fences} pillNode={(id, node) => { if (node) pillNodes.current.set(id, node); else pillNodes.current.delete(id); }} />}</div>
     <textarea ref={attach} defaultValue={initial} className={className ? `${className} cx-field` : "cx-field"} {...(onPhone() ? PHONE_TYPING : NO_AUTO)} {...rest}
       onInput={event => { changed(event.currentTarget.value, false); setPop(null); onInput?.(event); }}
       onFocus={event => { if (shown || measured.current.height === null) setSize(n => n + 1); onFocus?.(event); }}

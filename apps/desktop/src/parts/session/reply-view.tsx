@@ -5,7 +5,7 @@ import { conversationBlocked } from "./turnrows.ts";
 import { memo, type MouseEvent } from "react";
 import { HarnessIcon } from "../../ui/icons.tsx";
 import { Button, CopyButton } from "../../ui/kit.tsx";
-import { useRichHtml } from "../../ui/openui.tsx";
+import { needsRichHtml, useRichHtml } from "../../ui/openui.tsx";
 import { sessionMessageTitle, type PromptPart } from "../../stores/agents/promptparts-state.ts";
 import { EntryTime } from "./turn-heading-view.tsx";
 import { SubIcon } from "./activity-view.tsx";
@@ -17,10 +17,14 @@ export interface BlockedRow { kind: "blocked"; id: string; message: string }
 export interface PromptRow { kind: "prompt"; row: string; html: string; files: string[]; pictures: string; sentAt?: number | null }
 export type ContextRow = { kind: "context"; id: string; type: "context"; text: string } | { kind: "context"; id: string; type: "session"; name: string; project: string | null; html: string } | { kind: "context"; id: string; type: "child"; part: Extract<PromptPart, { kind: "child" }>; body: string; agent: string | null; name: string; project: string | null };
 
-/// Reconciled rather than set as HTML, so a streamed chunk leaves finished blocks, and their diagrams, in place.
+function RichReplyBody({ html }: { html: string }) {
+  return <div className="reply-body">{useRichHtml(html)}</div>;
+}
+
+/// Plain replies render natively via innerHTML; replies with OpenUI or Mermaid
+/// reconcile through React so interactive blocks and diagrams stay mounted while streaming.
 export const AgentReply = memo(function AgentReply({ reply }: { reply: ReplyRow }) {
-  const body = useRichHtml(reply.html);
-  return <div className={`dcoderen agent${reply.markdown ? " md" : ""}`} data-row={reply.row}><EntryTime at={reply.sentAt ?? null} />{reply.copy && <CopyButton text={reply.text} look="quiet" small icon className="reply-copy" />}<div className="reply-body">{body}</div></div>;
+  return <div className={`dcoderen agent${reply.markdown ? " md" : ""}`} data-row={reply.row}><EntryTime at={reply.sentAt ?? null} />{reply.copy && <CopyButton text={reply.text} look="quiet" small icon className="reply-copy" />}{needsRichHtml(reply.html) ? <RichReplyBody html={reply.html} /> : <div className="reply-body" dangerouslySetInnerHTML={{ __html: reply.html }} />}</div>;
 });
 
 /// `switchModel` offers to run the failed prompt again on a model the user picks.

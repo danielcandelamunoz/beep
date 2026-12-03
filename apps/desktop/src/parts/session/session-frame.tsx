@@ -189,13 +189,24 @@ function quoteSelectedReply(): boolean {
 /// Floating Quote button over a selection in an agent reply; Q while shown.
 function QuoteSelection() {
   const [rect, setRect] = useState<DOMRect | null>(null);
+  const shownRef = useRef(false);
+  shownRef.current = rect !== null;
 
   useEffect(() => {
     const update = () => {
-      const field = agentMessage.current;
-      if (!field || !field.isConnected || field.readOnly) { setRect(null); return; }
+      const sel = getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) {
+        if (shownRef.current) setRect(null);
+        return;
+      }
 
-      const range = selectedAgentRange(getSelection());
+      const field = agentMessage.current;
+      if (!field || !field.isConnected || field.readOnly) {
+        if (shownRef.current) setRect(null);
+        return;
+      }
+
+      const range = selectedAgentRange(sel);
       const box = range?.getBoundingClientRect() ?? null;
       const body = sessionBody()?.getBoundingClientRect();
       const visible = box && (box.width > 0 || box.height > 0)
@@ -210,16 +221,40 @@ function QuoteSelection() {
     };
 
     document.addEventListener("selectionchange", update);
-    window.addEventListener("scroll", update, { capture: true, passive: true });
-    window.addEventListener("resize", update);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("selectionchange", update);
-      window.removeEventListener("scroll", update, { capture: true });
-      window.removeEventListener("resize", update);
       document.removeEventListener("keydown", onKey);
     };
   }, []);
+
+  // Only watch scroll and resize while the quote popup is actually visible.
+  useEffect(() => {
+    if (!rect) return;
+    let frame = 0;
+    const sync = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const field = agentMessage.current;
+        if (!field || !field.isConnected || field.readOnly) { setRect(null); return; }
+        const range = selectedAgentRange(getSelection());
+        const box = range?.getBoundingClientRect() ?? null;
+        const body = sessionBody()?.getBoundingClientRect();
+        const visible = box && (box.width > 0 || box.height > 0)
+          && (!body || (box.bottom > body.top && box.top < body.bottom));
+        setRect(visible ? box : null);
+      });
+    };
+
+    window.addEventListener("scroll", sync, { capture: true, passive: true });
+    window.addEventListener("resize", sync);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", sync, { capture: true });
+      window.removeEventListener("resize", sync);
+    };
+  }, [rect !== null]);
 
   if (!rect) return null;
 

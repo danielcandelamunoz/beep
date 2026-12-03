@@ -110,7 +110,7 @@ export function drawAgentBody(keep?: string, polled = false, older: boolean | "p
     answering: !!question && question.id === AG.answering,
     error: p.error, external: s.external, switchModel: !!p.error && (canSwitchModel(s) || canContinueWith(s)), note, retry,
     onAction: !s.external && AG.note !== "gone" ? sendPrompt : null };
-  if (!showLog(b, shell, units, polled)) { AG.rest = ""; return; }
+  if (!showLog(b, shell, units, polled, scroll === "bottom")) { AG.rest = ""; return; }
   if (older !== "page") {
     // The pane follows the open conversation into its worktree.
     followAgent(p.entries, p.earlier, null);
@@ -147,7 +147,7 @@ export function drawAgentBody(keep?: string, polled = false, older: boolean | "p
 /// Puts the log's html in the page, replacing only the rows that changed.
 /// A poll leaves a row the reader is selecting in place until it is
 /// unselected: false then, with that row as it was.
-function showLog(b: HTMLElement, shell: Parameters<typeof showLogShell>[1], units: Unit[] | null, polled: boolean) {
+function showLog(b: HTMLElement, shell: Parameters<typeof showLogShell>[1], units: Unit[] | null, polled: boolean, deferPublish = false) {
   const sel = getSelection(), held: Node[] = [];
   const focused = document.activeElement;
   if (polled && focused && b.contains(focused)) held.push(focused);
@@ -157,7 +157,7 @@ function showLog(b: HTMLElement, shell: Parameters<typeof showLogShell>[1], unit
     if (sel.focusNode) held.push(sel.focusNode);
   }
   const prepared = units?.map(unit => ({ ...unit, rows: () => preparedRows(unit.rows()) })) ?? null;
-  const shown = showLogShell(b, shell, prepared, held);
+  const shown = showLogShell(b, shell, prepared, held, deferPublish);
   if (shown) heldByPress = false;
   else if (pressed !== null && b.contains(pressed)) heldByPress = true;
   return shown;
@@ -474,7 +474,9 @@ export function backgroundWork(p: AgentPage): BackgroundWork[] {
 
 /// The places of the subagents' calls among the entries shown.
 function subagentsShown(p: AgentPage) {
-  return p.entries.flatMap((en, i) => subCall(en) ? [p.earlier + i] : []);
+  const out: number[] = [];
+  for (let i = 0; i < p.entries.length; i++) if (subCall(p.entries[i])) out.push(p.earlier + i);
+  return out;
 }
 
 /// An image a user entry carried: the one sent from here, the one read

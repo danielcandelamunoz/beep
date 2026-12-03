@@ -389,6 +389,27 @@ export function watchRead(o: OpenAgent) {
 }
 
 
+/// Deep structural equality for plain JSON-like values; short-circuits on reference equality or first mismatch.
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!Object.hasOwn(b, k) || !sameValue(Reflect.get(a, k), Reflect.get(b, k))) return false;
+  }
+  return true;
+}
+
+let lastPolled: AgentPage | null = null;
+let lastRest: readonly unknown[] | null = null;
+
 /// A `pushed` update always holds something new; a polled one is compared
 /// with the last read.
 function applyAgentPage(o: OpenAgent, page: AgentPage, read: number, replace = false, pushed = false) {
@@ -399,9 +420,11 @@ function applyAgentPage(o: OpenAgent, page: AgentPage, read: number, replace = f
     if (row) keepNativeSession({ ...row, ...page.session });
   }
 
-  const sig = pushed ? `pushed ${read}` : JSON.stringify(page);
-  const moved = pushed || sig !== AG.sig;
-  if (moved) AG.sig = sig;
+  const moved = pushed || !AG.sig || !sameValue(lastPolled, page);
+  if (moved) {
+    AG.sig = pushed ? `pushed ${read}` : `polled ${read}`;
+    lastPolled = pushed ? null : page;
+  }
   if (page.session.question?.id !== AG.answering) AG.answering = null;
   // A session opened with no folder (from a notice) draws again once a read gives it.
   const placed = !AG.page?.session.cwd && !!page.session.cwd;
@@ -432,11 +455,13 @@ function applyAgentPage(o: OpenAgent, page: AgentPage, read: number, replace = f
 /// Draws the log again when the page `moved` or what shows with it changed; nothing the log
 /// shows changed: no draw.
 function drawRest(moved = false, placed = false) {
-  const rest = JSON.stringify([openModes(), openTasks(), AG.note, AG.answering, stoppingNow(), AG.page?.queued_messages ?? [], placed]);
-  if (!moved && rest === AG.rest) return;
+  const rest = [openModes(), openTasks(), AG.note, AG.answering, stoppingNow(), AG.page?.queued_messages ?? [], placed] as const;
+  const sameRest = !!AG.rest && lastRest !== null && sameValue(lastRest, rest);
+  if (!moved && sameRest) return;
   // Only the page moved: the turns it left as they were keep their rows.
-  const news = rest === AG.rest;
-  AG.rest = rest;
+  const news = sameRest;
+  lastRest = rest;
+  AG.rest = "1";
   drawAgentBody(undefined, true, false, news);
 }
 

@@ -98,9 +98,11 @@ export function toolArtifacts(text: string, cwd: string, toolName?: string | nul
     if (file) add(file[1], null, false);
   }
 
-  for (const line of output.split("\n")) {
-    const m = CHANGED.exec(line.trim()) ?? DIFF.exec(line);
-    if (m) add(m[1], null, false);
+  if (output.includes("(changed ") || output.includes("[diff] ")) {
+    for (const line of output.split("\n")) {
+      const m = CHANGED.exec(line.trim()) ?? DIFF.exec(line);
+      if (m) add(m[1], null, false);
+    }
   }
 
   return { status, files };
@@ -109,6 +111,7 @@ export function toolArtifacts(text: string, cwd: string, toolName?: string | nul
 /// The artifact files a note of the node names as made by the turn's
 /// commands, each resolved against `cwd`; none for any other note.
 function madeArtifacts(text: string, cwd: string): string[] {
+  if (!text.includes("(made ")) return [];
   return madeNames(text).filter(name => artifactKind(name)).map(name => resolvePath(cwd, name));
 }
 
@@ -183,6 +186,18 @@ export interface LogEntry {
   tool?: { name?: string | null } | null;
 }
 
+/// Per-entry cache for tool artifact parsing so streaming redraws do not re-scan unchanged tool outputs.
+const entryToolArtifacts = new WeakMap<LogEntry, { text: string; cwd: string; toolName: string | null | undefined; result: { status: string; files: Written[] } }>();
+
+function cachedToolArtifacts(en: LogEntry, cwd: string) {
+  const toolName = en.tool?.name;
+  const cached = entryToolArtifacts.get(en);
+  if (cached && cached.text === en.text && cached.cwd === cwd && cached.toolName === toolName) return cached.result;
+  const result = toolArtifacts(en.text, cwd, toolName);
+  entryToolArtifacts.set(en, { text: en.text, cwd, toolName, result });
+  return result;
+}
+
 /// Every artifact among `entries`, the newest first; `earlier` is the place of
 /// the first entry in the session.
 export function collectArtifacts(entries: LogEntry[], earlier: number, cwd: string): Artifact[] {
@@ -195,7 +210,7 @@ export function collectArtifacts(entries: LogEntry[], earlier: number, cwd: stri
     if (en.kind === "user") { turn = at; turnNo++; written = new Set(); return; }
     let status = "completed", files: Written[] = [], made = false;
 
-    if (en.kind === "tool") ({ status, files } = toolArtifacts(en.text, cwd, en.tool?.name));
+    if (en.kind === "tool") ({ status, files } = cachedToolArtifacts(en, cwd));
     else if (en.kind === "other") {
       files = madeArtifacts(en.text, cwd).filter(path => !written.has(path)).map(path => ({ path, url: null, published: false }));
       made = true;
