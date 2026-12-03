@@ -107,8 +107,28 @@ test("a path filter finds folder/file and lists folder/folder", () => {
 });
 
 test("a filter reads the folders nothing read yet, not what git ignores", () => {
-  const read = new Map<string, Listing>([["", { entries: [dir("src"), dir("target", { ignored: true }), dir("docs")], more: 0, error: "" }], ["docs", { entries: null, more: 0, error: "no" }]]);
-  assert.deepEqual(unreadFolders(read), ["src"]);
+  const held = new Map<string, Listing>([
+    ["", { entries: [dir("src"), dir("broken"), dir("target", { ignored: true }), dir("docs", { ignored: true }), dir(".artifacts", { ignored: true })], more: 0, error: "" }],
+    ["broken", { entries: null, more: 0, error: "no" }],
+  ]);
+  assert.deepEqual(unreadFolders(held), ["src"]);
+  assert.deepEqual(unreadFolders(held, "mock"), ["src"]);
+  assert.deepEqual(unreadFolders(held, "oc/mock"), ["src"]);
+  assert.deepEqual(unreadFolders(held, "r/mock"), ["src"]);
+  assert.deepEqual(unreadFolders(held, "docs/mock"), ["docs", "src"]);
+  assert.deepEqual(unreadFolders(held, "docs/"), ["docs", "src"]);
+  assert.deepEqual(unreadFolders(held, ".art/mock"), [".artifacts", "src"]);
+  assert.deepEqual(unreadFolders(held, "art/mock"), [".artifacts", "src"]);
+  assert.deepEqual(unreadFolders(held, "target/doc"), ["target", "src"]);
+
+  // Once an ignored folder is read, only a deeper targeted prefix descends further.
+  held.set("docs", read([dir("specs", { ignored: true }), file("mock.html", { ignored: true })]));
+  held.set("target", read([dir("debug", { ignored: true }), dir("doc", { ignored: true })]));
+  assert.deepEqual(unreadFolders(held, "docs/"), ["src"]);
+  assert.deepEqual(unreadFolders(held, "docs/mock"), ["src"]);
+  assert.deepEqual(unreadFolders(held, "docs/sp/mock"), ["docs/specs", "src"]);
+  assert.deepEqual(unreadFolders(held, "target/debug"), ["src"]);
+  assert.deepEqual(unreadFolders(held, "target/debug/"), ["target/debug", "src"]);
 });
 
 test("a link to a file gives its path, a web link none", () => {

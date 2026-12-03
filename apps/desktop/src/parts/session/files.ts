@@ -367,7 +367,7 @@ async function readAll() {
     let entries = 0;
     for (const listing of tree.listings.values()) entries += listing.entries?.length ?? 0;
     view.capped = entries >= WALK_ENTRIES;
-    const next = unreadFolders(tree.listings).slice(0, WALK_AT_ONCE);
+    const next = unreadFolders(tree.listings, tree.filter).slice(0, WALK_AT_ONCE);
     if (view.capped || !next.length) break;
     await Promise.all(next.map(dir => load(dir, true)));
   }

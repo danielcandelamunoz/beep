@@ -457,3 +457,59 @@ test("a middle click closes a file tab and leaves fixed tabs open", async ({ pag
   await file.click({ button: "middle" });
   await expect(file).toHaveCount(0);
 });
+
+test("file filter only reads ignored folders named by a path prefix", async ({ page }) => {
+  await openDesktop(page, true);
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    const requested: string[] = [];
+    Reflect.set(window, "ignoredTreePaths", requested);
+    window.__TAURI__.core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command !== "agent_tree") return invoke<T>(command, args);
+      const path = String(args?.path ?? "");
+      const ignored = Boolean(args?.ignored);
+      requested.push(`${path}:${ignored}`);
+      if (path === "") {
+        const entries = [
+          { name: "src", folder: true, size: 0, ignored: false, change: null },
+          ...(ignored ? [
+            { name: "docs", folder: true, size: 0, ignored: true, change: null },
+            { name: "target", folder: true, size: 0, ignored: true, change: null },
+          ] : []),
+        ];
+        return {
+          folders: [
+            { path: "", entries, more: 0, git: true },
+            { path: "src", entries: [{ name: "main.rs", folder: false, size: 1, ignored: false, change: null }], more: 0, git: true },
+          ],
+          truncated: false,
+        } as T;
+      }
+      if (path === "docs") {
+        return {
+          folders: [{ path: "docs", entries: [{ name: "mock.html", folder: false, size: 1, ignored: true, change: null }], more: 0, git: true }],
+          truncated: false,
+        } as T;
+      }
+      return { folders: [{ path, entries: [], more: 0, git: true }], truncated: false } as T;
+    };
+    window.__navigation.open({ agent: { kind: "agent", machine_id: "build-box", machine_name: "build-box", id: "notice-one", agent: "codex", title: "Example", cwd: "/srv/project", status: "working", doing: null, started_at: 1, last_activity: 1, external: false } });
+  });
+  await page.getByRole("tab", { name: "Files", exact: true }).click();
+  const tree = page.getByRole("tree", { name: "Working files" });
+  await expect(tree.locator('[data-fpath="src"]')).toBeVisible();
+  await page.getByLabel("Show ignored").check();
+  await expect(tree.locator('[data-fpath="docs"]')).toBeVisible();
+
+  const filter = page.getByRole("textbox", { name: "Filter files" });
+  await filter.fill("mock");
+  await expect(page.getByText("No files match.")).toBeVisible();
+  const afterPlain = await page.evaluate(() => [...(Reflect.get(window, "ignoredTreePaths") as string[])]);
+  expect(afterPlain.some(entry => entry.startsWith("docs:") || entry.startsWith("target:"))).toBe(false);
+
+  await filter.fill("docs/mock");
+  await expect(tree.locator('[data-fpath="docs/mock.html"]')).toBeVisible();
+  const afterPrefix = await page.evaluate(() => [...(Reflect.get(window, "ignoredTreePaths") as string[])]);
+  expect(afterPrefix).toContain("docs:true");
+  expect(afterPrefix.some(entry => entry.startsWith("target:"))).toBe(false);
+});

@@ -16,6 +16,9 @@ test("a Write of an .html file is an artifact; other files are not", () => {
   assert.deepEqual(toolArtifacts("Write: /srv/project/out/chart.html", CWD).files, [{ path: "/srv/project/out/chart.html", url: null, published: false }]);
   assert.deepEqual(toolArtifacts("Write out/chart.html [completed]\n(changed /srv/project/out/chart.html)", CWD).files,
     [{ path: "/srv/project/out/chart.html", url: null, published: false }]);
+  assert.deepEqual(toolArtifacts("File ../../.gemini/brain/1/mock.html [completed]\n[diff] /tmp/agent-out/mock.html +12 -0\n+<html>\n [diff] /tmp/agent-out/fake.html +1 -0", CWD).files,
+    [{ path: "/tmp/agent-out/mock.html", url: null, published: false }]);
+  assert.deepEqual(toolArtifacts("File ../../.gemini/brain/1/mock.html [completed]\nShowing lines 1-12 of 12\n1: <html>", CWD).files, []);
   assert.deepEqual(toolArtifacts("Write: /srv/project/src/main.rs", CWD).files, []);
   assert.deepEqual(toolArtifacts("Bash: open chart.html", CWD).files, []);
 });
@@ -84,10 +87,13 @@ test("a repo file the agent only edited is no artifact; a published one or one o
     { kind: "user", text: "update the docs" },
     { kind: "tool", text: "Edit /srv/project/.worktrees/docs/README.md [completed]\n(changed /srv/project/.worktrees/docs/README.md)" },
     { kind: "tool", text: "Write: /srv/project/site/index.html" },
+    { kind: "tool", text: "File docs/mock.html [completed]\n[diff] docs/mock.html +10 -0\n+<html>" },
     { kind: "tool", text: `Artifact: /srv/project/docs/plan.md [completed]\n${LINK}` },
+    { kind: "tool", text: "File ../../.gemini/brain/1/mock.html [completed]\n[diff] /tmp/agent-out/mock.html +10 -0\n+<html>" },
+    { kind: "tool", text: "File ../../.gemini/brain/1/read-only.html [completed]\nShowing lines 1-5 of 5\n1: <html>" },
     { kind: "tool", text: "Write: /tmp/agent-out/chart.svg" },
   ];
-  assert.deepEqual(collectArtifacts(entries, 0, CWD).map(a => a.path), ["/tmp/agent-out/chart.svg", "/srv/project/docs/plan.md"]);
+  assert.deepEqual(collectArtifacts(entries, 0, CWD).map(a => a.path), ["/tmp/agent-out/chart.svg", "/tmp/agent-out/mock.html", "/srv/project/docs/plan.md"]);
 });
 
 test("files a turn's commands made are listed from the node's note, inside the folder too, once", () => {

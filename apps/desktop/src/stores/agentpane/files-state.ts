@@ -64,19 +64,63 @@ export function atEdge(listings: ReadonlyMap<string, Listing>, dir: string) {
   return !entries || entries.some(e => e.folder && !e.ignored && !listings.get(joinPath(dir, e.name))?.entries);
 }
 
-/// Folders named in `listings` and not read yet, for a filter to read. The
-/// node does not read into what git ignores, so those stay out.
-export function unreadFolders(listings: ReadonlyMap<string, Listing>) {
-  const out: string[] = [];
+/// Whether an ignored folder's name starts with the filter segment (ignoring a
+/// leading dot when the segment omits it, so `art/` matches `.artifacts`).
+function matchesIgnoredSegment(name: string, segment: string) {
+  const lower = name.toLowerCase();
+  return lower.startsWith(segment) || (lower.startsWith(".") && lower.slice(1).startsWith(segment));
+}
 
-  for (const [dir, listing] of listings) {
-    for (const e of listing.entries ?? []) {
-      const path = joinPath(dir, e.name);
-      if (e.folder && !e.ignored && !listings.has(path)) out.push(path);
+/// Folders named in `listings` and not read yet, for a filter to read. Ignored
+/// folders stay out unless `filter` is a path query naming them as a prefix.
+export function unreadFolders(listings: ReadonlyMap<string, Listing>, filter = "") {
+  const query = parseFilter(filter);
+  const targeted: string[] = [];
+  const other: string[] = [];
+
+  if (!query?.byPath) {
+    for (const [dir, listing] of listings) {
+      for (const e of listing.entries ?? []) {
+        const path = joinPath(dir, e.name);
+        if (e.folder && !e.ignored && !listings.has(path)) other.push(path);
+      }
     }
+
+    return other;
   }
 
-  return out;
+  const seen = new Set<string>();
+  const walk = (dir: string, matched: number) => {
+    const listing = listings.get(dir);
+
+    for (const e of listing?.entries ?? []) {
+      if (!e.folder) continue;
+      const path = joinPath(dir, e.name);
+      let nextMatched = matched;
+      let wantIgnored = false;
+
+      if (matched < query.segments.length) {
+        const isLast = matched === query.segments.length - 1;
+        const segment = query.segments[matched];
+        if (e.ignored ? matchesIgnoredSegment(e.name, segment) : e.name.toLowerCase().includes(segment)) {
+          nextMatched = matched + 1;
+          wantIgnored = !isLast || query.dirOnly;
+        }
+      }
+
+      if (listings.has(path)) {
+        if (!seen.has(path)) { seen.add(path); walk(path, nextMatched); }
+      } else if (!e.ignored || wantIgnored) {
+        if (!seen.has(path)) {
+          seen.add(path);
+          (wantIgnored ? targeted : other).push(path);
+        }
+      }
+    }
+  };
+
+  if (listings.has("")) walk("", 0);
+  return [...targeted, ...other];
 }
 
 /// A folder's listing as the tab holds it: loading, read, or why not.
