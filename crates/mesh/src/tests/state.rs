@@ -281,6 +281,18 @@ fn an_entry_from_a_node_is_refused() {
 }
 
 #[test]
+fn an_entry_is_compact_on_the_wire() {
+    let m = mesh(1, 1);
+    let sent = entry(&m, 0, Key::Project("alpha".into()), &"x".repeat(40), 5, 1);
+    let wire = rmp_serde::to_vec(&sent).expect("encodes");
+    // The key and signature are `bin`, not an array of numbers each.
+    assert!(wire.len() < 40 + 140, "{} bytes", wire.len());
+    assert!(wire.len() < rmp_serde::to_vec_named(&sent).expect("encodes").len());
+    let back: Entry = lenient::from_slice(&wire).expect("decodes");
+    assert_eq!(back, sent);
+}
+
+#[test]
 fn a_key_of_an_unknown_kind_passes_through_an_older_member() {
     let m = mesh(2, 1);
     let (_da, a) = open(&m, 0);

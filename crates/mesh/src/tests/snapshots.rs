@@ -292,6 +292,19 @@ fn a_changed_query_nobody_reads_again_is_dropped_after_the_linger() {
     assert!(told.has_changed().unwrap());
 }
 
+#[test]
+fn a_waiting_reader_keeps_its_query() {
+    let snapshots = Snapshots::default();
+    let (id, generation) = demanded_machine(&snapshots, "terminals");
+    let waiting = snapshots.register(id, Read::TerminalList).unwrap().unwrap();
+    let query = snapshots.queries(id).pop().unwrap();
+    let snapshot = terminal_snapshot(&query);
+    snapshots.install(id, generation, &snapshot);
+    snapshots.install(id, generation, &snapshot);
+    assert!(!snapshots.sweep(id, &Topic::new("terminals"), Instant::now() + LINGER * 2));
+    drop(waiting);
+}
+
 #[tokio::test]
 async fn a_follower_that_lagged_reads_the_latest_say_of_each_topic_again() {
     use tokio::sync::broadcast::error::RecvError;

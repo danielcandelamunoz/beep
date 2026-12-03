@@ -547,6 +547,36 @@ fn oversized_text_is_refused_before_it_reaches_a_plugin() {
     assert!(matches!(host.event(event), Err(EventError::TooLong(5000))));
 }
 
+#[test]
+fn a_plugin_gets_at_most_thirty_events_a_second() {
+    let root = tempfile::tempdir().unwrap();
+    write_custom(
+        root.path(),
+        "counter-one",
+        r#"
+        // The press does not draw, so the button keeps its id.
+        let count = 0;
+        const shown = beep.state(0);
+        const tick = () => { shown.set(count); beep.after(50, tick); };
+        beep.after(50, tick);
+        beep.place({ slot: "session.header" }, () =>
+          beep.button({ label: "Count", onPress: () => { count += 1; } },
+            [beep.text("n:" + shown.get())]));
+        "#,
+    );
+    let (host, rx) = start(root.path());
+    host.set_instances(batch(vec![header_instance("s1")], vec![]))
+        .unwrap();
+    let first = wait_for(&rx, |p| !p.is_empty());
+    let id = button_id(&first);
+
+    for _ in 0..100 {
+        host.event(press(id)).unwrap();
+    }
+
+    wait_for(&rx, |p| button_text(p) == "n:30");
+}
+
 struct Quiet;
 
 impl Handler for Quiet {

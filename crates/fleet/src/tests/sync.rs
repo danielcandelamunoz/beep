@@ -8,7 +8,7 @@ use beep_proto::{
     node::harness::{AutoCompact, HarnessDriver},
 };
 use iroh::{Endpoint, endpoint::presets};
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -261,9 +261,12 @@ async fn degraded_node_does_not_stall_sync_and_shows_its_answer_on_the_next_read
     let session = Session::new(machines, Options::default()).unwrap();
     let desk = session.desk().await.unwrap();
 
-    let initial = tokio::time::timeout(Duration::from_secs(10), desk.sync())
-        .await
-        .expect("sync returned without waiting on the stalled node");
+    let started = Instant::now();
+    let initial = desk.sync().await;
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "sync returned without waiting on the stalled node"
+    );
     let fast_row = initial[0]
         .machines
         .iter()
@@ -490,6 +493,37 @@ async fn widget_desk(
     let (machines, calls) = counting(&mesh, hangs);
     let session = Session::new(machines.clone(), Options::default()).unwrap();
     (session.desk().await.unwrap(), mesh, machines, calls)
+}
+
+#[tokio::test]
+async fn a_pushing_node_that_stalls_is_read_within_one_wait() {
+    let dir = TempDir::new().unwrap();
+    let endpoint = Endpoint::builder(presets::Minimal)
+        .transport_config(transport_config())
+        .bind()
+        .await
+        .unwrap();
+    let (desk, mesh, machines, _calls) = widget_desk(&dir, &endpoint, true).await;
+    let id = mesh.me();
+    let snapshots = machines.snapshots();
+    let topic = Read::SyncList.topic().unwrap();
+    snapshots.open_stream(id, topic.clone());
+    snapshots.push(id, Read::SyncList, status_of(7));
+    let files = |sync: &[ProjectSync]| sync[0].machines[0].files;
+    assert_eq!(files(&desk.sync().await), 7);
+
+    // The subscription goes quiet and the direct call never answers: a read is cut at one wait.
+    snapshots.connected(id, topic, uuid::Uuid::new_v4());
+    tokio::time::pause();
+    let before = tokio::time::Instant::now();
+    desk.node_statuses(id).await;
+    assert!(
+        before.elapsed() < SYNC_FIRST_WAIT + Duration::from_millis(10),
+        "{:?}",
+        before.elapsed()
+    );
+
+    endpoint.close().await;
 }
 
 #[tokio::test]

@@ -1,8 +1,62 @@
 use super::*;
 use iroh::SecretKey;
+use tokio::time::sleep;
 
 fn sample_machine(seed: u8) -> EndpointId {
     SecretKey::from_bytes(&[seed; 32]).public()
+}
+
+#[tokio::test]
+async fn projected_discards_in_flight_refresh_invalidated_by_mutation() {
+    let cache = Projected::<u32, Vec<String>>::new(
+        Duration::from_secs(10),
+        Duration::from_millis(20),
+        Duration::from_secs(2),
+    );
+    cache.put(1, vec!["s1".into(), "s2".into()]);
+
+    // Force stale and start in-flight refreshes on keys 1 and 3.
+    cache.forget(&1);
+    let _ = cache
+        .read_or_default(
+            1,
+            Vec::new,
+            PartialEq::eq,
+            || {},
+            || async {
+                sleep(Duration::from_millis(80)).await;
+                Ok(vec!["s1".into(), "s2".into()])
+            },
+        )
+        .await;
+    let _ = cache
+        .read_or_default(
+            3,
+            Vec::new,
+            PartialEq::eq,
+            || {},
+            || async {
+                sleep(Duration::from_millis(80)).await;
+                Ok(vec!["remote-ok".into()])
+            },
+        )
+        .await;
+
+    // Mutating key 1 invalidates key 1, while mutating key 2 leaves key 3's slow refresh intact.
+    cache.forget(&1);
+    cache.put(2, vec!["local".into()]);
+    sleep(Duration::from_millis(100)).await;
+
+    assert_eq!(
+        cache.peek(&1),
+        None,
+        "stale pre-mutation refresh must not resurrect forgotten entries"
+    );
+    assert_eq!(
+        cache.peek(&3),
+        Some(vec!["remote-ok".into()]),
+        "mutating another key must not discard an unrelated machine's slow refresh"
+    );
 }
 
 #[test]

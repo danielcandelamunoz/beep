@@ -526,7 +526,31 @@ mod tools {
     use beep_proto::node::tools::*;
 
     #[test]
-    fn an_older_server_reads_an_unknown_tool_as_unknown() {
+    fn the_agent_tools_go_by_their_names_and_an_older_server_reads_them_as_unknown() {
+        for (tool, name) in [
+            (Tool::StartAgent, "start_agent"),
+            (Tool::AgentStatus, "agent_status"),
+            (Tool::SendToAgent, "send_to_agent"),
+            (Tool::StopAgent, "stop_agent"),
+            (Tool::ListAgents, "list_agents"),
+            (Tool::AgentParent, "agent_parent"),
+            (Tool::AgentCount, "agent_count"),
+            (Tool::Review, "review"),
+            (Tool::SubmitReview, "submit_review"),
+            (Tool::AgentNote, "agent_note"),
+            (Tool::BeepStatus, "beep_status"),
+            (Tool::BeepLogs, "beep_logs"),
+            (Tool::BeepMetrics, "beep_metrics"),
+            (Tool::FileReport, "file_report"),
+            (Tool::HarnessInfo, "harness_info"),
+            (Tool::ListProjects, "list_projects"),
+            (Tool::Plugins, "plugins"),
+            (Tool::Projects, "projects"),
+            (Tool::TeamApp, "team_app"),
+        ] {
+            assert_eq!(tool.to_string(), name);
+            assert_eq!(name.parse::<Tool>(), Ok(tool));
+        }
         // What a node from before the tools sends for one it does not know.
         let bytes = rmp_serde::to_vec("schedule").expect("encodes");
         assert_eq!(

@@ -271,3 +271,24 @@ fn queries_find_matches_before_the_old_byte_limit_and_search_literally() {
     args.offset = 1;
     assert!(query(&[path], &args).unwrap().is_empty());
 }
+
+#[test]
+fn queries_reject_oversized_pages_instead_of_silently_skipping_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log");
+    std::fs::write(
+        &path,
+        format!("2026-01-02T00:00:01Z INFO app: {}\n", "x".repeat(1000)).repeat(1100),
+    )
+    .unwrap();
+    let args = beep_proto::node::logs::Query {
+        lines: 2000,
+        ..log_query()
+    };
+    assert!(
+        query(&[path], &args)
+            .unwrap_err()
+            .to_string()
+            .contains("request fewer lines")
+    );
+}

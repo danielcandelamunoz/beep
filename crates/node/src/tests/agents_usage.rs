@@ -180,6 +180,18 @@ async fn streams_share_one_plan_timer_until_the_last_ends() {
     assert_eq!(started.load(std::sync::atomic::Ordering::Relaxed), 2);
 }
 
+#[tokio::test]
+async fn read_plans_if_due_enforces_min_gap_across_streams() {
+    let usage = Arc::new(Usage::new(Arc::new(Catalog::default())));
+    let gap = Duration::from_secs(300);
+
+    let first = usage.read_plans_if_due(gap);
+    assert_eq!(first, None);
+
+    let second = usage.read_plans_if_due(gap);
+    assert!(matches!(second, Some(wait) if wait < gap && !wait.is_zero()));
+}
+
 #[test]
 fn activity_and_turns_wake_the_plan_timer_and_codex_windows_keep_plan_name() {
     let hub = UsageHub::default();
