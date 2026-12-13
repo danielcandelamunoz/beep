@@ -795,10 +795,12 @@ body:not(.mobile) .mbadge.err { color: var(--err); background: color-mix(in srgb
 body:not(.mobile) .mn { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font: 11px var(--mono); color: var(--dim) }
 body:not(.mobile) .mn svg { transition: transform var(--dur-move) var(--ease-out) }
 body:not(.mobile) .mrow.open .mn svg { transform: rotate(90deg) }
+body:not(.mobile) .mrow:not(.open, :focus-within) .mn svg { opacity: 0 }
 body:not(.mobile) .mrow > .entry-time { font: 11px var(--mono); color: var(--dim); padding-top: 2px }
 body:not(.mobile) .msteps { grid-column: 2 / -1; margin: 4px 0 2px; padding-left: 10px; border-left: 1px solid var(--border) }
 @media (hover: hover) and (pointer: fine) {
   body:not(.mobile) .mrow:hover { background: var(--ctl-fill) }
+  body:not(.mobile) .mrow:hover .mn svg { opacity: 1 }
   body:not(.mobile) .mchip:hover { background: var(--ctl-fill); color: var(--fg) }
 }
 @media (prefers-reduced-motion: reduce) { body:not(.mobile) .mrow.new { animation: none } body:not(.mobile) .mn svg { transition: none } }
