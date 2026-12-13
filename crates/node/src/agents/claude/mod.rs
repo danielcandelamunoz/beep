@@ -1,8 +1,7 @@
-//! Claude Code sessions started outside Beep: watching them for a stream,
-//! and whether one can be taken over through the ACP adapter. What their
+//! Claude Code sessions started outside Beep: whether one can be taken over
+//! through the ACP adapter. What their
 //! hooks report is the occupancy's.
 
-#[cfg(feature = "host")]
 pub use crate::occupancy::claude::hooks;
 
 use beep_proto::node::agent::{ExternalSession, Presence};
