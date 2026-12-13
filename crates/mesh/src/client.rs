@@ -309,8 +309,7 @@ impl PeerClient {
         use beep_proto::node::subscriptions::{ALPN, Open, PROTOCOL, Reply};
 
         let channel = self.channel(ALPN).await?;
-        let mark = channel.as_ref().map(Mark::of);
-        let opened = timeout(OPEN_TIMEOUT, async {
+        self.guarded(&channel, async {
             let (mut tx, mut rx) = match &channel {
                 Some(connection) => {
                     let (mut tx, rx) = open_connection(connection).await?;
@@ -335,10 +334,6 @@ impl PeerClient {
             }
         })
         .await
-        .map_err(|error| MeshError::Link(error.into()))
-        .and_then(|opened| opened);
-        self.stalled(channel.as_ref(), mark, &opened);
-        opened
     }
 
     async fn open_channel<Q: Serialize, R: DeserializeOwned>(
@@ -350,8 +345,7 @@ impl PeerClient {
         not_ready: &'static str,
     ) -> Result<(LinkTx, LinkRx), MeshError> {
         let channel = self.channel(alpn).await?;
-        let mark = channel.as_ref().map(Mark::of);
-        let opened = timeout(OPEN_TIMEOUT, async {
+        self.guarded(&channel, async {
             let (tx, mut rx) = match &channel {
                 Some(connection) => {
                     let (mut tx, rx) = open_connection(connection).await?;
@@ -369,8 +363,20 @@ impl PeerClient {
             }
         })
         .await
-        .map_err(|error| MeshError::Link(error.into()))
-        .and_then(|opened| opened);
+    }
+
+    /// Runs `body`, which opens a stream on `channel`, within `OPEN_TIMEOUT`, then
+    /// lets `stalled` judge the connection by how it ended.
+    async fn guarded<T>(
+        &self,
+        channel: &Option<Connection>,
+        body: impl Future<Output = Result<T, MeshError>>,
+    ) -> Result<T, MeshError> {
+        let mark = channel.as_ref().map(Mark::of);
+        let opened = timeout(OPEN_TIMEOUT, body)
+            .await
+            .map_err(|error| MeshError::Link(error.into()))
+            .and_then(|opened| opened);
         self.stalled(channel.as_ref(), mark, &opened);
         opened
     }
@@ -493,17 +499,12 @@ impl PeerClient {
     #[tracing::instrument(name = "node_call", skip_all, fields(peer = %self.label(), protocol = %protocol))]
     pub async fn open(&self, protocol: &str) -> Result<(LinkTx, LinkRx), MeshError> {
         let channel = self.channel_for(protocol).await?;
-        let mark = channel.as_ref().map(Mark::of);
-        let opened = timeout(OPEN_TIMEOUT, async {
+        self.guarded(&channel, async {
             let (tx, mut rx) = self.begin(protocol, channel.as_ref(), OPEN_TIMEOUT).await?;
             self.confirmed(&mut rx, protocol).await?;
             Ok((tx, rx))
         })
         .await
-        .map_err(|error| MeshError::Link(error.into()))
-        .and_then(|opened| opened);
-        self.stalled(channel.as_ref(), mark, &opened);
-        opened
     }
 
     /// Like `open`, with `first` sent right behind `Open`, before the node's
@@ -526,8 +527,7 @@ impl PeerClient {
         first: &Q,
     ) -> Result<(LinkTx, LinkRx), MeshError> {
         let channel = self.channel_for(protocol).await?;
-        let mark = channel.as_ref().map(Mark::of);
-        let opened = timeout(OPEN_TIMEOUT, async {
+        self.guarded(&channel, async {
             let (mut tx, mut rx) = self.begin(protocol, channel.as_ref(), OPEN_TIMEOUT).await?;
             let sent = tx.send(first).await;
             self.confirmed(&mut rx, protocol).await?;
@@ -535,10 +535,6 @@ impl PeerClient {
             Ok((tx, rx))
         })
         .await
-        .map_err(|error| MeshError::Link(error.into()))
-        .and_then(|opened| opened);
-        self.stalled(channel.as_ref(), mark, &opened);
-        opened
     }
 
     /// Opens the stream and sends `Open`, without waiting for the node's
@@ -636,9 +632,7 @@ impl PeerClient {
                 .await
                 .map_err(MeshError::Link)?
                 .ok_or_else(|| {
-                    MeshError::Link(
-                        io::Error::new(ErrorKind::UnexpectedEof, "the node closed the stream").into(),
-                    )
+                    crate::machine::stream_closed("the node closed the stream")
                 })
         })
         .await;
@@ -681,11 +675,10 @@ impl PeerClient {
             timing.phase = "reply";
             timing.phase_started = Instant::now();
 
-            rx.recv().await.map_err(MeshError::Link)?.ok_or_else(|| {
-                MeshError::Link(
-                    io::Error::new(ErrorKind::UnexpectedEof, "the node closed the stream").into(),
-                )
-            })
+            rx.recv()
+                .await
+                .map_err(MeshError::Link)?
+                .ok_or_else(|| crate::machine::stream_closed("the node closed the stream"))
         }
         .await;
 
@@ -774,11 +767,7 @@ async fn answer(rx: &mut LinkRx, protocol: &str) -> Result<(), MeshError> {
         .recv::<Opened>()
         .await
         .map_err(MeshError::Link)?
-        .ok_or_else(|| {
-            MeshError::Link(
-                io::Error::new(ErrorKind::UnexpectedEof, "the node closed the stream").into(),
-            )
-        })?;
+        .ok_or_else(|| crate::machine::stream_closed("the node closed the stream"))?;
     match opened {
         Opened::Ready {} => Ok(()),
         Opened::ReadyCompressed {} => {
