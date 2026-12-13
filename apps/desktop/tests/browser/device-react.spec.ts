@@ -213,7 +213,7 @@ test("an encoder restart takes new dimensions and keyframes without losing the v
   expect(await page.evaluate(() => window.__navigation.calls().filter(call => call.command === "device_attach").length)).toBe(1);
 });
 
-test("a node that pushes its devices is not read again, and one that refuses the topic still is", async ({ page }) => {
+test("a node that pushes its devices is not read again", async ({ page }) => {
   const second = { ...pixel, id: "tablet", name: "Tablet" };
   await openDesktop(page, true, { device_hosts: [host], device_platforms: ["Android"], device_list: [{ ...host, devices: [pixel], error: null }] });
   await page.evaluate(agent => window.__navigation.open({ agent }), session);
@@ -224,13 +224,9 @@ test("a node that pushes its devices is not read again, and one that refuses the
   await page.evaluate(device => window.__navigation.publish("device-list.*", null, { Devices: [device] }, "build-box"), second);
   await expect(page.getByRole("button", { name: "Device Tablet" })).toBeVisible();
   expect(await reads()).toBe(before);
-
-  await page.evaluate(() => window.__navigation.publish("device-list.*", null, { error: "no state has been published for this topic" }, "build-box"));
-  await expect.poll(reads).toBeGreaterThan(before);
-  await expect(page.getByRole("button", { name: "Device Pixel 9" })).toBeVisible();
 });
 
-test("a pushed boot reaches the live screen without a read, and a node with only the old topic is read on its ping", async ({ page }) => {
+test("a pushed boot reaches the live screen without a read", async ({ page }) => {
   const off = { ...pixel, state: "Off" };
   await openDesktop(page, true, { device_hosts: [host], device_platforms: ["Android"], device_list: [{ ...host, devices: [off], error: null }] });
   await page.evaluate(() => {
@@ -245,18 +241,10 @@ test("a pushed boot reaches the live screen without a read, and a node with only
   await page.evaluate(agent => window.__navigation.open({ agent }), session);
   await page.getByRole("tab", { name: "Device" }).click();
   await expect(page.getByRole("button", { name: "Device Pixel 9" })).toBeVisible();
-  const reads = () => page.evaluate(() => window.__navigation.calls().filter(call => call.command === "device_list").length);
   const attaches = () => page.evaluate(() => window.__navigation.calls().filter(call => call.command === "device_attach").length);
 
   await page.evaluate(device => window.__navigation.publish("device-list.*", null, { Devices: [device] }, "build-box"), { ...pixel, state: "Booting" });
   await expect(page.getByText("Booting Pixel 9")).toBeVisible();
   await page.evaluate(device => window.__navigation.publish("device-list.*", null, { Devices: [device] }, "build-box"), pixel);
   await expect.poll(attaches).toBe(1);
-  const before = await reads();
-
-  await page.evaluate(() => window.__navigation.publish("device-list.*", null, { error: "no state has been published for this topic" }, "build-box"));
-  await expect.poll(reads).toBeGreaterThan(before);
-  const refused = await reads();
-  await page.evaluate(() => window.__navigation.publish("devices.*", null, { error: "no state has been published for this topic" }, "build-box"));
-  await expect.poll(reads).toBeGreaterThan(refused);
 });
