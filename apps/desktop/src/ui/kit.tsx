@@ -212,7 +212,7 @@ const MATRIX_4 = buildMatrix(4, [
 /// Inline Neural Spark dot-matrix: `md` (7x7) for live thinking/activity lines,
 /// or `sm` (4x4) inside `Spinner`. Pure SVG with GPU-composited opacity pulse
 /// so hidden/unfocused windows and Reduce Motion stop it with no timers.
-export function DotMatrix({ size = "md" }: { size?: "sm" | "md"; synced?: boolean }) {
+export function DotMatrix({ size = "md" }: { size?: "sm" | "md" }) {
   const cells = size === "sm" ? MATRIX_4 : MATRIX_7;
   const box = size === "sm" ? "0 0 15 15" : "0 0 27 27";
   return <svg className={`dmx ${size}`} viewBox={box} aria-hidden="true">
