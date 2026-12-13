@@ -3,8 +3,6 @@
 //! hooks report is the occupancy's.
 
 #[cfg(feature = "host")]
-pub(crate) mod watch;
-
 pub use crate::occupancy::claude::hooks;
 
 use beep_proto::node::agent::{ExternalSession, Presence};

@@ -1,5 +1,4 @@
-//! Hook events from Claude Code's socket, passed to every `Watch` stream
-//! through a broadcast.
+//! Hook events from Claude Code's socket.
 
 use super::{
     hooks::{HookEvent, HookMessage},
@@ -11,40 +10,16 @@ use beep_proto::node::agent::Activity;
 use std::{path::Path, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
-    sync::broadcast,
     time::timeout,
 };
 
-/// Hook events waiting for slow streams.
-const HUB_SIZE: usize = 64;
 /// How long a hook has to send its line.
 const HOOK_READ: Duration = Duration::from_secs(2);
 const MAX_HOOK_LINE: u64 = 64 * 1024;
 
-/// Hands hook events to every stream that follows sessions.
-pub(crate) struct Hub(broadcast::Sender<Activity>);
-
-impl Default for Hub {
-    fn default() -> Self {
-        Self(broadcast::channel(HUB_SIZE).0)
-    }
-}
-
-impl Hub {
-    /// The hook events from now on.
-    pub(crate) fn subscribe(&self) -> broadcast::Receiver<Activity> {
-        self.0.subscribe()
-    }
-
-    fn send(&self, activity: Activity) {
-        // Nobody follows anything now; the event is not needed.
-        let _ = self.0.send(activity);
-    }
-}
-
 /// Takes hook events on `socket` until the node stops, one connection at a
 /// time, each a single line answered with what the hook prints.
-pub(crate) async fn listen(socket: &Path, hub: &Hub, live: &Live) -> Result<()> {
+pub(crate) async fn listen(socket: &Path, live: &Live) -> Result<()> {
     let mut listener = Listener::bind(socket)?;
     log::info!("taking Claude Code hooks on {}", socket::shown(socket));
 
@@ -63,7 +38,6 @@ pub(crate) async fn listen(socket: &Path, hub: &Hub, live: &Live) -> Result<()> 
                     &activity.session,
                 ));
                 crate::events::system().changed(beep_proto::node::events::Topic::new("agents"));
-                hub.send(activity);
             }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => log::debug!("skipped a hook: {e:#}"),

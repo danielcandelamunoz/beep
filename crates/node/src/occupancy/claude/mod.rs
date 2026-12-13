@@ -6,4 +6,4 @@ mod live;
 mod watch;
 
 pub(crate) use live::Live;
-pub(crate) use watch::{Hub, listen};
+pub(crate) use watch::listen;

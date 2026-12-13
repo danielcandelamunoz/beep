@@ -51,8 +51,6 @@ struct Inner {
     holds: RepositoryHolds,
     /// Sessions held open by a local CLI, including idle prompts.
     presence: Arc<presence::Registry>,
-    /// The hook events every stream follows.
-    hook_events: claude::Hub,
     /// What Claude Code's hooks report of each session.
     hook_live: claude::Live,
     /// Which processes hold the sessions' files, checked once for all.
@@ -104,21 +102,9 @@ impl Occupancy {
         &self.0.stores
     }
 
-    /// The hook events from now on.
-    pub(crate) fn hook_events(
-        &self,
-    ) -> tokio::sync::broadcast::Receiver<beep_proto::node::agent::Activity> {
-        self.0.hook_events.subscribe()
-    }
-
     /// Takes hook events on the socket in `dir` until the node stops.
     pub async fn listen_hooks(&self, dir: &Path) -> Result<()> {
-        claude::listen(
-            &claude::hooks::socket_path(dir),
-            &self.0.hook_events,
-            &self.0.hook_live,
-        )
-        .await
+        claude::listen(&claude::hooks::socket_path(dir), &self.0.hook_live).await
     }
 
     /// Takes native session presence for the user, for a node embedded in

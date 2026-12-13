@@ -218,9 +218,7 @@ pub async fn serve_sessions(
         SessionsRequest::Steer { session, steer } => {
             live_reply(&agents, &session, Some(steer)).await
         }
-        SessionsRequest::Watch { .. } => {
-            return super::claude::watch::serve(tx, &agents.occupancy).await;
-        }
+        SessionsRequest::Watch { .. } => failed("session watch is no longer served"),
         SessionsRequest::FollowImages {} => failed("this node does not send pictures"),
         SessionsRequest::FollowPresence {} => {
             return trace
