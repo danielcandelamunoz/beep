@@ -162,7 +162,8 @@ subscribeEach(topic("device-list"), event => {
   const heard = readAnnounced(event.data);
   if (heard === null) return;
 
-  announced.set(event.machine_id, heard);
+  if (heard === "error") announced.delete(event.machine_id);
+  else announced.set(event.machine_id, heard);
   devicesChanged();
 }, { when: visible });
 listen("devices-changed", () => devicesChanged());

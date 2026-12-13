@@ -1,8 +1,8 @@
 import { createStore } from "zustand/vanilla";
 import { onPhone } from "../../ui/platform.ts";
+import { baseName } from "../../stores/agentpane/media-state.ts";
 // What a machine's card says: its abilities, disk, memory and synced
 // projects, apart from the DOM so it can be tested.
-import { baseName } from "../../stores/agentpane/media-state.ts";
 import { bytes, cap, formatAgo, plural } from "../../ui/format.ts";
 import { conflictCount, machineMeta, rowDetail, stateChip, syncPct, type SyncDetail, type SyncRow } from "../project/filesync.ts";
 

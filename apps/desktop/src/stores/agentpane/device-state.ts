@@ -291,10 +291,11 @@ function readDevice(value: unknown): Device[] {
   return [{ id: value.id, name: value.name, platform, state, os: typeof value.os === "string" ? value.os : null, phone: value.phone === true }];
 }
 
-/// What a node's `devices` topic pushed: its devices as one machine's list, or null for an update
-/// that holds none.
-export function readAnnounced(data: unknown): Device[] | null {
-  if (!isRecord(data) || typeof data.error === "string") return null;
+/// What a node's `device-list` topic pushed: its devices as one machine's list, `"error"` when
+/// the node could not read them, or null for an update that holds none.
+export function readAnnounced(data: unknown): Device[] | "error" | null {
+  if (!isRecord(data)) return null;
+  if (typeof data.error === "string") return "error";
   return Array.isArray(data.Devices) ? data.Devices.flatMap(readDevice) : null;
 }
 

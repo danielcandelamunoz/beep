@@ -195,10 +195,10 @@ test("quarter turns swap the displayed video dimensions", () => {
   assert.deepEqual(rotatedSize({ width: 100, height: 200 }, 2), { width: 100, height: 200 });
 });
 
-test("a node's pushed devices read as its list, and the error of a node without the topic as refused", () => {
+test("a node's pushed devices read as its list, and a node that could not read them as an error", () => {
   const pushed = readAnnounced({ Devices: [{ id: "p", name: "Pixel", platform: "Android", state: "On", os: null, phone: true }, { id: "q" }] });
   assert.deepEqual(pushed, [{ id: "p", name: "Pixel", platform: "Android", state: "On", os: null, phone: true }]);
-  assert.equal(readAnnounced({ error: "no state has been published for this topic" }), null);
+  assert.equal(readAnnounced({ error: "no state has been published for this topic" }), "error");
   assert.equal(readAnnounced({ Terminals: [] }), null);
   assert.equal(readAnnounced(null), null);
 });
