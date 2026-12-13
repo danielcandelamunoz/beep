@@ -139,11 +139,13 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
 
   // Plumbing left at the end of a turn goes under the line before it, or on a line of its own
   // when the turn has none, so its calls never drop out of the log.
-  const settle = () => {
+  const settle = (aloneOnly = false) => {
     if (!carried.length) return;
+    const line = items.findLast((item): item is Line => item.kind === "line" && !item.say && item.lane === 0 && item.ats.length > 0 && item.turn === turn);
+    // Ahead of a reply, only a turn with no line yet takes the plumbing as its own.
+    if (line && aloneOnly) return;
     const own = carried;
     carried = [];
-    const line = items.findLast((item): item is Line => item.kind === "line" && !item.say && item.lane === 0 && item.ats.length > 0 && item.turn === turn);
 
     if (line) {
       line.ats = [...line.ats, ...own.map(c => c.at)].sort((a, b) => a - b);
@@ -213,7 +215,7 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
       flush();
       if (pending) say(pending);
       pending = isPhase(step.text) ? step : null;
-      if (!pending) say(step);
+      if (!pending) { settle(true); say(step); }
       return;
     }
 

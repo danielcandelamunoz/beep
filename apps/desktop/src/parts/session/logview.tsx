@@ -57,7 +57,7 @@ import { glide } from "../../ui/motion.ts";
 import { baseName } from "../../stores/agentpane/media-state.ts";
 import { crossing, gapsOf, sessionLog, turnStats, type ActivityLog, type Slot, type Step } from "../../stores/agents/activity-log-state.ts";
 import { isManagerChat } from "../../stores/agents/assistant-state.ts";
-import { argText, commandText, isCommandCall, runsInBackground } from "../../stores/agents/tool-details-state.ts";
+import { argText, beepToolCall, commandText, isCommandCall, runsInBackground } from "../../stores/agents/tool-details-state.ts";
 import { state } from "../../stores/center/state.ts";
 import { projectOf } from "../../stores/agents/running-state.ts";
 import { forgeLinks } from "../../stores/project/projects-state.ts";
@@ -804,20 +804,6 @@ function managerStep(p: AgentPage, at: number, turn: number): Step | null {
     : en.kind === "other" ? { ...BARE, at, turn, kind: "note", text: en.text, time } : null;
   stepsRead.set(en, { text: en.text, turn, name: "", background: false, kid: null, step });
   return step;
-}
-
-const AGENT_ID_TOOLS = new Set(["agent_status", "send_to_agent", "stop_agent"]);
-const BEEP_PREFIX = /^mcp__beep__/;
-const BEEP_TOOLS = new Set(["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "harness_info", "list_agents", "agent_status", "read_session_transcript", "list_machines", "list_projects", "beep_status", "beep_logs", "send_to_agent", "stop_agent", "remote_run", "sync_project", "send_files"]);
-
-/// A call to one of Beep's tools, by name with or without the `mcp__beep__` prefix: the tool, the
-/// session it names and the machine, found when the call is read.
-function beepToolCall(call: AgentEntry["tool"]) {
-  const raw = call?.name ?? "", tool = raw.replace(BEEP_PREFIX, "");
-  if (!tool || (!BEEP_PREFIX.test(raw) && !BEEP_TOOLS.has(tool))) return null;
-  // Only these name an agent: the others take a job or routine id, or none.
-  const id = tool === "read_session_transcript" ? argText(call, "session") : AGENT_ID_TOOLS.has(tool) ? argText(call, "id") : null;
-  return { tool, id, machine: argText(call, "machine") ?? "" };
 }
 
 function toolStep(en: AgentEntry, at: number, turn: number, held: StepRead | undefined): Step {

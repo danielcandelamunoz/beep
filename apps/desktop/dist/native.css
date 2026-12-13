@@ -774,7 +774,7 @@ body:not(.mobile) .rl.join::before { height: calc(var(--c) - 8.25px) }
 body:not(.mobile) .rl.join::after { display: none }
 body:not(.mobile) .rl b { position: absolute; left: -2.25px; top: calc(var(--c) - 3px); width: 6px; height: 6px; border-radius: 50%; background: currentColor }
 body:not(.mobile) .mrow.failed .rl b { background: var(--err) }
-body:not(.mobile) .ml { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden }
+body:not(.mobile) .ml { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: clip }
 body:not(.mobile) .ml > :is(.mm, .mv) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 body:not(.mobile) .ml > :not(.mm, .mv) { flex: none }
 body:not(.mobile) .ml > .mm[role="button"]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-sm) }

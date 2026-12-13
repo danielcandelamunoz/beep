@@ -47,3 +47,17 @@ export function resultText(call: AgentToolCall | null | undefined) {
 
   return value == null ? call.result : JSON.stringify(value, null, 2);
 }
+
+const BEEP_PREFIX = /^mcp__beep__/;
+/// The Beep tools whose `id` names an agent; the others take a job or routine id, or none.
+const AGENT_ID_TOOLS = new Set(["agent_status", "send_to_agent", "stop_agent"]);
+const BEEP_TOOLS = new Set(["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "harness_info", "list_agents", "agent_status", "read_session_transcript", "list_machines", "list_projects", "beep_status", "beep_logs", "send_to_agent", "stop_agent", "remote_run", "sync_project", "send_files"]);
+
+/// A call to one of Beep's tools, by name with or without the `mcp__beep__` prefix: the tool, the
+/// agent session it names and the machine, found when the call is read.
+export function beepToolCall(call: AgentToolCall | null | undefined) {
+  const raw = call?.name ?? "", tool = raw.replace(BEEP_PREFIX, "");
+  if (!tool || (!BEEP_PREFIX.test(raw) && !BEEP_TOOLS.has(tool))) return null;
+  const id = tool === "read_session_transcript" ? argText(call, "session") : AGENT_ID_TOOLS.has(tool) ? argText(call, "id") : null;
+  return { tool, id, machine: argText(call, "machine") ?? "" };
+}

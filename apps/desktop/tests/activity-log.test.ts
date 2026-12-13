@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { beepToolCall } from "../src/stores/agents/tool-details-state.ts";
 import { activityLog, capBits, crossing, gapsOf, sessionLog, turnStats, type Bit, type Line, type Step } from "../src/stores/agents/activity-log-state.ts";
 
 let n = 0;
@@ -247,6 +248,18 @@ test("plumbing alone in a turn still gets a line that holds its call", () => {
   assert.deepEqual(l.ats, [search.at]);
   assert.equal(l.at, search.at);
   assert.equal(turnStats(log, 0).steps, 1);
+  assert.deepEqual(log.items.map(i => i.kind === "line" && i.say), [false, true], "the line comes before the reply");
+});
+
+test("beepToolCall names an agent only for the tools whose id is one", () => {
+  const tool = (name: string, input: object) => ({ name, input: JSON.stringify(input), input_truncated: false, result: null, result_truncated: false });
+  assert.equal(beepToolCall(tool("mcp__beep__remote_run_status", { id: "job-1" }))?.id, null);
+  assert.equal(beepToolCall(tool("routine", { id: "r1" })), null);
+  assert.equal(beepToolCall(tool("mcp__beep__send_to_agent", { id: "a1b2" }))?.id, "a1b2");
+  assert.equal(beepToolCall(tool("stop_agent", { id: "a1b2" }))?.id, "a1b2");
+  assert.equal(beepToolCall(tool("mcp__beep__agent_status", { id: "a1b2" }))?.id, "a1b2");
+  assert.deepEqual(beepToolCall(tool("mcp__beep__read_session_transcript", { session: "c3d4", machine: "box" })), { tool: "read_session_transcript", id: "c3d4", machine: "box" });
+  assert.equal(beepToolCall(tool("mcp__linear__get_issue", { id: "x" })), null);
 });
 
 test("a job or routine id is no agent chip; Beep tools read as short labels", () => {
