@@ -128,7 +128,7 @@ impl Stores {
             ),
             opencode: Some(home.join(".local").join("share").join("opencode")),
             opencode_file: false,
-            agy: Some(agy::root(&home).join("conversations")),
+            agy: Some(agy::root(home).join("conversations")),
             memos: Arc::default(),
             in_wsl: true,
         }
