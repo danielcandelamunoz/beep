@@ -60,12 +60,14 @@ const LOST_AFTER_MS: u64 = 5 * 60 * 1000;
 type Said = Vec<(String, BTreeSet<String>)>;
 
 /// What the machines pushed that the bell takes news from: each machine's latest sync, whose
-/// conflicts it tells without asking anyone, and how the moves to each machine stand.
+/// conflicts it tells without asking anyone, how the moves to each machine stand, and whether
+/// a move of a machine that does not push them changed.
 pub(crate) struct Looks {
     said: Mutex<HashMap<EndpointId, Said>>,
-    /// A machine's latest `move-progress`.
+    /// A machine's latest `move-progress`; a node from before it has none.
     moves: Mutex<HashMap<EndpointId, Vec<MoveEntry>>>,
     moves_pushed: AtomicBool,
+    moved: AtomicBool,
 }
 
 impl Looks {
@@ -74,6 +76,7 @@ impl Looks {
             said: Mutex::default(),
             moves: Mutex::default(),
             moves_pushed: AtomicBool::new(false),
+            moved: AtomicBool::new(false),
         }
     }
 
@@ -100,6 +103,14 @@ impl Looks {
                 };
                 lock(&self.moves).insert(machine, moves.clone());
                 self.moves_pushed.store(true, Ordering::Relaxed);
+            }
+            // A machine that pushes its moves says what changed itself.
+            ("moves", _) => {
+                if lock(&self.moves).contains_key(&machine) {
+                    return;
+                }
+
+                self.moved.store(true, Ordering::Relaxed);
             }
             _ => {}
         }
@@ -146,6 +157,7 @@ pub(crate) async fn follow(app: AppHandle, fleet: Arc<Fleet>, session: Arc<Sessi
         }
 
         let moves_pushed = looks.moves_pushed.swap(false, Ordering::Relaxed);
+        slow.wanted |= looks.moved.swap(false, Ordering::Relaxed);
         let reads = slow.due(now);
 
         if moves_pushed || reads {
@@ -458,13 +470,15 @@ enum Heard {
     Failed(String),
     Over,
     Going,
-    /// The machine does not push this move, long after it began: it is asked once.
+    /// The machine pushes no moves: it is from before that.
+    Silent,
+    /// The machine pushes its moves but not this one, long after it began: it is asked once.
     Lost,
 }
 
 fn heard_of(record: &SessionMove, pushed: &HashMap<EndpointId, Vec<MoveEntry>>, now: u64) -> Heard {
     let Some(entries) = pushed.get(&record.to) else {
-        return Heard::Going;
+        return Heard::Silent;
     };
     let Some(entry) = entries
         .iter()
@@ -484,8 +498,8 @@ fn heard_of(record: &SessionMove, pushed: &HashMap<EndpointId, Vec<MoveEntry>>, 
     }
 }
 
-/// Tells the moves that failed, from what the target machines pushed. A target that lost one
-/// is asked, when `ask` allows it.
+/// Tells the moves that failed, from what the target machines pushed. A target from before
+/// that is asked, when `ask` allows it.
 async fn failed_moves(
     app: &AppHandle,
     fleet: &Fleet,
@@ -517,7 +531,8 @@ async fn failed_moves(
                 told.insert(id);
             }
             Heard::Going => {}
-            Heard::Lost => silent.push((record, id)),
+            Heard::Silent => silent.push((record, id, false)),
+            Heard::Lost => silent.push((record, id, true)),
         }
     }
 
@@ -526,9 +541,14 @@ async fn failed_moves(
     }
 
     // Each target is asked at once: a slow one holds up no other.
-    let states = join_all(silent.iter().map(|(record, _)| desk.move_state(&record.id))).await;
+    let states = join_all(
+        silent
+            .iter()
+            .map(|(record, _, _)| desk.move_state(&record.id)),
+    )
+    .await;
 
-    for ((record, id), state) in silent.into_iter().zip(states) {
+    for ((record, id, lost), state) in silent.into_iter().zip(states) {
         let progress = match state {
             Ok(MoveState::Known(progress)) => progress,
             Ok(MoveState::NeedsUpdate) => {
@@ -536,12 +556,12 @@ async fn failed_moves(
                 continue;
             }
             // A move the machine does not know long after it began has no outcome to tell.
-            Ok(MoveState::Unknown) => {
+            Ok(MoveState::Unknown) if lost => {
                 told.insert(id);
                 continue;
             }
             // Not heard of yet, or the target is away: asked again later.
-            Err(_) => continue,
+            Ok(MoveState::Unknown) | Err(_) => continue,
         };
 
         match progress.phase {

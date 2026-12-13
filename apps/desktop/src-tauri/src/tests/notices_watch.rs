@@ -110,10 +110,17 @@ fn a_machine_s_pushed_sync_gives_its_conflicts_without_asking_anyone() {
         vec![("acme/widget".to_owned(), set(&["a.txt", "b.txt"]))]
     );
     assert!(looks.take_said().is_empty(), "taken once");
+
+    // A change of the moves reads for a failed move; any other topic says nothing.
+    assert!(!looks.moved.load(Ordering::Relaxed));
+    looks.hear(machine, "agents", &Value::Missing);
+    assert!(!looks.moved.load(Ordering::Relaxed));
+    looks.hear(machine, "moves", &Value::Missing);
+    assert!(looks.moved.load(Ordering::Relaxed));
 }
 
 #[test]
-fn a_machine_s_pushed_moves_say_which_failed() {
+fn a_machine_s_pushed_moves_say_which_failed_and_a_machine_that_pushes_none_is_asked() {
     use beep_proto::{
         AgentSlug, SessionId,
         node::{
@@ -156,8 +163,11 @@ fn a_machine_s_pushed_moves_say_which_failed() {
         }))
     };
 
-    assert_eq!(heard_of(&record, &looks.pushed_moves(), 10), Heard::Going);
+    assert_eq!(heard_of(&record, &looks.pushed_moves(), 10), Heard::Silent);
+    // A machine that pushes its moves needs no read of the moves ring.
     looks.hear(to, "move-progress", &entry(9, MovePhase::Files, ""));
+    looks.hear(to, "moves", &Value::Missing);
+    assert!(!looks.moved.load(Ordering::Relaxed));
     assert_eq!(heard_of(&record, &looks.pushed_moves(), 10), Heard::Going);
 
     // The outcome of an earlier move of the session is not this move's.
