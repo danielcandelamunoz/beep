@@ -6,7 +6,7 @@ use beep_proto::node::update::ReleaseChannel;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Mutex, MutexGuard},
 };
 use tauri::{LogicalSize, PhysicalPosition};
@@ -150,7 +150,7 @@ impl StateFile {
     pub fn save(&self, saved: &Saved) {
         let result = serde_json::to_vec_pretty(saved)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| write(&self.0, &bytes));
+            .and_then(|bytes| crate::store::write_part(&self.0, &bytes));
         if let Err(e) = result {
             log::warn!("saving {}: {e:#}", self.0.display());
         }
@@ -293,12 +293,6 @@ impl Prefs {
     pub fn save(&self) {
         self.file.save(&self.saved());
     }
-}
-
-/// Writes `bytes` to `path` through a temporary file, so a reader never
-/// sees half of it.
-pub fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    crate::store::write_part(path, bytes)
 }
 
 #[cfg(test)]
