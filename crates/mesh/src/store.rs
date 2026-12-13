@@ -3,13 +3,13 @@
 //! code sends it closures and awaits the answer, so a slow disk delays the
 //! caller but never an async worker. Readers use the published `View`.
 
-use crate::clock::now_ms;
 use crate::state::{MESH_DIR, OLD_MESH_DIR, private_dir, private_options, sync_dir};
 use crate::{
     Applied, Device, DeviceKind, DeviceOp, Devices, Entry, Heads, JoinSecret, JoinTicket, Key,
     Merged, MeshError, State, WriteLimit,
 };
 use beep_proto::lenient;
+use beep_proto::now_ms;
 use iroh::{EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

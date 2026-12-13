@@ -1,8 +1,8 @@
 //! Membership and authorization over signed operations.
 
 use super::{Device, DeviceKind, DeviceOp, OpBody};
-use crate::clock::now_ms;
 use crate::error::MeshError;
+use beep_proto::now_ms;
 use iroh::{EndpointId, SecretKey};
 use std::collections::BTreeMap;
 

@@ -1,7 +1,7 @@
 use super::{Entry, Key};
-use crate::clock::now_ms;
 use crate::{Devices, MeshError, WriteLimit};
 use beep_proto::lenient;
+use beep_proto::now_ms;
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

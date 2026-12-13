@@ -163,9 +163,7 @@ impl Tasks<'_> {
         let read = beep_proto::node::events::Read::Process(request.clone());
 
         if read.topic().is_some()
-            && let Some(value) = timeout(TASK_LIMIT, self.0.snapshot(read))
-                .await
-                .map_err(|e| timed_out(e, "the process subscription did not answer in time"))?
+            && let Some(value) = self.0.snapshot(read).await
         {
             return match value? {
                 beep_proto::node::events::Value::Process(reply) => Ok(reply),

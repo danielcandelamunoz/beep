@@ -5,7 +5,7 @@
 use super::{
     Tasks,
     node::{TASK_LIMIT, Words, exchange},
-    said, timed_out, unexpected,
+    said, unexpected,
 };
 use crate::{MeshError, PeerClient};
 use beep_proto::{
@@ -31,12 +31,9 @@ pub struct Kept<'a> {
 /// Sends one `terminal/1` request.
 pub async fn request(client: &PeerClient, request: &Request) -> Result<Reply, MeshError> {
     if matches!(request, Request::List {})
-        && let Some(value) = tokio::time::timeout(
-            TASK_LIMIT,
-            client.snapshot(beep_proto::node::events::Read::TerminalList),
-        )
-        .await
-        .map_err(|e| timed_out(e, "the terminal subscription did not answer in time"))?
+        && let Some(value) = client
+            .snapshot(beep_proto::node::events::Read::TerminalList)
+            .await
     {
         return match value? {
             beep_proto::node::events::Value::Terminals(reply) => Ok(reply),

@@ -263,7 +263,7 @@ async fn until_addr(mesh: &Mesh, id: iroh::EndpointId, want: &EndpointAddr) {
 }
 
 fn in_a_minute(ms: u64) -> u64 {
-    crate::clock::now_ms() + ms
+    beep_proto::now_ms() + ms
 }
 
 #[tokio::test]

@@ -4,10 +4,10 @@
 
 mod channels;
 
-use crate::clock::now_ms;
 pub(crate) use crate::store::AddrNote;
 use crate::store::{Core, SharedView, Store, View};
 use crate::{DeviceKind, Key, MeshError};
+use beep_proto::now_ms;
 use channels::Channels;
 pub(crate) use channels::{CachedConnection, ChannelConnection, FailedDial};
 use iroh::endpoint::{Connection, RecvStream, SendStream};

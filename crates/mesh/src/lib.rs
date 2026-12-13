@@ -3,9 +3,6 @@
 //! device's list and state current over iroh.
 
 mod client;
-pub(crate) mod clock {
-    pub(crate) use beep_proto::now_ms;
-}
 mod devices;
 mod error;
 mod inner;
