@@ -119,14 +119,14 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
   let turn: number | null = null;
   let nextLane = 1;
   // Plumbing calls waiting for the line they show under.
-  let carried: number[] = [];
+  let carried: Step[] = [];
 
   const make = (first: Step, ats: number[], text: string, bits: Bit[] = [], lane = 0, failed = false, id = String(first.at)): Line => ({
     kind: "line", id, at: first.at, ats, lane, who: null, color: 0, text, say: false, agent: false, bits, failed, time: first.time, turn: first.turn, slots: [],
   });
   const push = (line: Line, steps: number[] = [line.at, ...line.ats]) => {
     if (carried.length && line.kind === "line" && !line.say && line.lane === 0 && line.ats.length) {
-      line.ats = [...carried, ...line.ats].sort((a, b) => a - b);
+      line.ats = [...carried.map(c => c.at), ...line.ats].sort((a, b) => a - b);
       line.at = line.ats[0];
       steps = [...line.ats];
       carried = [];
@@ -137,17 +137,25 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
   };
   const say = (step: Step) => push({ ...make(step, [], step.text.trim()), say: true });
 
-  // Plumbing left at the end of a turn goes under the line before it.
+  // Plumbing left at the end of a turn goes under the line before it, or on a line of its own
+  // when the turn has none, so its calls never drop out of the log.
   const settle = () => {
     if (!carried.length) return;
+    const own = carried;
+    carried = [];
     const line = items.findLast((item): item is Line => item.kind === "line" && !item.say && item.lane === 0 && item.ats.length > 0 && item.turn === turn);
+
     if (line) {
-      line.ats = [...line.ats, ...carried].sort((a, b) => a - b);
+      line.ats = [...line.ats, ...own.map(c => c.at)].sort((a, b) => a - b);
       line.at = line.ats[0];
       const index = items.indexOf(line);
-      for (const at of carried) itemAt.set(at, index);
+      for (const c of own) itemAt.set(c.at, index);
+      return;
     }
-    carried = [];
+
+    const line2 = beepLine(own[0]);
+    line2.ats = own.map(c => c.at);
+    push(line2);
   };
 
   const flush = () => {
@@ -251,7 +259,7 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
       return;
     }
 
-    if (step.beep && PLUMBING.has(step.beep.tool)) { carried.push(step.at); return; }
+    if (step.beep && PLUMBING.has(step.beep.tool)) { carried.push(step); return; }
 
     const kind = family(step);
     if (kind && group.length && family(group[0]) === kind) { group.push(step); return; }
@@ -274,6 +282,19 @@ function family(step: Step): "edit" | "read" | "lookup" | null {
   if ((step.kind === "read" || step.kind === "search") && step.status === "completed") return "read";
   if (step.beep && LOOKUPS.has(step.beep.tool) && step.status === "completed") return "lookup";
   return null;
+}
+
+/// A line's chips, at most `max` of them with the counts that follow each, and a "+N" badge for the rest.
+export function capBits(bits: readonly Bit[], max = 3): Bit[] {
+  const out: Bit[] = [];
+  let chips = 0;
+  for (const bit of bits) {
+    const chip = bit.kind === "file" || bit.kind === "child" || bit.kind === "commit" || bit.kind === "pr" || bit.kind === "issue";
+    if (chip) chips++;
+    if (chip ? chips <= max : bit.kind === "badge" || chips <= max) out.push(bit);
+  }
+  if (chips > max) out.push({ kind: "badge", tone: "mute", text: `+${chips - max}` });
+  return out;
 }
 
 /// The agents a row of lookups names, once each.
@@ -303,6 +324,9 @@ function beepLine(step: Step): Line {
   let text: string;
 
   switch (beep.tool) {
+    case "ToolSearch": text = "Looked up tools"; break;
+    case "TaskCreate": case "TaskUpdate": case "TaskList": case "TaskGet": text = "Updated tasks"; break;
+    case "harness_info": text = "Checked harnesses"; break;
     case "send_to_agent": text = "Messaged"; break;
     case "stop_agent": text = "Stopped"; break;
     case "remote_run": text = step.description?.trim() || (on ? `Ran on ${on}` : "Ran remotely"); break;

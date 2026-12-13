@@ -806,6 +806,7 @@ function managerStep(p: AgentPage, at: number, turn: number): Step | null {
   return step;
 }
 
+const AGENT_ID_TOOLS = new Set(["agent_status", "send_to_agent", "stop_agent"]);
 const BEEP_PREFIX = /^mcp__beep__/;
 const BEEP_TOOLS = new Set(["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "harness_info", "list_agents", "agent_status", "read_session_transcript", "list_machines", "list_projects", "beep_status", "beep_logs", "send_to_agent", "stop_agent", "remote_run", "sync_project", "send_files"]);
 
@@ -814,7 +815,8 @@ const BEEP_TOOLS = new Set(["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList"
 function beepToolCall(call: AgentEntry["tool"]) {
   const raw = call?.name ?? "", tool = raw.replace(BEEP_PREFIX, "");
   if (!tool || (!BEEP_PREFIX.test(raw) && !BEEP_TOOLS.has(tool))) return null;
-  const id = argText(call, tool === "read_session_transcript" ? "session" : "id");
+  // Only these name an agent: the others take a job or routine id, or none.
+  const id = tool === "read_session_transcript" ? argText(call, "session") : AGENT_ID_TOOLS.has(tool) ? argText(call, "id") : null;
   return { tool, id, machine: argText(call, "machine") ?? "" };
 }
 

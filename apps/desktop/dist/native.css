@@ -754,8 +754,8 @@ body:not(.mobile) .mrow.new { animation: mrow-in var(--dur-move) var(--ease-out)
 /* The turn puts --mgap between its rows. A row takes half of it back on each side and pads itself with it, and its margin cell reaches over that padding, so a rail runs unbroken from row to row. */
 body:not(.mobile) :is(.mrow, .mphase, .mgut) { --mgap: 12px; margin-block: calc(var(--mgap) / -2) }
 :root[data-skin="studio"] body:not(.mobile) :is(.mrow, .mphase, .mgut) { --mgap: 18px }
-body:not(.mobile) .mrow { --pt: 5px; --pb: 5px; padding: var(--pt) 0 var(--pb) }
-body:not(.mobile) .mphase { --pt: 14px; --pb: 3px; padding: var(--pt) 0 var(--pb); font: 11px var(--mono); font-variant: small-caps; letter-spacing: .04em; color: var(--dim) }
+body:not(.mobile) .mrow { --pt: calc(var(--mgap) / 2); --pb: calc(var(--mgap) / 2); padding: var(--pt) 0 var(--pb) }
+body:not(.mobile) .mphase { --pt: calc(var(--mgap) / 2 + 8px); --pb: calc(var(--mgap) / 2 - 3px); padding: var(--pt) 0 var(--pb); font: 11px var(--mono); font-variant: small-caps; letter-spacing: .04em; color: var(--dim) }
 body:not(.mobile) .mphase:not(:has(.mt)) { --pt: 0px; --pb: 0px; min-height: var(--mgap) }
 body:not(.mobile) .mgut { --pt: calc(var(--mgap) / 2); padding-block: var(--pt) }
 @keyframes mrow-in { from { opacity: 0; transform: translateY(4px) } }
@@ -774,10 +774,10 @@ body:not(.mobile) .rl.join::before { height: calc(var(--c) - 8.25px) }
 body:not(.mobile) .rl.join::after { display: none }
 body:not(.mobile) .rl b { position: absolute; left: -2.25px; top: calc(var(--c) - 3px); width: 6px; height: 6px; border-radius: 50%; background: currentColor }
 body:not(.mobile) .mrow.failed .rl b { background: var(--err) }
-body:not(.mobile) .ml { display: flex; align-items: center; gap: 6px; min-width: 0 }
+body:not(.mobile) .ml { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden }
 body:not(.mobile) .ml > :is(.mm, .mv) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 body:not(.mobile) .ml > :not(.mm, .mv) { flex: none }
-body:not(.mobile) .ml > .mm[role="button"]:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm) }
+body:not(.mobile) .ml > .mm[role="button"]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-sm) }
 body:not(.mobile) .ml[data-run] { cursor: default }
 body:not(.mobile) .msay .tx { grid-column: 2 / -1; min-width: 0; color: var(--fg) }
 body:not(.mobile) .mw { color: var(--lc); font-weight: 550 }

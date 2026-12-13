@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activityLog, crossing, gapsOf, sessionLog, turnStats, type Line, type Step } from "../src/stores/agents/activity-log-state.ts";
+import { activityLog, capBits, crossing, gapsOf, sessionLog, turnStats, type Bit, type Line, type Step } from "../src/stores/agents/activity-log-state.ts";
 
 let n = 0;
 const step = (o: Partial<Step>): Step => ({ at: n++, turn: 0, kind: "command", text: "", target: "", status: "completed", output: "", description: null, diffs: [], child: null, background: false, review: false, beep: null, time: null, ...o });
@@ -236,4 +236,38 @@ test("plumbing at the end of a turn folds into the line before it; other Beep to
   const out = lines([work, img, sync, task]);
   assert.deepEqual(out.map(l => l.text), ["List it", "Generated image", "Synced to build-box"]);
   assert.deepEqual(out[2].ats, [sync.at, task.at]);
+});
+
+const call = (tool: string, agent: { id: string; key: string; name: string } | null = null, o: Partial<Step> = {}) => step({ kind: "mcp", beep: { tool, agent, machine: "" }, ...o });
+
+test("plumbing alone in a turn still gets a line that holds its call", () => {
+  const search = step({ kind: "other", beep: { tool: "ToolSearch", agent: null, machine: "" } });
+  const log = activityLog([search, step({ kind: "say", text: "A long reply. ".repeat(20) })]);
+  const [l] = log.items.filter((i): i is Line => i.kind === "line" && !i.say);
+  assert.deepEqual(l.ats, [search.at]);
+  assert.equal(l.at, search.at);
+  assert.equal(turnStats(log, 0).steps, 1);
+});
+
+test("a job or routine id is no agent chip; Beep tools read as short labels", () => {
+  const A = { id: "43a9", key: "", name: "agent 43a9" };
+  const out = lines([
+    call("remote_run_status"),
+    call("remote_run", null, { beep: { tool: "remote_run", agent: null, machine: "build-box" } }),
+    call("remote_run", null, { description: "Build it", beep: { tool: "remote_run", agent: null, machine: "build-box" } }),
+    call("stop_agent", A),
+    call("send_files", null, { beep: { tool: "send_files", agent: null, machine: "build-box" } }),
+  ]);
+  assert.deepEqual(out[0].bits, []);
+  assert.deepEqual(out.slice(1).map(l => l.text), ["Ran on build-box", "Build it", "Stopped", "Sent files to build-box"]);
+  assert.deepEqual(out[3].bits, [{ kind: "child", id: "43a9", key: "", name: "agent 43a9" }]);
+});
+
+test("more than three chips show three and a +N badge, keeping the counts of the shown ones", () => {
+  const bits = ["a", "b", "c", "d", "e"].flatMap((n): Bit[] => [{ kind: "file", path: n, name: n }, { kind: "add", n: 1 }]);
+  const out = capBits(bits);
+  assert.equal(out.filter(b => b.kind === "file").length, 3);
+  assert.equal(out.filter(b => b.kind === "add").length, 3);
+  assert.deepEqual(out.at(-1), { kind: "badge", tone: "mute", text: "+2" });
+  assert.deepEqual(capBits(bits.slice(0, 4)), bits.slice(0, 4));
 });

@@ -122,7 +122,7 @@ export function agentClick(e: MouseEvent) {
   if (inLog("[data-diff]")) return showChanges();
   // A run of calls opens and folds where it is, like a thought.
   const runBtn = inLog<HTMLElement>("[data-run]");
-  if (runBtn && AG.open) return toggleRow(turnsOf(AG.open.session).runs, Number(runBtn.dataset.run));
+  if (runBtn && AG.open && !target.closest("a[href]")) return toggleRow(turnsOf(AG.open.session).runs, Number(runBtn.dataset.run));
   // The files a turn made fold and open, like a run of calls.
   const madeHead = inLog<HTMLElement>("[data-madeat]");
   if (madeHead && AG.open) return toggleRow(turnsOf(AG.open.session).made, Number(madeHead.dataset.madeat));

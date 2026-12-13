@@ -13,7 +13,7 @@ import { waitedFor, type WaitLine } from "../../stores/agents/waiting-state.ts";
 import { onShownChange, paneShown } from "../../ui/active.ts";
 import { Button, DotMatrix } from "../../ui/kit.tsx";
 import { highlight, languageOf } from "../../stores/agentpane/files-state.ts";
-import type { Bit, Line, Slot } from "../../stores/agents/activity-log-state.ts";
+import { capBits, type Bit, type Line, type Slot } from "../../stores/agents/activity-log-state.ts";
 
 /// What an opened tool call shows under its row.
 export type ToolBody =
@@ -105,7 +105,7 @@ function Outcome({ row }: { row: Extract<ActivityRow, { kind: "outcome" }> }) {
   return <div className={cls} data-row={calls ? line.at : line.id}>
     <Rails slots={line.slots} cols={row.cols} />
     <div className="ml" data-run={calls ? line.at : undefined}>
-      {line.who && <b className="mw">{line.who}</b>}<span className={line.who ? "mv" : "mm"} role={calls ? "button" : undefined} tabIndex={calls ? 0 : undefined} aria-expanded={calls ? row.open : undefined}>{line.text}</span>{line.bits.map((bit, index) => <BitView key={index} bit={bit} commitBase={row.commitBase} />)}
+      {line.who && <b className="mw">{line.who}</b>}<span className={line.who ? "mv" : "mm"} role={calls ? "button" : undefined} tabIndex={calls ? 0 : undefined} aria-expanded={calls ? row.open : undefined}>{line.text}</span>{capBits(line.bits).map((bit, index) => <BitView key={index} bit={bit} commitBase={row.commitBase} />)}
       {calls > 0 && <span className="mn">{calls > 1 && `${calls} steps`}<Icon name="chev" /></span>}
     </div>
     <EntryTime at={line.time} />
