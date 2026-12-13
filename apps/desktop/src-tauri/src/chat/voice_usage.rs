@@ -24,7 +24,7 @@ use url::Url;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
-const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/";
+pub(super) const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/";
 
 /// Owns the last balance read, the key it was read with and the dictation
 /// counters. Every change rings the `usage` topic.

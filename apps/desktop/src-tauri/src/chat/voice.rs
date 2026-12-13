@@ -4,7 +4,10 @@
 
 use crate::store::lock;
 use crate::{
-    chat::dictation::decode_chunk,
+    chat::{
+        dictation::{HANDSHAKE_TIMEOUT, decode_chunk},
+        voice_usage::ELEVENLABS_BASE,
+    },
     error::{DesktopError, Result},
     fleet::projects::{FleetState, desk},
 };
@@ -43,8 +46,6 @@ static WINDOWS: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn window_built() {
     WINDOWS.fetch_add(1, Ordering::SeqCst);
 }
-
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 
 const VOICE_INSTRUCTIONS: &str = "You are the voice of Beep, a tool for running coding agents across the user's machines and projects. Speak in short, plain sentences. Never read out code, paths, markdown or lists longer than three items.
 You know nothing about the user's machines, projects, sessions, PRs or issues yourself. Always look them up with your Beep tools before answering, and never invent results.
@@ -528,7 +529,6 @@ async fn connect(
     }
 }
 
-const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/";
 const ELEVENLABS_TOOL_PAGES: usize = 10;
 
 /// ElevenLabs agents whose client tools have already been synced during this app run.

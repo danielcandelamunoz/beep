@@ -3,7 +3,7 @@
 //! cloud realtime stream (`ElevenLabs` or `Mistral`) with the API keys saved in
 //! the mesh. Secrets never leave this process.
 
-use super::voice_usage::VoiceUsage;
+use super::voice_usage::{ELEVENLABS_BASE, VoiceUsage};
 use crate::store::lock;
 use crate::{
     chat::local_dictation::{
@@ -39,13 +39,12 @@ use uuid::Uuid;
 const PCM_BYTES_PER_SECOND: u64 = 32_000;
 const AUDIO_QUEUE: usize = 128;
 const MAX_CHUNK_BYTES: usize = 262_144;
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const DRAIN_TIMEOUT: Duration = Duration::from_millis(2500);
 
 const DEFAULT_ELEVENLABS_MODEL: &str = "scribe_v3_live";
 const DEFAULT_MISTRAL_MODEL: &str = "voxtral-mini-transcribe-realtime-3-0";
 
-const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/";
 const MISTRAL_BASE: &str = "https://api.mistral.ai/";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
