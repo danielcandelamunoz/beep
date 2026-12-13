@@ -1027,12 +1027,7 @@ impl<O: Outside> Actor<O> {
             return;
         };
         self.edited(&session.machine_id);
-        let mut drawn = false;
-
-        self.revise(|all| {
-            let before_beep = snapshot_beep(&all.machines);
-            let before_children = snapshot_children(&all.machines);
-            let held = all.machines.entry(machine).or_default();
+        let drawn = self.revised(machine, |held| {
             let mut raw_beep = held.raw_beep.clone();
             if !raw_beep
                 .iter()
@@ -1044,17 +1039,11 @@ impl<O: Outside> Actor<O> {
             let mut scans = held.scans.clone();
             drop_owned(&raw_beep, &held.raw_children, &mut scans);
             let scans_differ = differ(&held.scans, &scans);
-            let scans_changed = held.scans != scans;
-            let raw_changed = held.raw_beep != raw_beep;
+            let held_changed = held.raw_beep != raw_beep || held.scans != scans;
             held.raw_beep = raw_beep;
             held.scans = scans;
-            all.rollup_subagents();
-            drawn = beep_differ(&before_beep, &all.machines) || scans_differ;
 
-            raw_changed
-                || scans_changed
-                || rows_changed(&before_beep, &all.machines, |m| &m.beep)
-                || rows_changed(&before_children, &all.machines, |m| &m.children)
+            (held_changed, scans_differ)
         });
 
         if drawn {
@@ -1132,12 +1121,7 @@ impl<O: Outside> Actor<O> {
         let children: Vec<MachineSession> =
             children.into_iter().map(|child| child.session).collect();
         let rows: Vec<MachineSession> = rows.into_iter().map(|linked| linked.session).collect();
-        let mut drawn = false;
-
-        self.revise(|all| {
-            let before_beep = snapshot_beep(&all.machines);
-            let before_children = snapshot_children(&all.machines);
-            let held = all.machines.entry(machine).or_default();
+        self.revised(machine, |held| {
             let mut scans = held.scans.clone();
             drop_owned(&rows, &children, &mut scans);
             let scans_differ = differ(&held.scans, &scans);
@@ -1151,15 +1135,9 @@ impl<O: Outside> Actor<O> {
             held.links = links;
             held.scans = scans;
             held.source = Source::Live;
-            all.rollup_subagents();
-            drawn = beep_differ(&before_beep, &all.machines) || scans_differ;
 
-            held_changed
-                || rows_changed(&before_beep, &all.machines, |m| &m.beep)
-                || rows_changed(&before_children, &all.machines, |m| &m.children)
-        });
-
-        drawn
+            (held_changed, scans_differ)
+        })
     }
 
     /// Updates `machine`'s scanned rows and/or presence report. True when what the windows draw
@@ -1219,6 +1197,31 @@ impl<O: Outside> Actor<O> {
             rows.revision += u64::from(changed);
             changed
         });
+    }
+
+    /// Lets `edit` change `machine`'s raw rows, which says whether they changed and whether
+    /// its scans draw differently, then rolls the subagents up and publishes the rows when
+    /// any listing changed. True when what the windows draw differs.
+    fn revised(
+        &self,
+        machine: EndpointId,
+        edit: impl FnOnce(&mut Machine) -> (bool, bool),
+    ) -> bool {
+        let mut drawn = false;
+
+        self.revise(|all| {
+            let before_beep = snapshot_beep(&all.machines);
+            let before_children = snapshot_children(&all.machines);
+            let (held_changed, scans_differ) = edit(all.machines.entry(machine).or_default());
+            all.rollup_subagents();
+            drawn = beep_differ(&before_beep, &all.machines) || scans_differ;
+
+            held_changed
+                || rows_changed(&before_beep, &all.machines, |m| &m.beep)
+                || rows_changed(&before_children, &all.machines, |m| &m.children)
+        });
+
+        drawn
     }
 
     fn stale_scans(&mut self) {
