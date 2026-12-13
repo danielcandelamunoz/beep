@@ -64,6 +64,8 @@ impl Reach {
 struct Watched {
     watch: Queued,
     started: Instant,
+    /// What its topics and queries read, as `sources` has it.
+    sources: Vec<Topic>,
     result: Result<Subscriptions>,
 }
 
@@ -120,6 +122,7 @@ async fn begin_watch(
                 Watched {
                     watch: queued,
                     started,
+                    sources: source_topics,
                     result,
                 }
             });
@@ -218,6 +221,8 @@ async fn run(
     });
     let mut topics = Vec::new();
     let mut queries = Vec::new();
+    // `sources` of `topics` and `queries`, read at every event and pass.
+    let mut watched_sources = Vec::new();
     let mut subscriptions = Subscriptions::new();
     let mut roots = BTreeMap::new();
     let mut passes = Passes::new(&offers);
@@ -308,6 +313,7 @@ async fn run(
                 let Watched {
                     watch: Queued { id, topics: wanted, queries: wanted_queries, deltas, query_deltas },
                     started,
+                    sources: next_sources,
                     result,
                 } = done.context("a topic watch stopped")?;
 
@@ -317,6 +323,7 @@ async fn run(
                         roots = sources::roots(&subscriptions);
                         topics = wanted;
                         queries = wanted_queries;
+                        watched_sources = next_sources;
                         snapshots.follow_deltas(deltas);
                         snapshots.follow_query_deltas(query_deltas);
                         snapshots.replace(&offers, &topics, &queries, &roots);
@@ -372,7 +379,7 @@ async fn run(
                     }
                 }
 
-                let reconcile = lagged || broad_files(&sources(&topics, &queries))
+                let reconcile = lagged || broad_files(&watched_sources)
                     && changed.keys().any(|topic| matches!(topic.name(), "agents" | "projects" | "*"));
                 if reconcile {
                     passes.start(Pass::all(&subscriptions));
@@ -394,12 +401,12 @@ async fn run(
                     snapshots.changed(&topic, kind, &touched);
                 }
             },
-            changed = membership.changed(), if watches_files(&sources(&topics, &queries)) => {
+            changed = membership.changed(), if watches_files(&watched_sources) => {
                 if changed.is_err() { return Ok(()); }
                 project_changes = watched::read_and_update(&mut membership, |mesh| mesh.as_ref().map(beep_mesh::Mesh::changes));
                 passes.start(Pass::all(&subscriptions));
             },
-            change = async { match &mut project_changes { Some(changes) => changes.recv().await, None => std::future::pending().await } }, if watches_files(&sources(&topics, &queries)) => {
+            change = async { match &mut project_changes { Some(changes) => changes.recv().await, None => std::future::pending().await } }, if watches_files(&watched_sources) => {
                 let reconcile = match change {
                     Ok(beep_mesh::Key::Project(_) | beep_mesh::Key::Sync(_)) | Err(RecvError::Lagged(_)) => true,
                     Err(RecvError::Closed) => { project_changes = None; false },

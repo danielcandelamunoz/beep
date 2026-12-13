@@ -16,7 +16,6 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
-use tokio::task::spawn_blocking;
 
 /// The shared folders, resolved.
 #[derive(Debug, Clone, Default)]
@@ -147,8 +146,7 @@ impl Protocol for Folders {
 /// Serves one `files/1` stream until the caller closes it.
 async fn serve(mut tx: LinkTx, mut rx: LinkRx, folders: Folders) -> Result<()> {
     while let Some(request) = rx.recv::<Request>().await? {
-        let folders = folders.clone();
-        let reply = spawn_blocking(move || folders.answer(request)).await?;
+        let reply = folders.answer(request);
         tx.send(&reply).await?;
     }
 

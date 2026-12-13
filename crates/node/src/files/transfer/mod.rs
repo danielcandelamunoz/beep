@@ -859,9 +859,7 @@ async fn serve_fetch(
             files: fetched.files,
         },
         Err(_) if cancel.is_cancelled() => Reply::Cancelled {},
-        Err(e) => Reply::Error {
-            message: format!("{e:#}"),
-        },
+        Err(e) => failed(&e),
     };
 
     if let Err(e) = tx.send(&reply).await {

@@ -181,11 +181,7 @@ impl Dir {
     /// The disk it is on: its id, and its free and total bytes.
     pub(crate) fn space(&self) -> io::Result<Volume> {
         let stats = fstatvfs(&self.fd)?;
-        Ok(Volume {
-            device: self.id()?.device,
-            free: stats.f_bavail.saturating_mul(stats.f_frsize),
-            total: stats.f_blocks.saturating_mul(stats.f_frsize),
-        })
+        Ok(volume_of(&stats, self.id()?.device))
     }
 
     /// The folder's own id.
@@ -251,11 +247,15 @@ pub(crate) fn rename(from_dir: &Dir, from: &OsStr, to_dir: &Dir, to: &OsStr) -> 
 /// The disk `path` is on, following links.
 pub(crate) fn volume(path: &Path) -> io::Result<Volume> {
     let stats = rustix::fs::statvfs(path)?;
-    Ok(Volume {
-        device: id_of_path(path)?.device,
+    Ok(volume_of(&stats, id_of_path(path)?.device))
+}
+
+fn volume_of(stats: &rustix::fs::StatVfs, device: u64) -> Volume {
+    Volume {
+        device,
         free: stats.f_bavail.saturating_mul(stats.f_frsize),
         total: stats.f_blocks.saturating_mul(stats.f_frsize),
-    })
+    }
 }
 
 pub(super) fn not_a_folder(error: &io::Error) -> bool {
