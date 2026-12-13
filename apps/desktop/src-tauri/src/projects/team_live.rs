@@ -3,8 +3,7 @@
 //! (`team_record`, `team_cards`, `team_invites`). A window follows a project's team while its page
 //! shows the project (`follow_project` and `unfollow_project`) and the project has a team: the
 //! nodes push the cards under `team-cards` for the project, only the machine that acts for the
-//! team answers with them, and a node from before the topic is asked for them every
-//! `ASK_EVERY` meanwhile. The invites come from this desktop's node. The record and the contacts
+//! team answers with them. A phone follows no topic: it asks for them. The invites come from this desktop's node. The record and the contacts
 //! are the mesh's, so a change to the mesh sends them again.
 
 use super::team::{InviteView, TeamCardsView, TeamView, invite_views, team_view};
@@ -31,17 +30,11 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
-/// How often a node from before the topic is asked for a team's cards, while a page shows them.
-#[cfg(desktop)]
-const ASK_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// What the nodes said of a team's cards.
 pub(crate) enum Heard {
     Cards(TeamCards),
     /// The node does not act for the team.
     Missing,
-    /// The node is from before the topic.
-    Refused,
 }
 
 impl Heard {
@@ -50,8 +43,7 @@ impl Heard {
         match value {
             Some(Value::TeamCards(cards)) => Some(Self::Cards(cards.clone())),
             Some(Value::Missing) => Some(Self::Missing),
-            Some(_) => None,
-            None => Some(Self::Refused),
+            _ => None,
         }
     }
 }
@@ -83,14 +75,10 @@ struct Project {
     windows: BTreeSet<String>,
     /// The cards the machine that acts for the team gave last, and which machine it is.
     acting: Option<(EndpointId, TeamCards)>,
-    /// The nodes from before the topic, which are asked for the cards instead.
-    refused: BTreeSet<EndpointId>,
-    /// What one of them answered when asked.
+    /// What a phone, which follows no topic, was given when it asked.
     asked: Option<TeamCards>,
     /// What the windows were last sent.
     sent: Option<TeamChanged>,
-    /// Whether a task asks the nodes from before the topic.
-    asking: bool,
 }
 
 impl Project {
@@ -114,12 +102,9 @@ impl Held {
 
             match &heard {
                 Heard::Cards(cards) => {
-                    project.refused.remove(&machine);
                     project.acting = Some((machine, cards.clone()));
                 }
                 Heard::Missing => {
-                    project.refused.remove(&machine);
-
                     if project
                         .acting
                         .as_ref()
@@ -128,50 +113,12 @@ impl Held {
                         project.acting = None;
                     }
                 }
-                Heard::Refused => {
-                    project.refused.insert(machine);
-                }
-            }
-
-            if project.refused.is_empty() {
-                project.asked = None;
             }
 
             changed.push(*id);
         }
 
         changed
-    }
-
-    /// Whether a task has to start asking the nodes from before the topic for project `id`'s cards;
-    /// it has been told to when this says yes.
-    fn start_asking(&mut self, id: Uuid) -> bool {
-        let Some(project) = self.projects.get_mut(&id) else {
-            return false;
-        };
-
-        if project.asking || !project.team || project.refused.is_empty() {
-            return false;
-        }
-
-        project.asking = true;
-        true
-    }
-
-    /// Whether the task asking for project `id`'s cards goes on: not once the page left, the team
-    /// is gone, or every node answers the topic.
-    #[cfg(desktop)]
-    fn keep_asking(&mut self, id: Uuid) -> bool {
-        let Some(project) = self.projects.get_mut(&id) else {
-            return false;
-        };
-
-        if project.team && !project.refused.is_empty() {
-            return true;
-        }
-
-        project.asking = false;
-        false
     }
 
     /// The topics the nodes are asked for while the windows follow.
@@ -228,10 +175,8 @@ impl TeamLive {
                 team,
                 windows: BTreeSet::new(),
                 acting: None,
-                refused: BTreeSet::new(),
                 asked: None,
                 sent: None,
-                asking: false,
             });
             project.windows.insert(window.to_owned());
             project.team = team;
@@ -257,26 +202,15 @@ impl TeamLive {
 
     /// Whether project `id` has a team, as the record last read says.
     pub(crate) fn teamed(&self, app: &AppHandle, id: Uuid, team: bool) {
-        let (changed, asking) = {
-            let mut held = self.held();
-            let changed = held
-                .projects
-                .get_mut(&id)
-                .is_some_and(|project| std::mem::replace(&mut project.team, team) != team);
-
-            (changed, changed && held.start_asking(id))
-        };
+        let changed = self
+            .held()
+            .projects
+            .get_mut(&id)
+            .is_some_and(|project| std::mem::replace(&mut project.team, team) != team);
 
         if changed {
             self.hold(app);
         }
-
-        #[cfg(desktop)]
-        if asking {
-            tauri::async_runtime::spawn(keep_asking(app.clone(), id));
-        }
-        #[cfg(not(desktop))]
-        let _ = asking;
     }
 
     /// `window` read the invites: it hears them change until it closes.
@@ -347,19 +281,10 @@ fn cards_heard(app: &AppHandle, machine: EndpointId, topic: &Topic, heard: Heard
     let Some(name) = topic.key() else {
         return;
     };
-    let refused = matches!(heard, Heard::Refused);
-    let (changed, asking) = {
-        let live = app.state::<TeamLive>();
-        let mut held = live.held();
-        let changed = held.cards_heard(name, machine, heard);
-        let asking: Vec<Uuid> = changed
-            .iter()
-            .copied()
-            .filter(|id| refused && held.start_asking(*id))
-            .collect();
-
-        (changed, asking)
-    };
+    let changed = app
+        .state::<TeamLive>()
+        .held()
+        .cards_heard(name, machine, heard);
 
     if changed.is_empty() {
         return;
@@ -368,29 +293,9 @@ fn cards_heard(app: &AppHandle, machine: EndpointId, topic: &Topic, heard: Heard
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         for id in changed {
-            if asking.contains(&id) {
-                #[cfg(desktop)]
-                tauri::async_runtime::spawn(keep_asking(app.clone(), id));
-            }
-
             emit(&app, id).await;
         }
     });
-}
-
-/// Asks the nodes from before the topic for project `id`'s cards, as long as its page shows them
-/// and one of those nodes has not answered the topic.
-#[cfg(desktop)]
-async fn keep_asking(app: AppHandle, id: Uuid) {
-    loop {
-        ask(&app, id).await;
-        emit(&app, id).await;
-        tokio::time::sleep(ASK_EVERY).await;
-
-        if !app.state::<TeamLive>().held().keep_asking(id) {
-            return;
-        }
-    }
 }
 
 /// Follows what the nodes say on the team topics, and the mesh: the record and the contacts are
@@ -472,17 +377,8 @@ fn mesh_changed(app: &AppHandle) {
             let app = &app;
 
             async move {
-                let old_nodes = cfg!(mobile)
-                    || app
-                        .state::<TeamLive>()
-                        .held()
-                        .projects
-                        .get(&id)
-                        .is_some_and(|project| !project.refused.is_empty());
-
-                if old_nodes {
-                    ask(app, id).await;
-                }
+                #[cfg(mobile)]
+                ask(app, id).await;
 
                 emit(app, id).await;
             }
@@ -493,7 +389,8 @@ fn mesh_changed(app: &AppHandle) {
     });
 }
 
-/// The cards of a team from a node that predates the topic, as its request gives them.
+/// The cards of a team as its request gives them, for a phone, which follows no topic.
+#[cfg(mobile)]
 async fn ask(app: &AppHandle, id: Uuid) {
     let Some(name) = app
         .state::<TeamLive>()
