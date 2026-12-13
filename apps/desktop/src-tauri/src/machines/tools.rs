@@ -4,7 +4,7 @@
 use crate::{
     beep::state::Prefs,
     error::{DesktopError, Result},
-    fleet::{Fleet, Machines, ToolPush, agents, files as direct},
+    fleet::{Fleet, Machines, agents, files as direct},
 };
 use beep_proto::{
     MachineUpdate,
@@ -49,12 +49,12 @@ pub async fn update_machine_tool(
         return update_agent(&app, &fleet, machine, &tool).await;
     };
     let latest = match fleet.projections().tool_pushes.get(machine) {
-        Some(ToolPush::Pushed(updates)) => updates
+        Some(updates) => updates
             .into_iter()
             .find(|update| update.tool == named)
             .map(|update| update.latest),
-        // A node that does not push its list is asked.
-        _ => {
+        // A node that has pushed no list is asked.
+        None => {
             let client = fleet.client(machine).await?;
             beep_mesh::machine::tool_updates(&client)
                 .await
@@ -66,7 +66,6 @@ pub async fn update_machine_tool(
     }
     .ok_or_else(|| DesktopError::BadRequest(format!("No update found for {named}.")))?;
     direct::update_tool(&fleet, machine, named, &latest).await?;
-    fleet.projections().tool_updates.forget(&machine);
     fleet.projections().tool_pushes.installed(machine, named);
     beep_node::events::system().changed(Topic::new("tools"));
     Ok(latest)

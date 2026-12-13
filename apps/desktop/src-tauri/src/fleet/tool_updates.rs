@@ -1,17 +1,12 @@
-//! The tools of each machine that have a newer release: what its node found, which a node that
-//! pushes its list gives and one that predates the topic is asked for, and its coding agents
-//! behind their newest npm release.
+//! The tools of each machine that have a newer release: what its node pushed, and its coding
+//! agents behind their newest npm release.
 
-use super::{Fleet, ToolPush};
+use super::Fleet;
 use beep_proto::{
     Machine, ToolUpdate,
-    node::{
-        events::Topic,
-        harness::{harness, is_newer, parse_version},
-    },
+    node::harness::{harness, is_newer, parse_version},
 };
 use futures::{StreamExt, stream};
-use iroh::EndpointId;
 use std::{
     collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex, PoisonError},
@@ -31,8 +26,7 @@ type Releases = HashMap<&'static str, Option<String>>;
 static AGENT_RELEASES: Mutex<Option<(Instant, Releases)>> = Mutex::new(None);
 
 /// The updates found by each connected node, and its coding agents behind
-/// their newest release. A node that pushes its list is not asked; one that
-/// predates the topic answers the check call.
+/// their newest release.
 pub(crate) async fn all(fleet: &Arc<Fleet>) -> Vec<ToolUpdate> {
     let machines: Vec<Machine> = fleet
         .status()
@@ -56,22 +50,20 @@ async fn node_updates(fleet: &Arc<Fleet>, machines: Vec<Machine>) -> Vec<ToolUpd
         .map(|machine| async move {
             let id = fleet.member(&machine.id)?;
 
-            match fleet.projections().tool_pushes.get(id) {
-                Some(ToolPush::Pushed(found)) => Some(
-                    found
-                        .into_iter()
-                        .map(|update| ToolUpdate {
-                            machine_id: machine.id.clone(),
-                            tool: update.tool.to_string(),
-                            version: update.version,
-                            latest: update.latest,
-                        })
-                        .collect(),
-                ),
-                // Its first list is on its way.
-                None => None,
-                Some(ToolPush::Refused) => Some(asked_updates(fleet, id, machine.id).await),
-            }
+            // A node with no list yet has its first on its way.
+            let found = fleet.projections().tool_pushes.get(id)?;
+
+            Some::<Vec<ToolUpdate>>(
+                found
+                    .into_iter()
+                    .map(|update| ToolUpdate {
+                        machine_id: machine.id.clone(),
+                        tool: update.tool.to_string(),
+                        version: update.version,
+                        latest: update.latest,
+                    })
+                    .collect(),
+            )
         })
         .buffer_unordered(4)
         .collect::<Vec<_>>()
@@ -80,35 +72,6 @@ async fn node_updates(fleet: &Arc<Fleet>, machines: Vec<Machine>) -> Vec<ToolUpd
         .flatten()
         .flatten()
         .collect()
-}
-
-/// The updates a node that does not push them found, from its check call.
-async fn asked_updates(fleet: &Arc<Fleet>, id: EndpointId, machine_id: String) -> Vec<ToolUpdate> {
-    let fleet_fetch = fleet.clone();
-
-    fleet
-        .projections()
-        .tool_updates
-        .read_or_default(
-            id,
-            Vec::new,
-            PartialEq::eq,
-            move || beep_node::events::system().changed(Topic::new("tools")),
-            move || async move {
-                let client = fleet_fetch.client(id).await?;
-                let updates = beep_mesh::machine::tool_updates(&client).await?;
-                Ok(updates
-                    .into_iter()
-                    .map(|update| ToolUpdate {
-                        machine_id: machine_id.clone(),
-                        tool: update.tool.to_string(),
-                        version: update.version,
-                        latest: update.latest,
-                    })
-                    .collect())
-            },
-        )
-        .await
 }
 
 /// A coding agent a machine reported, with its npm package.

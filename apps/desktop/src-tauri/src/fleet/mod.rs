@@ -48,7 +48,6 @@ use iroh::{
 };
 #[cfg(desktop)]
 use mesh::Serving;
-pub(crate) use projections::ToolPush;
 pub(crate) use session_mirror::SessionParent;
 pub use status::{ClockOff, Status};
 #[cfg(mobile)]

@@ -111,7 +111,7 @@ fn a_machine_that_pushes_its_tool_updates_is_not_asked() {
     assert_eq!(pushes.get(machine), None);
     assert!(pushes.heard(machine, Some(&found_gh())));
 
-    let Some(ToolPush::Pushed(updates)) = pushes.get(machine) else {
+    let Some(updates) = pushes.get(machine) else {
         panic!("the list was not kept");
     };
     assert_eq!(updates.len(), 1);
@@ -120,20 +120,18 @@ fn a_machine_that_pushes_its_tool_updates_is_not_asked() {
     assert!(!pushes.heard(machine, Some(&found_gh())));
     // Before its first check ends the node says nothing is found.
     assert!(pushes.heard(machine, Some(&Value::Missing)));
-    assert_eq!(pushes.get(machine), Some(ToolPush::Pushed(Vec::new())));
+    assert_eq!(pushes.get(machine), Some(Vec::new()));
 }
 
 #[test]
-fn a_node_that_refuses_the_topic_keeps_the_check_call() {
+fn an_error_on_the_topic_drops_the_list() {
     let pushes = ToolPushes::default();
     let machine = sample_machine(2);
 
-    assert!(pushes.heard(machine, None));
-    assert_eq!(pushes.get(machine), Some(ToolPush::Refused));
     assert!(!pushes.heard(machine, None));
-    // A node updated since pushes from then on.
     assert!(pushes.heard(machine, Some(&found_gh())));
-    assert!(matches!(pushes.get(machine), Some(ToolPush::Pushed(_))));
+    assert!(pushes.heard(machine, None));
+    assert_eq!(pushes.get(machine), None);
 }
 
 #[test]

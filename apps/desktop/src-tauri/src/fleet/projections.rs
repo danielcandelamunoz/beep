@@ -5,7 +5,7 @@ use crate::{
     store::lock,
 };
 use beep_proto::{
-    AgentModels, CustomAgent, SessionId, SyncthingPlace, ToolUpdate,
+    AgentModels, CustomAgent, SessionId, SyncthingPlace,
     node::{
         agent::ReviewRun,
         device::Device,
@@ -427,52 +427,42 @@ pub(crate) struct Projections {
     pub(crate) search: Arc<Projected<EndpointId, String>>,
     /// Syncthing places of a project, cached across sync progress redraws.
     pub(crate) syncthing: Arc<Projected<String, Vec<SyncthingPlace>>>,
-    /// What nodes without the `tool-updates` topic answer to the check call.
-    pub(crate) tool_updates: Arc<Projected<EndpointId, Vec<ToolUpdate>>>,
     pub(crate) tool_pushes: ToolPushes,
     pub(crate) terminal_pushes: TerminalPushes,
 }
 
-/// What a node said on its `tool-updates` topic.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ToolPush {
-    /// The node pushes its list, so the check call is not made.
-    Pushed(Vec<Available>),
-    /// The node answered the topic with an error, as one that predates it does: its list
-    /// comes from the check call.
-    Refused,
-}
-
-/// The `tool-updates` answer of each machine; a machine not here has not answered yet.
+/// The `tool-updates` list each machine pushed; a machine not here has not answered yet.
 #[derive(Default)]
 pub(crate) struct ToolPushes {
-    held: Mutex<HashMap<EndpointId, ToolPush>>,
+    held: Mutex<HashMap<EndpointId, Vec<Available>>>,
 }
 
 impl ToolPushes {
-    /// Takes a node's answer on its `tool-updates` topic: its snapshot, or `None` for the error
-    /// a node that predates the topic answers. True when the machine's state changed.
+    /// Takes a node's answer on its `tool-updates` topic: its snapshot, or `None` for an error,
+    /// which leaves the machine without a list. True when the machine's state changed.
     pub(crate) fn heard(&self, machine: EndpointId, answer: Option<&Value>) -> bool {
-        let push = match answer {
-            // The node has not finished its first check, or runs none.
-            Some(Value::Missing) => ToolPush::Pushed(Vec::new()),
-            Some(Value::ToolUpdates(found)) => ToolPush::Pushed(found.clone()),
-            _ => ToolPush::Refused,
-        };
+        let mut held = lock(&self.held);
 
-        lock(&self.held)
-            .insert(machine, push.clone())
-            .is_none_or(|before| before != push)
+        match answer {
+            // The node has not finished its first check, or runs none.
+            Some(Value::Missing) => held
+                .insert(machine, Vec::new())
+                .is_none_or(|b| !b.is_empty()),
+            Some(Value::ToolUpdates(found)) => held
+                .insert(machine, found.clone())
+                .is_none_or(|before| before != *found),
+            _ => held.remove(&machine).is_some(),
+        }
     }
 
-    pub(crate) fn get(&self, machine: EndpointId) -> Option<ToolPush> {
+    pub(crate) fn get(&self, machine: EndpointId) -> Option<Vec<Available>> {
         lock(&self.held).get(&machine).cloned()
     }
 
     /// Drops `tool` from the list `machine` pushed, once it was installed there; the node's
     /// next list replaces it.
     pub(crate) fn installed(&self, machine: EndpointId, tool: Tool) {
-        if let Some(ToolPush::Pushed(list)) = lock(&self.held).get_mut(&machine) {
+        if let Some(list) = lock(&self.held).get_mut(&machine) {
             list.retain(|update| update.tool != tool);
         }
     }
@@ -538,7 +528,6 @@ impl Default for Projections {
             reviews: projected(8, 450, 5),
             search: projected(60, 450, 4),
             syncthing: projected(300, 500, 8),
-            tool_updates: projected(300, 500, 8),
             tool_pushes: ToolPushes::default(),
             terminal_pushes: TerminalPushes::default(),
         }
