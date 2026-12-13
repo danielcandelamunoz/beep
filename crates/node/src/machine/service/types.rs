@@ -108,7 +108,6 @@ pub enum Restart {
     NotInstalled,
 }
 
-/// Runs `program` with `args`, failing with what it printed to stderr.
 /// The text of the file at `path`, `None` when it is not there.
 pub(super) fn read_if_present(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -118,6 +117,7 @@ pub(super) fn read_if_present(path: &Path) -> Result<Option<String>> {
     }
 }
 
+/// Runs `program` with `args`, failing with what it printed to stderr.
 pub(super) fn run(program: &str, args: &[&str]) -> Result<()> {
     let out = crate::process::background_command(program)
         .args(args)
