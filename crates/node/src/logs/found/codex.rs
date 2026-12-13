@@ -2,7 +2,9 @@
 //! `<CODEX_HOME>/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl`, with the titles
 //! the user gave in `<CODEX_HOME>/session_index.jsonl`.
 
-use super::common::{Agent, Latest, Memos, Seen, header_sessions, prompt_title, unix_seconds, unix_secs};
+use super::common::{
+    Agent, Latest, Memos, Seen, header_sessions, prompt_title, unix_seconds, unix_secs,
+};
 use super::folder_place::call_folder;
 use crate::logs::subagent::Conversation;
 use crate::logs::window::{MAX_HEAD, content_text, head_lines, tail_lines};

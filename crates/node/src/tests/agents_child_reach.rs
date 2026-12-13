@@ -30,7 +30,6 @@ fn a_start_call_reads_back_as_a_subagent_card_with_a_link_to_the_child() {
         note: None,
         project: None,
         branch: None,
-        notes_settles: false,
         issue: None,
         worktree: None,
     };

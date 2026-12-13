@@ -760,38 +760,12 @@ fn state(state: &str) -> ChildView {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_wait_on_a_remote_child_of_an_older_node_still_ends_early() {
-    let waiting =
-        crate::agents::family::links::Waits::default().hold(&SessionId::from("p0"), "k0@box");
-    let reads = std::cell::Cell::new(0);
-    let started = tokio::time::Instant::now();
-    // The first read is the wait's own; the child finished after it, and no
-    // note came.
-    let read = |_: String| {
-        reads.set(reads.get() + 1);
-        let now = if reads.get() < 3 { "working" } else { "idle" };
-        std::future::ready(Ok(state(now)))
-    };
-    let done = wait_for_settled(&waiting, None, true, state("working"), read).await;
-
-    assert_eq!(done.state, "idle");
-    assert_eq!(done.note, None);
-    assert_eq!(reads.get(), 3);
-    assert_eq!(started.elapsed(), WAIT_RECHECK * 2);
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_wait_on_a_remote_child_that_notes_every_settle_waits_for_its_wake_and_gives_up_at_the_cap()
  {
     let waiting =
         crate::agents::family::links::Waits::default().hold(&SessionId::from("p0"), "k0@box");
-    let read = |_: String| {
-        std::future::ready(Ok(ChildView {
-            notes_settles: true,
-            ..state("working")
-        }))
-    };
-    let done = wait_for_settled(&waiting, None, true, state("working"), read).await;
+    let read = |_: String| std::future::ready(Ok(state("working")));
+    let done = wait_for_settled(&waiting, None, state("working"), read).await;
 
     assert!(
         done.note

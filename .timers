@@ -148,7 +148,6 @@ crates/node/src/agents/follow/sources.rs | watch_event_sources | sleep#1 | debou
 crates/node/src/agents/installs.rs | install_adapters | sleep#1 | outside | hourly detection of installed adapters; woken early by events
 crates/node/src/agents/lsp/mod.rs | query_definition | sleep#1 | retry | repeats a language server definition call once
 crates/node/src/tools/children.rs | wait_for_settled | sleep#1 | deadline | bounds how long a wait on a child lasts
-crates/node/src/tools/children.rs | wait_for_settled | sleep#2 | compat | rereads a remote child's view every 5 s for nodes before 0.8.25, which send no settle notes
 crates/node/src/tools/devices.rs | drive | sleep#1 | pace | lets the screen settle before the screenshot
 crates/node/src/tools/devices.rs | view | sleep#1 | pace | pause after each input sent to a device
 crates/node/src/tools/devices.rs | view | sleep_until#1 | deadline | ends an idle device view

@@ -179,7 +179,6 @@ pub(super) fn hear(sessions: &[SessionInfo], kids: &[RemoteKid], views: &Views) 
             view.cost_usd = old.cost_usd;
             view.error.clone_from(&old.error);
             view.issue = old.issue;
-            view.notes_settles = old.notes_settles;
 
             // A row holds the first line of the reply: the full text read
             // before stays while it is that line.

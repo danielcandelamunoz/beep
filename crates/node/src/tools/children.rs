@@ -32,7 +32,7 @@ use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
 
 use std::future::Future;
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, time::sleep};
 
 use crate::agents::family::peer::{
@@ -567,8 +567,7 @@ impl Calls<'_> {
     /// Waits for `view`'s turn to end, at most `WAIT_LIMIT`: an agent's tool
     /// call must come back before its client gives up, so a long job is
     /// checked with agent_status instead. A child here wakes the wait through
-    /// its `live`, one on another machine through its note; a node too old to
-    /// note every settle is also read every `WAIT_RECHECK`.
+    /// its `live`, one on another machine through its note.
     async fn waited(&self, view: ChildView) -> ChildView {
         // What this wait answers goes in no note.
         let waiting = self
@@ -576,15 +575,18 @@ impl Calls<'_> {
             .links
             .waits
             .hold(&self.reach.who.session, &view.id);
-        let (live, remote) = match self.reach.find(&view.id) {
-            Ok(Found::Here(child)) => (Some(child.live.clone()), false),
-            Ok(Found::There(_)) => (None, true),
-            Err(_) => (None, false),
+        let live = match self.reach.find(&view.id) {
+            Ok(Found::Here(child)) => Some(child.live.clone()),
+            Ok(Found::There(_)) | Err(_) => None,
         };
-        let mut view = wait_for_settled(&waiting, live, remote, view, |id| async move {
-            self.view_of(&id).await
-        })
-        .await;
+        let mut view =
+            wait_for_settled(
+                &waiting,
+                live,
+                view,
+                |id| async move { self.view_of(&id).await },
+            )
+            .await;
 
         if view.state == "idle" {
             view.note = Some(
@@ -598,19 +600,11 @@ impl Calls<'_> {
     }
 }
 
-/// How often a wait on a child on another machine that does not note every
-/// settle (an older node) reads its view: a turn that ends without a note
-/// (`family::notes`) costs at most this much. A node that does note retries
-/// a note it could not send, so its wait is never read on a timer.
-const WAIT_RECHECK: Duration = Duration::from_secs(5);
-
-/// Reads `view` again with `read` each time `waiting`, `live` or, for a
-/// `remote` child, the recheck says to,
+/// Reads `view` again with `read` each time `waiting` or `live` says to,
 /// until it is settled or `WAIT_LIMIT` is over.
 async fn wait_for_settled<F>(
     waiting: &Waiting,
     mut live: Option<watch::Receiver<Live>>,
-    remote: bool,
     mut view: ChildView,
     read: impl Fn(String) -> F,
 ) -> ChildView
@@ -634,7 +628,6 @@ where
             break;
         }
 
-        let recheck = (remote && !view.notes_settles).then_some(WAIT_RECHECK);
         let gone = tokio::select! {
             () = waiting.woken() => false,
             changed = async {
@@ -643,12 +636,6 @@ where
                     None => std::future::pending().await,
                 }
             } => changed,
-            () = async {
-                match recheck {
-                    Some(every) => sleep(every).await,
-                    None => std::future::pending().await,
-                }
-            } => false,
             () = &mut deadline => {
                 view.note = Some(format!(
                     "Still working after {} seconds. Call agent_status with this id to \
@@ -703,15 +690,7 @@ async fn serve_peer(agents: &Agents, peer: EndpointId, request: &Request) -> Res
         machine: Some(peer),
         session: request.session.clone(),
     };
-    // A node says it notes every settle only when it can send a note: one
-    // with no mesh has nobody to tell, and its parent must keep reading.
-    let notes_settles = agents.links.mesh().is_some();
-    let child_view = |child: &Session| {
-        json_of(&ChildView {
-            notes_settles,
-            ..ChildView::of(&child.info(), &child.link_name())
-        })
-    };
+    let child_view = |child: &Session| json_of(&ChildView::of(&child.info(), &child.link_name()));
 
     match request.tool {
         Tool::StartAgent | Tool::StartAgentWorktree => {

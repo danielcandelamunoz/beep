@@ -40,10 +40,6 @@ pub(crate) struct ChildView {
     /// The branch of the checkout it works in, as its node last read it.
     #[serde(default)]
     pub(crate) branch: Option<String>,
-    /// Said by a node that tells its parent's of every settle (`family::notes`),
-    /// so a wait on it needs no recheck. An older node does not say it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) notes_settles: bool,
     /// The team issue its first prompt names. Appended: an older node
     /// does not say it.
     #[serde(default)]
@@ -86,7 +82,6 @@ impl ChildView {
             branch: tree
                 .map(|tree| tree.branch.clone())
                 .or_else(|| info.place.as_ref().and_then(|place| place.branch.clone())),
-            notes_settles: false,
             issue: info.issue,
             worktree: tree.and_then(|tree| tree.folder.clone()),
         }
