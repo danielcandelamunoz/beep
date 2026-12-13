@@ -7,6 +7,7 @@ use super::{
     family::{Family, RemoteKid, Who},
     live::Mark,
     machine_list::{Machine, find_named, machine_name},
+    session::Command,
 };
 use crate::calls::command_name;
 use crate::logs::window::STARTED_AGENT as STARTED;
@@ -106,10 +107,11 @@ impl Reach<'_> {
         ChildView::of(&info, &child.link_name()).named(&self.my_name())
     }
     /// Notes that the caller was shown `children` as they stand, so its next
-    /// turn is not told of them again.
+    /// turn is not told of them again. A full queue drops the notes, so the
+    /// relatives' news is told once more.
     pub(crate) fn shown<'a>(&self, children: impl IntoIterator<Item = &'a Session>) {
         if let Some(caller) = self.family.sessions.get(&self.who.session) {
-            caller.see_soon(
+            caller.tell(Command::Saw(
                 children
                     .into_iter()
                     .map(|child| {
@@ -119,7 +121,7 @@ impl Reach<'_> {
                         )
                     })
                     .collect(),
-            );
+            ));
         }
     }
     /// The machine `name` names: `None` is this one.

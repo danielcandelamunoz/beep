@@ -548,16 +548,6 @@ impl Session {
         let _ = self.order(Command::Saw(marks)).await;
     }
 
-    /// `see` for a caller that cannot wait. A full queue drops the notes, so
-    /// the relatives' news is told once more.
-    pub(super) fn see_soon(&self, marks: Vec<(SessionId, Mark)>) {
-        let (done, _) = oneshot::channel();
-        let _ = self.orders.try_send(Order {
-            command: Command::Saw(marks),
-            done,
-        });
-    }
-
     /// What it last saw of the relative `id`.
     pub(super) fn saw(&self, id: &SessionId) -> Option<Mark> {
         watched::read(&self.live, |live| live.seen.get(id).copied())
@@ -629,9 +619,6 @@ impl Session {
         watched::read(&self.live, |live| live.commands.clone())
     }
 
-    /// Hands `command` to the session and waits until it is done or refused.
-    /// The actor answers an order at once; one stuck past `ORDER_WAIT` is
-    /// an error and a line in the log, not a caller held for good (#427).
     /// Gives the session an order without waiting for it to be taken or
     /// answered; dropped when its queue is full or it has ended.
     pub(super) fn tell(&self, command: Command) {
@@ -639,6 +626,9 @@ impl Session {
         let _ = self.orders.try_send(Order { command, done });
     }
 
+    /// Hands `command` to the session and waits until it is done or refused.
+    /// The actor answers an order at once; one stuck past `ORDER_WAIT` is
+    /// an error and a line in the log, not a caller held for good (#427).
     pub(super) async fn order(&self, command: Command) -> Result<(), String> {
         let (done, answer) = oneshot::channel();
         let ordered = async {

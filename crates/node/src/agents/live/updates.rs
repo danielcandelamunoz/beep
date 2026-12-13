@@ -12,6 +12,7 @@ use super::{
 use crate::agents::{
     compaction::{CLAUDE_CONTINUATION, COMPACTED_ENTRY, MAX_SUMMARY, summary_note},
     image_files,
+    limits::MAX_IMAGE,
 };
 use crate::logs::picture::{Picture, image_line};
 use agent_client_protocol::{
@@ -369,7 +370,7 @@ impl Live {
 
             let line = image_line(&picture.data);
 
-            if picture.data.len() > image_files::MAX_FILE || self.turn_images.contains(&line) {
+            if picture.data.len() > MAX_IMAGE || self.turn_images.contains(&line) {
                 continue;
             }
             // `tool_output` kept it already.

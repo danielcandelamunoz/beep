@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
-    fmt::Display,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -333,19 +332,7 @@ pub(in crate::agents) fn read_capped(path: &Path) -> Result<String> {
 /// What Beep set last time. A record that does not read counts as none:
 /// Beep then leaves every key it does not set now as it is.
 pub(in crate::agents) fn read_owned<T: Default + DeserializeOwned>(path: &Path) -> T {
-    let ignored = |e: &dyn Display| {
-        log::warn!(
-            "agent settings record not read; path={} error={e}",
-            path.display()
-        );
-        T::default()
-    };
-    let text = match fs::read(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return T::default(),
-        Err(e) => return ignored(&e),
-    };
-    serde_json::from_slice(&text).unwrap_or_else(|e| ignored(&e))
+    read_owned_option(path).unwrap_or_default()
 }
 
 /// What Beep wrote last time, or `None` when it wrote none or the record does not read.

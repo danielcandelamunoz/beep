@@ -60,6 +60,11 @@ impl Live {
         self
     }
 
+    /// The start of the turn the timeline records into, when this session records one.
+    fn recorded_turn(&self) -> Option<u64> {
+        self.timeline_turn_at.filter(|_| self.records_timeline())
+    }
+
     fn records_timeline(&self) -> bool {
         self.info.parent.is_none()
             && !self.info.reviewer
@@ -68,25 +73,19 @@ impl Live {
     }
 
     pub(super) fn timeline_tool_started(&self) {
-        if self.records_timeline()
-            && let Some(at) = self.timeline_turn_at
-        {
+        if let Some(at) = self.recorded_turn() {
             self.timeline.tool_started(&self.info.id, at, unix_now());
         }
     }
 
     pub(crate) fn timeline_question_asked(&self) {
-        if self.records_timeline()
-            && let Some(at) = self.timeline_turn_at
-        {
+        if let Some(at) = self.recorded_turn() {
             self.timeline.question_asked(&self.info.id, at, unix_now());
         }
     }
 
     pub(crate) fn timeline_question_answered(&self) {
-        if self.records_timeline()
-            && let Some(at) = self.timeline_turn_at
-        {
+        if let Some(at) = self.recorded_turn() {
             self.timeline
                 .question_answered(&self.info.id, at, unix_now());
         }
@@ -573,9 +572,7 @@ impl Live {
         self.info.last_activity = now;
         self.in_message = false;
         self.push_entry(EntryKind::User, cut(text, MAX_ENTRY));
-        if self.records_timeline()
-            && let Some(at) = self.timeline_turn_at
-        {
+        if let Some(at) = self.recorded_turn() {
             self.timeline.steered(&self.info.id, at, now, text);
         }
     }

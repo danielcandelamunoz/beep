@@ -29,7 +29,7 @@ fn only_real_images_inside_the_folder_are_read() {
     fs::write(cwd.join("logo.svg"), b"<?xml version=\"1.0\"?><svg/>").unwrap();
     fs::write(root.join("outside.png"), &png).unwrap();
     let mut big = png.clone();
-    big.resize(MAX_FILE + 1, 0);
+    big.resize(MAX_IMAGE + 1, 0);
     fs::write(cwd.join("big.png"), &big).unwrap();
     let paths: Vec<PathBuf> = [
         "out/chart.png",

@@ -2,6 +2,7 @@
 //! (`named_in`), written by its edits or saved by its commands, read when
 //! the turn ends (`read`, `read_since`), only inside the session's folder.
 
+use super::limits::MAX_IMAGE;
 use crate::fs::paths;
 use crate::logs::picture::Picture;
 use beep_proto::{media_mime, sniff_image};
@@ -13,8 +14,6 @@ use std::{
 
 /// The most image files shown for one turn.
 pub(crate) const MAX_PER_TURN: usize = 8;
-/// The largest image file read, so the caller can be sent it whole.
-pub(crate) const MAX_FILE: usize = super::limits::MAX_IMAGE;
 
 /// The image type of the file `path` names, by its extension.
 fn mime_of(path: &str) -> Option<&'static str> {
@@ -75,7 +74,7 @@ fn read_one(cwd: &Path, path: &Path, since: SystemTime) -> std::io::Result<Optio
 
     let file = crate::fs::fsat::open_read(&path)?;
     let meta = file.metadata()?;
-    let limit = u64::try_from(MAX_FILE).unwrap_or(u64::MAX);
+    let limit = u64::try_from(MAX_IMAGE).unwrap_or(u64::MAX);
 
     if !meta.is_file() || meta.len() > limit || meta.modified()? < since {
         return Ok(None);
@@ -85,7 +84,7 @@ fn read_one(cwd: &Path, path: &Path, since: SystemTime) -> std::io::Result<Optio
     // A file that grew since is cut at the limit and then refused below.
     file.take(limit + 1).read_to_end(&mut data)?;
 
-    if data.len() > MAX_FILE || !holds(mime, &data) {
+    if data.len() > MAX_IMAGE || !holds(mime, &data) {
         return Ok(None);
     }
 

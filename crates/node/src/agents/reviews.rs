@@ -12,9 +12,9 @@ use super::{
     running::Starter,
     session::Command,
     sessions::{Sessions, find_session},
+    work_folder::git,
 };
 use crate::custom_agents;
-use crate::fs::git_read;
 use crate::known::known;
 use crate::logs::unix_now;
 use beep_proto::ModelId;
@@ -398,10 +398,6 @@ pub(crate) struct HouseRules {
 #[cfg(test)]
 mod house {
     pub(super) use super::HouseRules;
-}
-
-fn git(cwd: &Path, args: &[&str]) -> Option<String> {
-    git_read::git(cwd, args).ok()
 }
 
 /// The reviewer the checkout at `cwd` defines, the one for `harness` first,

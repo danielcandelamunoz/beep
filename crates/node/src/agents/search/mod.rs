@@ -83,12 +83,13 @@ impl Opener {
 
         let path = self.path.clone()?;
 
-        match spawn_blocking(move || SearchIndex::open(&path)).await {
-            Ok(Ok(index)) => Some(self.index.get_or_init(|| Arc::new(index)).clone()),
-            Ok(Err(e)) => {
-                log::warn!("no search index: {e:#}");
-                None
-            }
+        let opened = spawn_blocking(move || SearchIndex::open(&path))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|opened| opened);
+
+        match opened {
+            Ok(index) => Some(self.index.get_or_init(|| Arc::new(index)).clone()),
             Err(e) => {
                 log::warn!("no search index: {e:#}");
                 None
