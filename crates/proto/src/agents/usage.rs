@@ -50,6 +50,7 @@ wire_structs! {
     }
 
     /// Spend by project, harness and model.
+    #[derive(Default)]
     pub struct SpendReport {
         /// One per agent whose plan a machine reported, the freshest report
         /// of any machine: Claude Code, then Codex.
@@ -65,6 +66,7 @@ wire_structs! {
 
     /// What coding agents spent over one period, metered use apart from use a
     /// subscription covered.
+    #[derive(Default)]
     pub struct SpendPeriod {
         /// Metered API spend in US dollars, every project together.
         pub cost_usd: f64,

@@ -98,6 +98,11 @@ impl Desk {
         Key::Harness(agent.to_owned())
     }
 
+    /// The settings every machine shares for `agent`, if any are set.
+    fn harness_config(&self, agent: &str) -> Option<HarnessConfig> {
+        read::<HarnessConfig>(&self.mesh, &Self::harness_key(agent))
+    }
+
     /// Where a machine's own program path and home folder for `agent` are kept: what is a path on
     /// one machine must not reach another.
     fn harness_device_key(agent: &str, machine: EndpointId) -> Key {
@@ -108,7 +113,7 @@ impl Desk {
     /// and home folder.
     pub fn harness_settings(&self, agent: &str) -> Result<Vec<MachineHarnessSettings>> {
         check_agent(agent)?;
-        let shared = read::<HarnessConfig>(&self.mesh, &Self::harness_key(agent));
+        let shared = self.harness_config(agent);
         let shared = settings_of(shared.as_ref());
         Ok(self
             .mesh
@@ -153,7 +158,8 @@ impl Desk {
     /// Default model for new sessions, shared by every machine.
     pub fn harness_default_model(&self, agent: &str) -> Result<Option<ModelId>> {
         check_agent(agent)?;
-        Ok(read::<HarnessConfig>(&self.mesh, &Self::harness_key(agent))
+        Ok(self
+            .harness_config(agent)
             .and_then(|config| config.default_model))
     }
 
@@ -178,7 +184,8 @@ impl Desk {
     /// How the nodes drive `agent`, the same on every machine.
     pub fn harness_driver(&self, agent: &str) -> Result<HarnessDriver> {
         check_agent(agent)?;
-        Ok(read::<HarnessConfig>(&self.mesh, &Self::harness_key(agent))
+        Ok(self
+            .harness_config(agent)
             .map(|config| config.driver)
             .unwrap_or_default())
     }
@@ -196,7 +203,7 @@ impl Desk {
     /// When the nodes compact `agent`'s sessions, the same on every machine; `None` is the default.
     pub fn harness_compact(&self, agent: &str) -> Result<Option<AutoCompact>> {
         check_agent(agent)?;
-        Ok(read::<HarnessConfig>(&self.mesh, &Self::harness_key(agent)).and_then(|c| c.compact))
+        Ok(self.harness_config(agent).and_then(|c| c.compact))
     }
 
     /// Saves when the nodes compact `agent`'s sessions, for every machine.
@@ -216,7 +223,8 @@ impl Desk {
     /// Model compaction rules shared by every machine.
     pub fn harness_model_compacts(&self, agent: &str) -> Result<Vec<ModelCompact>> {
         check_agent(agent)?;
-        Ok(read::<HarnessConfig>(&self.mesh, &Self::harness_key(agent))
+        Ok(self
+            .harness_config(agent)
             .map(|c| c.compact_models)
             .unwrap_or_default())
     }

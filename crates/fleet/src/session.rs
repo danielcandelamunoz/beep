@@ -13,8 +13,7 @@ use crate::{
 use crate::{usage::freshest, usage_cache::PlanFollow};
 use beep_proto::watched;
 use beep_proto::{
-    HostedRuns, LabeledProjectLists, PlanLimits, ProjectRunDetail, SpendPeriod, SpendReport,
-    WorkflowRun,
+    HostedRuns, LabeledProjectLists, PlanLimits, ProjectRunDetail, SpendReport, WorkflowRun,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -59,28 +58,6 @@ const RUN_GOING_FRESH: Duration = Duration::from_secs(4);
 const RUN_DONE_FRESH: Duration = Duration::from_secs(3600);
 /// Runs' details kept, over every project.
 const MAX_RUN_DETAILS: usize = 64;
-
-fn empty_period() -> SpendPeriod {
-    SpendPeriod {
-        cost_usd: 0.0,
-        metered_tokens: 0,
-        subscription_tokens: 0,
-        projects: Vec::new(),
-        harnesses: Vec::new(),
-        cells: Vec::new(),
-        daily: Vec::new(),
-    }
-}
-
-fn empty_spend() -> SpendReport {
-    SpendReport {
-        limits: Vec::new(),
-        today: empty_period(),
-        week: empty_period(),
-        month: empty_period(),
-        historical: Vec::new(),
-    }
-}
 
 /// Something read, and when; `None` for a read kept from an earlier run, which is stale.
 struct Held<T> {
@@ -718,7 +695,7 @@ impl Session {
                 .report
                 .get(&(), Duration::ZERO)
                 .map(|(held, _)| held)
-                .unwrap_or_else(empty_spend);
+                .unwrap_or_default();
             report.limits = self.spent.limits();
             return Ok(report);
         }
@@ -733,7 +710,7 @@ impl Session {
             }
             None if !refresh => {
                 if self.spend_waited.load(Ordering::Acquire) && self.spent.report.is_reading(&()) {
-                    empty_spend()
+                    SpendReport::default()
                 } else {
                     self.read_cold_spend().await?
                 }
@@ -755,7 +732,7 @@ impl Session {
                 .spent
                 .report
                 .get(&(), self.options.fresh)
-                .map_or_else(empty_spend, |(held, _)| held));
+                .map_or_else(SpendReport::default, |(held, _)| held));
         }
 
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -782,10 +759,10 @@ impl Session {
 
         match timeout(cold_wait, rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Ok(empty_spend()),
+            Ok(Err(_)) => Ok(SpendReport::default()),
             Err(_) => {
                 self.spend_waited.store(true, Ordering::Release);
-                Ok(empty_spend())
+                Ok(SpendReport::default())
             }
         }
     }
