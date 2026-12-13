@@ -100,7 +100,7 @@ async fn connect(fleet: &Fleet, machine: EndpointId, commands: &Commands) -> Res
         commands,
         generation,
     };
-    lock(&commands).insert(machine, (generation, orders));
+    lock(commands).insert(machine, (generation, orders));
     let mut pending = HashMap::new();
     let mut next = 1_u64;
     let mut idle = Idle::new();
@@ -151,7 +151,7 @@ pub(super) struct Registered<'a> {
 
 impl Drop for Registered<'_> {
     fn drop(&mut self) {
-        let mut commands = lock(&self.commands);
+        let mut commands = lock(self.commands);
 
         if commands
             .get(&self.machine)
