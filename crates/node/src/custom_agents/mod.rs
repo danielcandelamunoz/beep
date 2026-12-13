@@ -362,31 +362,28 @@ impl Reader {
             Err(e) => return self.push(source.error(format!("{e:#}"))),
         };
 
-        match place.format {
+        let found = match place.format {
             // `.agents` is shared, so its `AGENTS.md` and notes are no definitions.
-            Format::Markdown if place.harness == FLSH && !parse::has_frontmatter(&text) => {}
-            Format::Markdown => self.push(source.row(parse::markdown(&text))),
-            Format::CodexRoles => match parse::codex_role(&text) {
-                Ok(found) => self.push(source.row(found)),
-                Err(e) => self.push(source.error(format!("{e:#}"))),
-            },
-            Format::OpenCodeConfig => match parse::opencode_config(&text) {
-                Ok(all) => {
-                    for found in all {
-                        self.push(source.row(found));
-                    }
+            Format::Markdown if place.harness == FLSH && !parse::has_frontmatter(&text) => {
+                Ok(Vec::new())
+            }
+            Format::Markdown => Ok(vec![parse::markdown(&text)]),
+            Format::CodexRoles => parse::codex_role(&text).map(|found| vec![found]),
+            Format::OpenCodeConfig => parse::opencode_config(&text),
+            Format::CodexConfig => parse::codex_config(&text).map(|all| {
+                all.into_iter()
+                    .map(|declared| codex_declared(&base.root, file, declared))
+                    .collect()
+            }),
+        };
+
+        match found {
+            Ok(all) => {
+                for found in all {
+                    self.push(source.row(found));
                 }
-                Err(e) => self.push(source.error(format!("{e:#}"))),
-            },
-            Format::CodexConfig => match parse::codex_config(&text) {
-                Ok(all) => {
-                    for declared in all {
-                        let found = codex_declared(&base.root, file, declared);
-                        self.push(source.row(found));
-                    }
-                }
-                Err(e) => self.push(source.error(format!("{e:#}"))),
-            },
+            }
+            Err(e) => self.push(source.error(format!("{e:#}"))),
         }
     }
 }

@@ -14,7 +14,6 @@ use beep_proto::SessionId;
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    convert::Infallible,
     env,
     ffi::OsString,
     path::{Component, Path, PathBuf},
@@ -92,9 +91,9 @@ pub(crate) fn children(
     let Some(file) = memos.parent_file(parent, || file(root, parent.as_ref())) else {
         return HashMap::new();
     };
-    let Ok(launches) = memos.pi_launches.read(&file, || {
-        Ok::<_, Infallible>(Arc::new(Launches::read(&file)))
-    });
+    let launches = memos
+        .pi_launches
+        .get(&file, || Arc::new(Launches::read(&file)));
     launches
         .children(&file)
         .into_iter()

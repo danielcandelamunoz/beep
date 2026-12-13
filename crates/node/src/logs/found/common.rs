@@ -3,6 +3,7 @@
 //! readers of files and times.
 
 use super::memo::Memo;
+use crate::logs::subagent::Status;
 use beep_proto::{AgentSlug, SessionId, node::agent::Presence};
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -353,7 +354,7 @@ pub(crate) struct Summaries {
     pub(super) titles: HashMap<SessionId, String>,
     /// Conversations a session started, as subagents.
     pub(super) children: HashSet<SessionId>,
-    pub(super) child_states: HashMap<SessionId, AgyStatus>,
+    pub(super) child_states: HashMap<SessionId, Status>,
 }
 
 #[derive(Debug, Default)]
@@ -367,16 +368,7 @@ pub(super) struct AgyTranscript {
 pub(super) struct AgySpawn {
     pub(super) entry: usize,
     pub(super) child: Option<SessionId>,
-    pub(super) status: AgyStatus,
+    pub(super) status: Status,
     pub(super) name: Option<String>,
     pub(super) task: Option<String>,
-}
-
-/// Antigravity reports launch and child status separately.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::AsRefStr)]
-#[strum(serialize_all = "snake_case")]
-pub(super) enum AgyStatus {
-    InProgress,
-    Completed,
-    Failed,
 }

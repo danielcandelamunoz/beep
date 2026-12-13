@@ -11,7 +11,6 @@ use folder_place::of_session;
 use std::{
     cmp::Reverse,
     collections::HashMap,
-    convert::Infallible,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -129,11 +128,7 @@ impl Stores {
             ),
             opencode: Some(home.join(".local").join("share").join("opencode")),
             opencode_file: false,
-            agy: Some(
-                home.join(".gemini")
-                    .join("antigravity-cli")
-                    .join("conversations"),
-            ),
+            agy: Some(agy::root(&home).join("conversations")),
             memos: Arc::default(),
             in_wsl: true,
         }
@@ -257,9 +252,7 @@ impl Stores {
         if seen.title.is_none()
             && let Some(file) = seen.file.as_deref()
         {
-            let read = || Ok::<_, Infallible>(title(seen.agent, file));
-            let Ok(title) = self.memos.titles.read(file, read);
-            seen.title = title;
+            seen.title = self.memos.titles.get(file, || title(seen.agent, file));
         }
 
         let (cwd, folder) = self.working_folders(&seen);
@@ -277,7 +270,7 @@ impl Stores {
             };
             session.last_message = run.result.unwrap_or_default();
         } else if let Some(state) = agy_state {
-            session.presence = if state == common::AgyStatus::InProgress {
+            session.presence = if state == crate::logs::subagent::Status::InProgress {
                 Presence::Working
             } else {
                 Presence::Stopped
@@ -294,9 +287,7 @@ impl Stores {
     fn working_folders(&self, seen: &Seen) -> (PathBuf, PathBuf) {
         let recorded = match (seen.agent, seen.file.as_deref()) {
             (Agent::Codex, Some(file)) => {
-                let read = || Ok::<_, Infallible>(codex::latest_folder(file));
-                let Ok(latest) = self.memos.folders.read(file, read);
-                latest
+                self.memos.folders.get(file, || codex::latest_folder(file))
             }
             _ => None,
         };

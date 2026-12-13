@@ -13,7 +13,8 @@ use crate::{
         found::unix_millis,
         picture::{block_picture, image_line},
         window::{
-            Excerpt, STARTED_AGENT, append_started_child, content_text, finish_tool_call, window,
+            Excerpt, MAX_ENTRY, STARTED_AGENT, append_started_child, content_text,
+            finish_tool_call, window,
         },
     },
     tags::{self, Part},
@@ -40,8 +41,6 @@ const FIRST_WINDOW: u64 = 1024 * 1024;
 const MAX_WINDOW: u64 = 16 * 1024 * 1024;
 /// How much of a file's head is read for when it started.
 const HEAD: u64 = 64 * 1024;
-/// The longest entry kept.
-const MAX_ENTRY: usize = 4 * 1024;
 /// The longest prompt or message in a summary.
 pub(crate) const MAX_SHORT: usize = 300;
 /// The longest tool line.

@@ -5,7 +5,7 @@
 use super::transcript::{Page, Spawn, is_native, read_tail, tool_line};
 use super::{discover::Store, transcript};
 use crate::logs::found::memo::Memo;
-use crate::logs::subagent::Conversation;
+use crate::logs::subagent::{Conversation, Status};
 use crate::logs::window::Excerpt;
 use crate::text::cut;
 use beep_proto::SessionId;
@@ -120,15 +120,6 @@ struct Found {
     id: String,
     transcript: PathBuf,
     meta: Meta,
-}
-
-/// How a subagent or one of its steps stands, by its wire name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, strum::AsRefStr)]
-#[strum(serialize_all = "snake_case")]
-enum Status {
-    InProgress,
-    Completed,
-    Failed,
 }
 
 /// A subagent's own lines: the calls it made and its last text.
@@ -322,10 +313,7 @@ fn meta(path: &Path) -> Meta {
 /// it said last, read again only once the file changes. Empty when it does
 /// not read.
 fn read(path: &Path) -> Arc<Run> {
-    let Ok(run) = RUNS.read(path, || {
-        Ok::<_, std::convert::Infallible>(Arc::new(read_run(path)))
-    });
-    run
+    RUNS.get(path, || Arc::new(read_run(path)))
 }
 
 fn read_run(path: &Path) -> Run {

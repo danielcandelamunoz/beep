@@ -12,7 +12,6 @@ use beep_proto::SessionId;
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    convert::Infallible,
     env,
     path::{Path, PathBuf},
     sync::Arc,
@@ -55,9 +54,7 @@ pub(crate) fn archived(root: &Path, memos: &Memos) -> Vec<Seen> {
 
 fn sessions_in(root: &Path, memos: &Memos, folder: &str, depth: usize) -> Vec<Seen> {
     let index = root.join("session_index.jsonl");
-    let Ok(names) = memos
-        .names
-        .read(&index, || Ok::<_, Infallible>(Arc::new(titles(&index))));
+    let names = memos.names.get(&index, || Arc::new(titles(&index)));
     header_sessions(&root.join(folder), depth, &is_rollout, &memos.heads, header)
         .map(|mut seen| {
             seen.title = names.get(&seen.id).cloned();

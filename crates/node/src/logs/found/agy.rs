@@ -7,16 +7,18 @@
 
 use super::codex_run;
 use super::common::{
-    Agent, AgySpawn, AgyStatus, AgyTranscript, Memos, Seen, Summaries, newest_files, open_database,
+    Agent, AgySpawn, AgyTranscript, Memos, Seen, Summaries, newest_files, open_database,
     prompt_title, unix_secs,
 };
 use crate::calls::Tool as BeepTool;
-use crate::logs::subagent::{Conversation, Run, RunStep};
-use crate::logs::window::{COMPACTED_ENTRY, STARTED_AGENT, append_started_child, titled_call};
+use crate::logs::subagent::{Conversation, Run, RunStep, Status};
+use crate::logs::window::{
+    COMPACTED_ENTRY, MAX_ENTRY, STARTED_AGENT, append_started_child, entry, titled_call,
+};
 use crate::tags;
 use crate::text::{cut, valid_id};
 use beep_proto::SessionId;
-use beep_proto::node::agent::{Entry, EntryKind};
+use beep_proto::node::agent::EntryKind;
 use prost::Message;
 use rusqlite::OptionalExtension;
 use std::{
@@ -45,25 +47,20 @@ const CHILD_STATES: &str = "SELECT conversation_id, status, COALESCE(killed, 0)
 
 pub(crate) const SPAWN_TOOL: &str = "invoke_subagent";
 
+/// Antigravity's folder under `home`: `.gemini/antigravity-cli`.
+pub(crate) fn root(home: &Path) -> PathBuf {
+    home.join(".gemini").join("antigravity-cli")
+}
+
 /// Where Antigravity keeps its conversations: `~/.gemini/antigravity-cli`,
 /// which nothing but the home moves. It may not exist yet.
 pub(crate) fn conversations_dir() -> Option<PathBuf> {
-    Some(
-        dirs::home_dir()?
-            .join(".gemini")
-            .join("antigravity-cli")
-            .join("conversations"),
-    )
+    Some(root(&dirs::home_dir()?).join("conversations"))
 }
 
 /// Where Antigravity writes conversation artifacts: `~/.gemini/antigravity-cli/brain`.
 pub(crate) fn brain_dir() -> Option<PathBuf> {
-    Some(
-        dirs::home_dir()?
-            .join(".gemini")
-            .join("antigravity-cli")
-            .join("brain"),
-    )
+    Some(root(&dirs::home_dir()?).join("brain"))
 }
 
 pub(crate) fn is_conversation(path: &Path) -> bool {
@@ -111,8 +108,6 @@ pub(crate) fn database(root: &Path, id: &SessionId) -> PathBuf {
     root.join(format!("{}.db", id.as_ref()))
 }
 
-/// The longest entry kept.
-const MAX_ENTRY: usize = 4 * 1024;
 const MAX_CARD_STEPS: usize = 40;
 const MAX_CARD_STEP: usize = 120;
 
@@ -155,8 +150,8 @@ impl AgyTranscript {
                         .child_states
                         .get(child)
                         .copied()
-                        .unwrap_or(AgyStatus::InProgress);
-                    run.working = status == AgyStatus::InProgress;
+                        .unwrap_or(Status::InProgress);
+                    run.working = status == Status::InProgress;
 
                     let path = database(root, child);
                     if let Ok(log) = transcript(&path, memos) {
@@ -209,7 +204,7 @@ impl AgyTranscript {
 
         let summaries = summaries(root, memos);
         let running = matched
-            .filter(|child| summaries.child_states.get(*child) == Some(&AgyStatus::InProgress))
+            .filter(|child| summaries.child_states.get(*child) == Some(&Status::InProgress))
             .count();
         u32::try_from(running).unwrap_or(u32::MAX)
     }
@@ -277,7 +272,7 @@ fn read_transcript(database: &Path) -> rusqlite::Result<AgyTranscript> {
                                 AgySpawn {
                                     entry: entries.len(),
                                     child: None,
-                                    status: AgyStatus::InProgress,
+                                    status: Status::InProgress,
                                     name: first_line("TypeName"),
                                     task: first_line("Role").or_else(|| first_line("Prompt")),
                                 },
@@ -304,9 +299,9 @@ fn read_transcript(database: &Path) -> rusqlite::Result<AgyTranscript> {
                         spawn.child = Some(child);
                     } else if spawn.child.is_none() {
                         spawn.status = match status {
-                            FAILED | CANCELLED => AgyStatus::Failed,
-                            SUCCEEDED => AgyStatus::Completed,
-                            _ => AgyStatus::InProgress,
+                            FAILED | CANCELLED => Status::Failed,
+                            SUCCEEDED => Status::Completed,
+                            _ => Status::InProgress,
                         };
                     }
                 }
@@ -342,11 +337,6 @@ fn read_transcript(database: &Path) -> rusqlite::Result<AgyTranscript> {
     }
 
     Ok(log)
-}
-
-fn entry(kind: EntryKind, text: &str) -> Option<Entry> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| Entry::new(kind, cut(text, MAX_ENTRY)))
 }
 
 /// The summaries database beside the conversations folder `root`.
@@ -392,7 +382,7 @@ pub(super) fn native(database: &Path, id: &SessionId, memos: &Memos) -> Option<S
     Some(seen)
 }
 
-pub(super) fn child_state(database: &Path, memos: &Memos) -> Option<AgyStatus> {
+pub(super) fn child_state(database: &Path, memos: &Memos) -> Option<Status> {
     let id = SessionId::from(database.file_stem()?.to_str()?);
     summaries(database.parent()?, memos)
         .child_states
@@ -433,11 +423,11 @@ fn read_summaries(path: &Path) -> rusqlite::Result<Summaries> {
             let status: Option<String> = row.get(1)?;
             let killed: bool = row.get(2)?;
             let state = if killed {
-                AgyStatus::Failed
+                Status::Failed
             } else if status.as_deref() == Some("CASCADE_RUN_STATUS_RUNNING") {
-                AgyStatus::InProgress
+                Status::InProgress
             } else {
-                AgyStatus::Completed
+                Status::Completed
             };
             Ok((SessionId::from(id), state))
         })?;

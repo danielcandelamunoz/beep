@@ -116,8 +116,7 @@ pub(crate) fn saved(root: &Path, memos: &Memos, id: &str) -> bool {
 /// A subagent's conversation by its id.
 pub(crate) fn native(root: &Path, memos: &Memos, id: &SessionId) -> Option<Seen> {
     let path = child_file(root, memos, id.as_ref())?;
-    let read = || Ok::<_, std::convert::Infallible>(head(&path));
-    let Ok(found) = memos.heads.read(&path, read);
+    let found = memos.heads.get(&path, || head(&path));
     let mut seen = found.filter(|seen| seen.id == *id)?;
     seen.last_activity = seen.last_activity.max(
         fs::metadata(&path)
@@ -133,9 +132,7 @@ fn files<'a>(root: &Path, memos: &'a Memos) -> impl Iterator<Item = Seen> + 'a {
     newest_files(root, 1, &is_jsonl)
         .into_iter()
         .filter_map(move |(path, at)| {
-            let read = || Ok::<_, std::convert::Infallible>(head(&path));
-            let Ok(found) = memos.heads.read(&path, read);
-            let mut seen = found?;
+            let mut seen = memos.heads.get(&path, || head(&path))?;
             seen.last_activity = seen.last_activity.max(at);
             seen.file = Some(path);
             Some(seen)

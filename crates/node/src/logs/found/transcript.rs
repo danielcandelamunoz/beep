@@ -10,8 +10,8 @@ use crate::logs::subagent::{
 };
 use crate::logs::window::Excerpt;
 use crate::logs::window::{
-    MAX_HEAD, MAX_READ, STARTED_AGENT, append_started_child, content_text, finish_tool_call,
-    tail_lines, titled_call, window,
+    MAX_ENTRY, MAX_HEAD, MAX_READ, STARTED_AGENT, append_started_child, content_text, entry,
+    finish_tool_call, tail_lines, titled_call, window,
 };
 use crate::tags;
 use crate::text::cut;
@@ -29,9 +29,6 @@ use std::{
 
 /// Reads a transcript file into entries.
 type Parse = fn(&Path) -> io::Result<Vec<Entry>>;
-
-/// The longest entry kept.
-const MAX_ENTRY: usize = 4 * 1024;
 
 impl Stores {
     /// The last `last` entries of session `id` in the files these stores
@@ -159,11 +156,6 @@ impl Stores {
 /// by the start of that stretch is left out.
 fn lines(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
     Ok(tail_lines(path, MAX_READ)?.filter_map(|line| serde_json::from_str::<Value>(&line).ok()))
-}
-
-fn entry(kind: EntryKind, text: &str) -> Option<Entry> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| Entry::new(kind, cut(text, MAX_ENTRY)))
 }
 
 /// A prompt's text from its `content`, a bare brief Beep sent ahead of it
@@ -365,13 +357,6 @@ impl Card {
         }
     }
 
-    /// Shows its card with the conversation `link`.
-    fn link(&mut self, entries: &mut [Entry], link: String) {
-        self.run.session = Some(link.into());
-        if let Some(entry) = entries.get_mut(self.at) {
-            entry.text = self.run.entry().text;
-        }
-    }
     /// Shows its card with the conversation `link` and any work read from the
     /// child's file.
     fn apply_flsh_child(
@@ -498,7 +483,7 @@ fn pi(path: &Path) -> io::Result<Vec<Entry>> {
                     parent: &parent,
                     child: child.as_ref(),
                 };
-                card.link(&mut entries, link.to_string());
+                card.apply_flsh_child(&mut entries, link.to_string(), None);
             }
         }
     }

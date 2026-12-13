@@ -5,6 +5,7 @@
 use crate::lock;
 use std::{
     collections::HashMap,
+    convert::Infallible,
     fs::{self, Metadata},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -84,6 +85,12 @@ impl<V: Clone> Memo<V> {
     /// the file is unchanged. A failed read is not kept.
     pub(crate) fn read<E>(&self, path: &Path, read: impl FnOnce() -> Result<V, E>) -> Result<V, E> {
         self.read_files(&[path], |_| read())
+    }
+
+    /// As `read`, for a read that cannot fail.
+    pub(crate) fn get(&self, path: &Path, read: impl FnOnce() -> V) -> V {
+        let Ok(value) = self.read(path, || Ok::<_, Infallible>(read()));
+        value
     }
 
     /// As `read`, giving `read` the value kept for the file as it was

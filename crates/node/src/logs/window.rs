@@ -1,7 +1,7 @@
 //! Which entries of a transcript a read answers with, and bounded JSONL
 //! line and text helpers shared across session stores.
 
-use beep_proto::node::agent::Entry;
+use beep_proto::node::agent::{Entry, EntryKind};
 use serde_json::Value;
 use std::{
     fs::File,
@@ -75,6 +75,15 @@ pub(crate) fn titled_call(name: &str, detail: Option<&str>) -> String {
         Some(detail) => format!("{name}: {detail}"),
         None => name.to_owned(),
     }
+}
+
+/// The longest entry kept.
+pub(crate) const MAX_ENTRY: usize = 4 * 1024;
+
+/// An entry of `kind` with `text` trimmed and cut, `None` for blank text.
+pub(crate) fn entry(kind: EntryKind, text: &str) -> Option<Entry> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| Entry::new(kind, crate::text::cut(text, MAX_ENTRY)))
 }
 
 /// The prefix of a `start_agent` call's entry text.

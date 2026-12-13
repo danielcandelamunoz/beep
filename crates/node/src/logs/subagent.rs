@@ -387,6 +387,15 @@ impl TryFrom<&Value> for Activity {
     }
 }
 
+/// How a subagent or one of its steps stands, by its wire name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, strum::AsRefStr)]
+#[strum(serialize_all = "snake_case")]
+pub(crate) enum Status {
+    InProgress,
+    Completed,
+    Failed,
+}
+
 /// What a subagent's own log says, read from disk.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Run {
@@ -412,11 +421,11 @@ impl Run {
     /// A recovered child uses the same card format as an ACP spawn.
     pub(crate) fn entry(&self) -> Entry {
         let status = if self.working {
-            "in_progress"
+            Status::InProgress
         } else {
-            "completed"
+            Status::Completed
         };
-        self.entry_with_status(status)
+        self.entry_with_status(status.as_ref())
     }
 
     pub(crate) fn entry_with_status(&self, status: &str) -> Entry {
