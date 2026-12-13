@@ -2,11 +2,10 @@
 //! an OpenRC service that restarts it, or a SysV init script that does not.
 //! Both write their output to `LOG`.
 
-use super::types::{Launch, Manager, Restart, run};
+use super::types::{Launch, Manager, Restart, read_if_present, run};
 use anyhow::{Context, Result, bail};
 use std::{
     fs,
-    io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -72,11 +71,7 @@ impl Init {
 
 /// The init the installed script was written for, by its first line.
 pub(super) fn installed() -> Result<Option<Init>> {
-    match fs::read_to_string(SCRIPT) {
-        Ok(script) => Ok(Some(written_for(&script))),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("reading {SCRIPT}")),
-    }
+    Ok(read_if_present(Path::new(SCRIPT))?.map(|script| written_for(&script)))
 }
 
 fn written_for(script: &str) -> Init {
@@ -162,10 +157,8 @@ pub(super) fn restart(init: Init) -> Result<()> {
 
 /// What `restart` would do, without doing it.
 pub(super) fn plan(exe: &Path, init: Init) -> Result<Restart> {
-    let script = match fs::read_to_string(SCRIPT) {
-        Ok(script) => script,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Restart::NotInstalled),
-        Err(e) => return Err(e).with_context(|| format!("reading {SCRIPT}")),
+    let Some(script) = read_if_present(Path::new(SCRIPT))? else {
+        return Ok(Restart::NotInstalled);
     };
 
     if !runs(&script, exe) {

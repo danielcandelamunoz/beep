@@ -24,7 +24,7 @@ fn install_adds_each_event_once_and_keeps_other_hooks() {
         settings["hooks"]["Stop"][1]["hooks"][0],
         handler(COMMAND, true)
     );
-    assert_eq!(remove(&mut settings), EVENTS.len());
+    assert_eq!(remove_matching(&mut settings, is_ours), EVENTS.len());
     assert_eq!(
         settings,
         json!({
@@ -36,7 +36,7 @@ fn install_adds_each_event_once_and_keeps_other_hooks() {
     );
     let mut empty = Value::Null;
     add(&mut empty, COMMAND).unwrap();
-    remove(&mut empty);
+    remove_matching(&mut empty, is_ours);
     assert_eq!(empty, json!({}));
 }
 

@@ -152,12 +152,8 @@ fn handler(command: &str, waited: bool) -> Value {
     }
 }
 
-/// Removes this node's hooks, then groups and events left empty; returns
+/// Removes the hooks `matches`, then groups and events left empty; returns
 /// how many hooks it removed.
-fn remove(settings: &mut Value) -> usize {
-    remove_matching(settings, is_ours)
-}
-
 fn remove_matching(settings: &mut Value, matches: impl Fn(&Value) -> bool) -> usize {
     let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
         return 0;
@@ -280,7 +276,7 @@ pub fn install(settings_path: &Path, command: &str) -> Result<String> {
 /// `beep-node hooks uninstall`.
 pub fn uninstall(settings_path: &Path) -> Result<String> {
     let mut settings = read_settings(settings_path)?;
-    let removed = remove(&mut settings);
+    let removed = remove_matching(&mut settings, is_ours);
 
     if removed == 0 {
         return Ok(format!(

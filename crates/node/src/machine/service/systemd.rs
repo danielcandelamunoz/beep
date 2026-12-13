@@ -2,11 +2,10 @@
 //! started at boot by lingering, or, for root without a user instance, a
 //! system unit.
 
-use super::types::{Launch, Manager, Restart};
+use super::types::{Launch, Manager, Restart, read_if_present};
 use anyhow::{Context, Result, bail};
 use std::{
     env, fs,
-    io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -128,10 +127,8 @@ pub(super) fn restart(scope: Scope) -> Result<()> {
 /// What `restart` would do, without doing it.
 pub(super) fn plan(exe: &Path, scope: Scope) -> Result<Restart> {
     let path = scope.unit_path()?;
-    let unit = match fs::read_to_string(&path) {
-        Ok(unit) => unit,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Restart::NotInstalled),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    let Some(unit) = read_if_present(&path)? else {
+        return Ok(Restart::NotInstalled);
     };
 
     if !runs(&unit, exe) {

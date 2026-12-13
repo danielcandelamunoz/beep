@@ -5,7 +5,8 @@
 use crate::fs::paths;
 use anyhow::{Context, Result, bail};
 use std::{
-    env, fmt,
+    env, fmt, fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -108,6 +109,15 @@ pub enum Restart {
 }
 
 /// Runs `program` with `args`, failing with what it printed to stderr.
+/// The text of the file at `path`, `None` when it is not there.
+pub(super) fn read_if_present(path: &Path) -> Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
 pub(super) fn run(program: &str, args: &[&str]) -> Result<()> {
     let out = crate::process::background_command(program)
         .args(args)

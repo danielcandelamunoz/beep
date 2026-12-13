@@ -118,56 +118,9 @@ pub(super) fn plain(line: &str) -> Cow<'_, str> {
 /// Parses an RFC 3339 timestamp with an offset, as the node's logger writes
 /// it (`2026-01-02T03:04:05.123456+01:00`), into Unix seconds.
 pub(super) fn parse_time(text: &str) -> Option<i64> {
-    let b = text.as_bytes();
-
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
-        return None;
-    }
-
-    if b[13] != b':' || b[16] != b':' {
-        return None;
-    }
-
-    let num = |from: usize, to: usize| -> Option<i64> {
-        let digits = text.get(from..to)?;
-
-        if !digits.bytes().all(|d| d.is_ascii_digit()) {
-            return None;
-        }
-
-        digits.parse().ok()
-    };
-    let (year, month, day) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
-    let (hour, minute, second) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
-
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
-        return None;
-    }
-    // Fractions of a second do not matter for a cutoff.
-    let rest = text[19..].trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
-    let offset = match rest.as_bytes() {
-        [b'Z' | b'z'] => 0,
-        [sign @ (b'+' | b'-'), _, _, b':', _, _] => {
-            let minutes =
-                num(text.len() - 5, text.len() - 3)? * 60 + num(text.len() - 2, text.len())?;
-            if *sign == b'-' { -minutes } else { minutes }
-        }
-        _ => return None,
-    };
-    let days = days_from_civil(year, month, day);
-    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset * 60)
-}
-
-/// Days from 1970-01-01 to a date of the proleptic Gregorian calendar
-/// (Howard Hinnant's `days_from_civil`).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let month_from_march = (month + 9) % 12;
-    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|time| time.timestamp())
 }
 
 /// Decides which lines to show.

@@ -11,7 +11,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{initd, launchd, systemd, types::Manager, windows};
+use super::{
+    initd, launchd, systemd,
+    types::{Manager, read_if_present},
+    windows,
+};
 
 /// The service of this machine's manager, as far as its definition says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,11 +50,7 @@ pub(super) fn installed(manager: Manager) -> Result<Installed> {
         }
     };
 
-    match fs::read_to_string(&path) {
-        Ok(text) => Ok(found(parse(&text))),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Installed::No),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-    }
+    Ok(read_if_present(&path)?.map_or(Installed::No, |text| found(parse(&text))))
 }
 
 fn found(dir: Option<PathBuf>) -> Installed {

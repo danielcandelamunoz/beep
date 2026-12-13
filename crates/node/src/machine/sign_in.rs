@@ -152,7 +152,7 @@ async fn start(tool: Tool) -> State {
                     state: state.clone(),
                     orders,
                 });
-                let program = find(command(tool).0);
+                let program = locate::probed(command(tool).0);
                 log::info!("{tool} sign-in started");
                 tokio::spawn(run(tool, program, state_tx, orders_rx));
                 state
@@ -190,14 +190,6 @@ fn command(tool: Tool) -> (&'static str, &'static [&'static str]) {
         // without a model turn.
         Tool::Agy => ("agy", &["-p", "/usage", "--output-format", "stream-json"]),
     }
-}
-
-/// `program` as the machine probe finds it: on the node's `PATH`, or in the
-/// install folders a service's `PATH` leaves out.
-fn find(program: &str) -> Option<PathBuf> {
-    which::which_in(program, spawn_env::search_path(), "/")
-        .ok()
-        .or_else(|| locate::fallback(program, &dirs::home_dir()?))
 }
 
 /// Runs one sign-in to its end, saying how it stands on `state`.

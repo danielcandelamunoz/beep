@@ -1,11 +1,10 @@
 //! The node as a macOS LaunchAgent: started at login and restarted when it
 //! stops, with its output in the user's Logs folder.
 
-use super::types::{Launch, Manager, Restart, escape, run};
+use super::types::{Launch, Manager, Restart, escape, read_if_present, run};
 use anyhow::{Context, Result};
 use std::{
     env, fs,
-    io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -122,10 +121,8 @@ running
 /// What `restart` would do, without doing it.
 pub(super) fn plan(exe: &Path) -> Result<Restart> {
     let path = plist_path()?;
-    let plist = match fs::read_to_string(&path) {
-        Ok(plist) => plist,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Restart::NotInstalled),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    let Some(plist) = read_if_present(&path)? else {
+        return Ok(Restart::NotInstalled);
     };
 
     if !runs(&plist, exe) {

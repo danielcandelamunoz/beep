@@ -152,11 +152,6 @@ fn label(program: &OsStr) -> &'static str {
         .unwrap_or("other")
 }
 
-/// Starts a background probe without opening a console on Windows.
-pub(crate) fn probe(program: impl AsRef<OsStr>) -> Command {
-    command(program)
-}
-
 /// Why `status` ended abnormally: the signal or non-zero exit code, or
 /// `None` when it exited with code 0.
 pub(crate) fn exit_detail(status: ExitStatus) -> Option<String> {

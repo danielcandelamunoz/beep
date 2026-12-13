@@ -27,7 +27,6 @@ use beep_proto::{AgentSlug, FlshSettings};
 use reqwest::Client;
 use std::{
     collections::HashMap,
-    ffi::OsString,
     path::{Path, PathBuf},
     process::Stdio,
     sync::Mutex,
@@ -428,14 +427,7 @@ async fn registry_version(http: &Client, package: &str) -> Option<String> {
     parse_version(metadata.get("version")?.as_str()?)
 }
 
-/// Where `program` is found: on the node's `PATH`, or in the install folders
-/// a service's `PATH` leaves out.
-pub(super) fn find(program: &str) -> Option<PathBuf> {
-    let path: Option<OsString> = spawn_env::search_path();
-    which::which_in(program, path.as_ref(), "/")
-        .ok()
-        .or_else(|| locate::fallback(program, &dirs::home_dir()?))
-}
+pub(super) use locate::probed as find;
 
 /// What the node knows of how `agent` is installed and runs.
 struct Found {
@@ -703,7 +695,7 @@ async fn sign_in(agent: &str, cli: &std::path::Path, kind: &AgentKind) -> SignIn
         "agy" => &["models"],
         _ => return SignIn::default(),
     };
-    let mut command = crate::process::probe(cli);
+    let mut command = crate::process::command(cli);
     spawn_env::apply(&mut command, Scope::Agent(None));
     beside(&mut command, cli);
     let run = command

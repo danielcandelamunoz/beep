@@ -179,9 +179,7 @@ pub(crate) async fn probe_tools(scope: ToolScope) -> (Vec<ToolInfo>, Vec<(&'stat
         }
         // Also in the install folders the agents are started from, which a
         // service's bare `PATH` leaves out.
-        let program = which::which_in(name, path.as_ref(), "/")
-            .ok()
-            .or_else(|| locate::fallback(name, home.as_deref()?));
+        let program = locate::searched(name, path.as_ref(), home.as_deref());
         if let Some(program) = program {
             let version = match ran(&program, args, Scope::Probe).await {
                 // A stub that only says what is missing, like `xcodebuild`

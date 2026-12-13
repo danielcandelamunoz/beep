@@ -48,8 +48,6 @@ pub struct Provision {
     /// The Forgejo servers from the last credentials, for when teacli is
     /// installed after they came.
     forgejo: Mutex<Vec<ForgejoLogin>>,
-    /// Woken when a tool was installed, so the machine is probed again.
-    changed: Notify,
     /// Held while teacli's config is written, so two writes never mix.
     teacli: AsyncMutex<()>,
     /// Held while a tool is installed, so two installs of one tool never share
@@ -66,7 +64,6 @@ impl Provision {
         let provision = Self {
             dir: dir.to_owned(),
             forgejo: Mutex::default(),
-            changed: Notify::new(),
             teacli: AsyncMutex::new(()),
             installing: Mutex::default(),
             updates: watch::channel(None).0,
@@ -219,12 +216,8 @@ impl Provision {
     /// in `bin_of(tool)`, not one a package manager put there.
     pub(crate) fn owns(&self, tool: Tool) -> bool {
         let name: &str = tool.into();
-        let found = which::which_in(name, spawn_env::search_path().as_ref(), "/")
-            .ok()
-            .or_else(|| locate::fallback(name, &dirs::home_dir()?));
-
         tools::has_release(tool)
-            && found
+            && locate::probed(name)
                 .and_then(|path| {
                     Some((
                         path.parent()?.canonicalize().ok()?,
@@ -434,15 +427,9 @@ impl Provision {
         self.configure_teacli().await;
     }
 
-    /// Wakes both local waiters and the machine's environment probe.
+    /// Wakes the machine's environment probe.
     fn notify_changed(&self) {
-        self.changed.notify_one();
         crate::machine::env::changed();
-    }
-
-    /// Finishes when a tool was installed since the last call.
-    pub async fn changed(&self) {
-        self.changed.notified().await;
     }
 
     /// Points teacli at the Forgejo servers, or back at the user's own

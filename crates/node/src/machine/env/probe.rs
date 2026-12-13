@@ -22,7 +22,7 @@ pub(super) async fn ran(
     args: &[&str],
     scope: Scope,
 ) -> Option<(bool, String)> {
-    let mut command = crate::process::probe(program.as_ref());
+    let mut command = crate::process::command(program.as_ref());
     spawn_env::apply(&mut command, scope);
     beside(&mut command, Path::new(program.as_ref()));
     let run = command

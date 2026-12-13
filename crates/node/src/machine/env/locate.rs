@@ -2,6 +2,7 @@
 //! from Finder or at login gets a bare `PATH`, and the usual installers put
 //! their binaries in a few well-known folders under home.
 
+use crate::process::spawn_env;
 use anyhow::{Context, Result};
 use std::{
     env,
@@ -14,6 +15,28 @@ use std::{
 /// `home`. `None` when neither has it.
 pub(crate) fn find(program: &str, home: Option<&Path>) -> Option<PathBuf> {
     which::which(program)
+        .ok()
+        .or_else(|| fallback(program, home?))
+}
+
+/// `program` as the machine probe finds it: on the `PATH` the node's
+/// processes get, or in the install folders under the user's home that a
+/// service's `PATH` leaves out.
+pub(crate) fn probed(program: &str) -> Option<PathBuf> {
+    searched(
+        program,
+        spawn_env::search_path().as_ref(),
+        dirs::home_dir().as_deref(),
+    )
+}
+
+/// As `probed`, on the `path` and `home` the caller read once.
+pub(crate) fn searched(
+    program: &str,
+    path: Option<&OsString>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    which::which_in(program, path, "/")
         .ok()
         .or_else(|| fallback(program, home?))
 }

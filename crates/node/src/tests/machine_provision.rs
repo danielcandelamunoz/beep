@@ -96,7 +96,7 @@ fn a_check_is_published_for_the_snapshot_only_when_it_differs() {
 }
 
 #[tokio::test]
-async fn notify_changed_wakes_waiters_and_env_probes() {
+async fn notify_changed_wakes_env_probes() {
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -125,9 +125,6 @@ async fn notify_changed_wakes_waiters_and_env_probes() {
     let before = probes.load(Ordering::SeqCst);
 
     provision.notify_changed();
-    timeout(Duration::from_secs(2), provision.changed())
-        .await
-        .expect("provision.changed wakes");
     timeout(Duration::from_secs(2), async {
         loop {
             if probes.load(Ordering::SeqCst) > before {
