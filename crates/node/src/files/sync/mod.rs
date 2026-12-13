@@ -914,14 +914,6 @@ impl Syncs {
         .unwrap_or_else(|why| bail!(why))
     }
 
-    pub fn rescans(&self) -> Self {
-        self.clone()
-    }
-
-    pub fn controls(&self) -> Self {
-        self.clone()
-    }
-
     fn project(&self, name: &str) -> Option<Arc<Shared>> {
         self.inner
             .projects
