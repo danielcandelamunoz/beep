@@ -784,7 +784,7 @@ function toolRead(en: AgentEntry) {
 /// A manager's session: an assistant chat in a project's own folder. The phone keeps tool rows.
 const managerSession = (s: AgentPage["session"]) => !onPhone() && isManagerChat(s, state.home?.projects ?? []);
 
-const BARE = { target: "", status: "", output: "", description: null, diffs: [], child: null, background: false, review: false } as const;
+const BARE = { target: "", status: "", output: "", description: null, diffs: [], child: null, background: false, review: false, beep: null } as const;
 const REVIEW_TOOL = /^(?:mcp__beep__)?review$/i;
 
 /// What a step was read from: an entry is read again only when its text or turn change, or what
@@ -806,6 +806,18 @@ function managerStep(p: AgentPage, at: number, turn: number): Step | null {
   return step;
 }
 
+const BEEP_PREFIX = /^mcp__beep__/;
+const BEEP_TOOLS = new Set(["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "harness_info", "list_agents", "agent_status", "read_session_transcript", "list_machines", "list_projects", "beep_status", "beep_logs", "send_to_agent", "stop_agent", "remote_run", "sync_project", "send_files"]);
+
+/// A call to one of Beep's tools, by name with or without the `mcp__beep__` prefix: the tool, the
+/// session it names and the machine, found when the call is read.
+function beepToolCall(call: AgentEntry["tool"]) {
+  const raw = call?.name ?? "", tool = raw.replace(BEEP_PREFIX, "");
+  if (!tool || (!BEEP_PREFIX.test(raw) && !BEEP_TOOLS.has(tool))) return null;
+  const id = argText(call, tool === "read_session_transcript" ? "session" : "id");
+  return { tool, id, machine: argText(call, "machine") ?? "" };
+}
+
 function toolStep(en: AgentEntry, at: number, turn: number, held: StepRead | undefined): Step {
   const name = held?.kid ? childRow(sessions, held.kid.id, held.kid.key)?.title || held.kid.first : "";
   const background = backgroundedEntry(at);
@@ -817,12 +829,17 @@ function toolStep(en: AgentEntry, at: number, turn: number, held: StepRead | und
   const kind = toolKind(en.text);
   const target = kind === "command" ? commandText(en.tool) ?? rowParts(en.text).target : rowParts(en.text).target;
   const kid = sub?.child ? { id: sub.child.id, key: sub.child.key, name: kidName, state: sub.child.state, prompt: prompt.join("\n") } : null;
+  const call = sub?.child ? null : beepToolCall(en.tool);
+  const fallback = call?.id ? `agent ${call.id.split("@")[0].slice(0, 4)}` : "";
+  const agentName = call?.id ? childRow(sessions, call.id)?.title || fallback : "";
+  const beep: Step["beep"] = call ? { tool: call.tool, agent: call.id ? { id: call.id, key: "", name: agentName } : null, machine: call.machine } : null;
   const step: Step = {
     at, turn, kind, text: stepLabel(en.text), target, status, output: sub ? "" : output, description: argText(en.tool, "description"),
     diffs: diffBlocks(output).map(d => ({ path: d.path, added: d.added, removed: d.removed })), child: kid,
-    background: background || runsInBackground(en.tool), review: REVIEW_TOOL.test(en.tool?.name ?? "") || /^Beep: Review(?: |$)/.test(title), time: en.sent_at ?? null,
+    background: background || runsInBackground(en.tool), review: REVIEW_TOOL.test(en.tool?.name ?? "") || /^Beep: Review(?: |$)/.test(title), beep, time: en.sent_at ?? null,
   };
-  stepsRead.set(en, { text: en.text, turn, name: kidName, background, kid: sub?.child ? { id: sub.child.id, key: sub.child.key, first } : null, step });
+  const named = sub?.child ? { id: sub.child.id, key: sub.child.key, first } : call?.id ? { id: call.id, key: "", first: fallback } : null;
+  stepsRead.set(en, { text: en.text, turn, name: kidName || agentName, background, kid: named, step });
   return step;
 }
 

@@ -1,43 +1,56 @@
 - text: You
 - paragraph: Fix it, test it and ship it
-- button "Worked · 7 steps · 1 agent · +4 -1" [expanded]:
-  - text: Worked · 7 steps · 1 agent · +4 -1
+- button "Worked · 14 steps · 1 agent · +4 -1" [expanded]:
+  - text: Worked · 14 steps · 1 agent · +4 -1
   - img
-- text: Investigate Read 2 files in agents/live
-- button "2 steps":
-  - text: 2 steps
+- text: Investigate
+- button "Checked on 2 agents"
+- button "Validator":
   - img
-- text: Edited
+  - text: Validator
+- button "agent 01a2":
+  - img
+  - text: agent 01a2
+- text: 4 steps
+- img
+- button "Check disk, memory, running builds and replays"
+- img
+- button "Messaged"
+- button "Validator":
+  - img
+  - text: Validator
+- img
+- button "Messaged"
+- button "agent 01a2":
+  - img
+  - text: agent 01a2
+- img
+- button "Read 2 files in agents/live"
+- text: 2 steps
+- img
+- button "Edited"
 - button "a.rs":
   - img
   - text: a.rs
 - text: +4 -1
-- button "Step":
-  - text: Step
-  - img
-- text: Ran tests 2 failed
-- button "Step":
-  - text: Step
-  - img
-- text: Ran tests fixed 5 passed
-- button "Step":
-  - text: Step
-  - img
-- text: Commit the fix
+- img
+- button "Ran tests"
+- text: 2 failed
+- img
+- button "Ran tests"
+- text: fixed 5 passed
+- img
+- button "Commit the fix"
 - link "abc1234de":
   - /url: https://example.test/example/widget/commit/abc1234def
   - img
   - text: abc1234de
-- button "Step":
-  - text: Step
-  - img
-- text: Started Drafter
+- img
+- button "Started Drafter"
 - button "Drafter":
   - img
   - text: Drafter
-- button "Step":
-  - text: Step
-  - img
+- img
 - text: Drafter Draft the issue
 - button "Copy":
   - img

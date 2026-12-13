@@ -104,8 +104,10 @@ function Outcome({ row }: { row: Extract<ActivityRow, { kind: "outcome" }> }) {
   if (row.html !== null) return <div className={`${cls} msay`} data-row={line.id}><Rails slots={line.slots} cols={row.cols} /><div className="tx md" dangerouslySetInnerHTML={{ __html: row.html }} /></div>;
   return <div className={cls} data-row={calls ? line.at : line.id}>
     <Rails slots={line.slots} cols={row.cols} />
-    <div className="ml">{line.who && <b className="mw">{line.who}</b>}<span className={line.who ? "mv" : "mm"}>{line.text}</span>{line.bits.map((bit, index) => <BitView key={index} bit={bit} commitBase={row.commitBase} />)}
-      {calls > 0 && <button className="mn" data-run={line.at} aria-expanded={row.open}>{calls > 1 ? `${calls} steps` : "Step"}<Icon name="chev" /></button>}</div>
+    <div className="ml" data-run={calls ? line.at : undefined}>
+      {line.who && <b className="mw">{line.who}</b>}<span className={line.who ? "mv" : "mm"} role={calls ? "button" : undefined} tabIndex={calls ? 0 : undefined} aria-expanded={calls ? row.open : undefined}>{line.text}</span>{line.bits.map((bit, index) => <BitView key={index} bit={bit} commitBase={row.commitBase} />)}
+      {calls > 0 && <span className="mn">{calls > 1 && `${calls} steps`}<Icon name="chev" /></span>}
+    </div>
     <EntryTime at={line.time} />
     {row.open && <div className="msteps">{row.tools.map(tool => <ActivityView key={`${tool.kind}:${tool.id}`} row={tool} />)}</div>}
   </div>;

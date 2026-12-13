@@ -347,10 +347,10 @@ export function openParent() {
   if (row) openSession(row, { back: AG.back });
 }
 
-/// Tool rows also open from the keyboard; details stay selectable.
+/// Tool rows and a manager's lines also open from the keyboard; details stay selectable.
 export function toolKey(event: KeyboardEvent) {
   const target = event.target;
-  if (!(target instanceof HTMLElement) || !target.matches('.dcoderen.tool[data-at][role="button"], code.fref[data-file], code.fref[data-session]') || !(sessionBody()?.contains(target) || target.closest(".agpview.subs .res, .ag-steps .subs .res")) || !["Enter", " "].includes(event.key)) return;
+  if (!(target instanceof HTMLElement) || !target.matches('.dcoderen.tool[data-at][role="button"], .mrow .mm[role="button"], code.fref[data-file], code.fref[data-session]') || !(sessionBody()?.contains(target) || target.closest(".agpview.subs .res, .ag-steps .subs .res")) || !["Enter", " "].includes(event.key)) return;
   event.preventDefault();
   target.click();
 }

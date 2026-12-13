@@ -29,6 +29,9 @@ export interface Step {
   child: { id: string; key: string; name: string; state: string; prompt: string } | null;
   background: boolean;
   review: boolean;
+  /// A call to one of Beep's own tools (`mcp__beep__send_to_agent` or just `send_to_agent`): the
+  /// tool's name, the agent it names (with a name to show) and the machine it names.
+  beep: { tool: string; agent: { id: string; key: string; name: string } | null; machine: string } | null;
   /// When the entry was sent, in seconds.
   time: number | null;
 }
@@ -95,6 +98,11 @@ const PHASE_MAX = 80;
 /// The colors a lane takes, never the manager's own (0).
 const LANE_COLORS = 5;
 
+/// Calls that only prepare the work: they get no line, and show among the next line's calls.
+const PLUMBING = new Set(["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "harness_info"]);
+/// Calls that look at the state of agents, machines and projects, which a row of them sums up.
+const LOOKUPS = new Set(["list_agents", "agent_status", "read_session_transcript", "list_machines", "list_projects", "beep_status", "beep_logs"]);
+
 interface Lane { color: number; fork: number; from: number; ended: boolean; turn: number; session?: string }
 
 type Rule = "commit" | "pr" | "issue" | "push" | "test" | "lint";
@@ -110,22 +118,49 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
   let pending: Step | null = null;
   let turn: number | null = null;
   let nextLane = 1;
+  // Plumbing calls waiting for the line they show under.
+  let carried: number[] = [];
 
   const make = (first: Step, ats: number[], text: string, bits: Bit[] = [], lane = 0, failed = false, id = String(first.at)): Line => ({
     kind: "line", id, at: first.at, ats, lane, who: null, color: 0, text, say: false, agent: false, bits, failed, time: first.time, turn: first.turn, slots: [],
   });
   const push = (line: Line, steps: number[] = [line.at, ...line.ats]) => {
+    if (carried.length && line.kind === "line" && !line.say && line.lane === 0 && line.ats.length) {
+      line.ats = [...carried, ...line.ats].sort((a, b) => a - b);
+      line.at = line.ats[0];
+      steps = [...line.ats];
+      carried = [];
+    }
     items.push(line);
     for (const at of steps) if (!itemAt.has(at)) itemAt.set(at, items.length - 1);
     return line;
   };
   const say = (step: Step) => push({ ...make(step, [], step.text.trim()), say: true });
 
+  // Plumbing left at the end of a turn goes under the line before it.
+  const settle = () => {
+    if (!carried.length) return;
+    const line = items.findLast((item): item is Line => item.kind === "line" && !item.say && item.lane === 0 && item.ats.length > 0 && item.turn === turn);
+    if (line) {
+      line.ats = [...line.ats, ...carried].sort((a, b) => a - b);
+      line.at = line.ats[0];
+      const index = items.indexOf(line);
+      for (const at of carried) itemAt.set(at, index);
+    }
+    carried = [];
+  };
+
   const flush = () => {
     if (!group.length) return;
     const first = group[0], tools = group;
     group = [];
     const ats = tools.map(s => s.at);
+
+    if (family(first) === "lookup") {
+      const text = lookupText(tools), bits = lookupBits(tools);
+      push(make(first, ats, text, bits));
+      return;
+    }
 
     if (first.kind === "edit") {
       const files = new Map<string, { added: number; removed: number }>();
@@ -160,6 +195,7 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
   steps.forEach((step, index) => {
     if (turn !== step.turn) {
       flush();
+      settle();
       if (pending) say(pending);
       pending = null;
       turn = step.turn;
@@ -215,18 +251,71 @@ export function activityLog(steps: readonly Step[]): ActivityLog {
       return;
     }
 
-    const grouped = (step.kind === "read" || step.kind === "search") && step.status === "completed";
-    if (grouped && group.length && group[0].kind !== "edit") { group.push(step); return; }
-    if (step.kind === "edit" && step.status !== "failed" && group[0]?.kind === "edit") { group.push(step); return; }
+    if (step.beep && PLUMBING.has(step.beep.tool)) { carried.push(step.at); return; }
+
+    const kind = family(step);
+    if (kind && group.length && family(group[0]) === kind) { group.push(step); return; }
     flush();
-    if (grouped || (step.kind === "edit" && step.status !== "failed")) { group = [step]; return; }
+    if (kind) { group = [step]; return; }
+    if (step.beep) { push(beepLine(step)); return; }
     push(command(step, failedCommand));
   });
 
   flush();
+  settle();
   if (pending) say(pending);
 
   return finish(items, [...lanes], steps, itemAt, mentions);
+}
+
+/// Which calls in a row make one line: edits, reads and searches, or lookups.
+function family(step: Step): "edit" | "read" | "lookup" | null {
+  if (step.kind === "edit" && step.status !== "failed") return "edit";
+  if ((step.kind === "read" || step.kind === "search") && step.status === "completed") return "read";
+  if (step.beep && LOOKUPS.has(step.beep.tool) && step.status === "completed") return "lookup";
+  return null;
+}
+
+/// The agents a row of lookups names, once each.
+function lookedAt(tools: Step[]) {
+  const seen = new Map<string, NonNullable<NonNullable<Step["beep"]>["agent"]>>();
+  for (const s of tools) { const a = s.beep?.agent; if (a && !seen.has(sessionOf(a.id) ?? a.id)) seen.set(sessionOf(a.id) ?? a.id, a); }
+  return [...seen.values()];
+}
+
+function lookupText(tools: Step[]) {
+  const agents = lookedAt(tools), names = new Set(tools.map(s => s.beep?.tool));
+  if (agents.length) return `Checked on ${plural(agents.length, "agent", "agents")}`;
+  if (names.has("list_agents") || names.has("agent_status")) return "Checked agents";
+  if (names.has("list_machines")) return "Checked machines";
+  if (names.has("list_projects")) return "Checked projects";
+  return "Checked Beep";
+}
+
+const lookupBits = (tools: Step[]): Bit[] => lookedAt(tools).map(a => ({ kind: "child", id: a.id, key: a.key, name: a.name }));
+
+const PAST: Record<string, string> = { generate: "Generated", start: "Started", ask: "Asked", list: "Listed", read: "Read", stop: "Stopped", send: "Sent", create: "Created", run: "Ran", animate: "Animated", convert: "Converted", rig: "Rigged", split: "Split", retexture: "Retextured", remesh: "Remeshed", resize: "Resized", transcribe: "Transcribed", join: "Joined" };
+
+/// A call to one of Beep's tools as a line: a short phrase for what it did, never its arguments.
+function beepLine(step: Step): Line {
+  const beep = step.beep!, agent = beep.agent, bits: Bit[] = agent ? [{ kind: "child", id: agent.id, key: agent.key, name: agent.name }] : [];
+  const on = beep.machine;
+  let text: string;
+
+  switch (beep.tool) {
+    case "send_to_agent": text = "Messaged"; break;
+    case "stop_agent": text = "Stopped"; break;
+    case "remote_run": text = step.description?.trim() || (on ? `Ran on ${on}` : "Ran remotely"); break;
+    case "sync_project": text = on ? `Synced to ${on}` : "Synced project"; break;
+    case "send_files": text = on ? `Sent files to ${on}` : "Sent files"; break;
+    default: {
+      const [verb, ...rest] = beep.tool.split("_").filter(Boolean);
+      text = [PAST[verb] ?? verb, ...rest].join(" ");
+    }
+  }
+
+  bits.push(...failBits(step));
+  return { kind: "line", id: String(step.at), at: step.at, ats: [step.at], lane: 0, who: null, color: 0, text: capital(text), say: false, agent: false, bits, failed: step.status === "failed", time: step.time, turn: step.turn, slots: [] };
 }
 
 function finish(

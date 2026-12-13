@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { activityLog, crossing, gapsOf, sessionLog, turnStats, type Line, type Step } from "../src/stores/agents/activity-log-state.ts";
 
 let n = 0;
-const step = (o: Partial<Step>): Step => ({ at: n++, turn: 0, kind: "command", text: "", target: "", status: "completed", output: "", description: null, diffs: [], child: null, background: false, review: false, time: null, ...o });
+const step = (o: Partial<Step>): Step => ({ at: n++, turn: 0, kind: "command", text: "", target: "", status: "completed", output: "", description: null, diffs: [], child: null, background: false, review: false, beep: null, time: null, ...o });
 const lines = (steps: Step[]) => activityLog(steps).items.filter((i): i is Line => i.kind === "line");
 const kid = (state = "working") => ({ id: "a1b2c3@box", key: "k", name: "Drafter", state, prompt: "Draft the issue\nmore" });
 
@@ -208,4 +208,32 @@ test("a prompt holding an adopted note and a report forks the lane, then reports
   // The started lane joins on the report line, the adopted one forks at its own.
   assert.equal(log.items.at(-1)!.slots.find(s => s.col === 1)?.curve, "join");
   assert.equal(log.items.at(-2)!.slots.some(s => s.curve === "fork"), true);
+});
+
+test("a manager's Beep calls sum up in a few lines with no ids or message bodies", () => {
+  const agent = (id: string, name: string) => ({ id, key: "", name });
+  const A = agent("43a97835-a0c6@box", "Validator"), B = agent("01a26baf-a216@box", "Replayer");
+  const beep = (tool: string, agent: { id: string; key: string; name: string } | null = null) => step({ kind: "mcp", text: `Beep ${tool} ${agent?.id ?? ""} long raw label`, beep: { tool, agent, machine: "" } });
+  const [tool, list, ta, tb, disk, ma, mb] = [
+    beep("ToolSearch"), beep("list_agents"), beep("read_session_transcript", A), beep("read_session_transcript", B),
+    step({ target: "df -h; free -m", description: "Check disk, memory, running builds and replays" }),
+    step({ kind: "mcp", text: "Message agent 43a97835\nJust a healthy validator.\nLast check showed more", beep: { tool: "send_to_agent", agent: A, machine: "" } }),
+    step({ kind: "mcp", text: "Message agent 01a26baf", beep: { tool: "send_to_agent", agent: B, machine: "" } }),
+  ];
+  const out = lines([tool, list, ta, tb, disk, ma, mb]);
+  assert.deepEqual(out.map(l => l.text), ["Checked on 2 agents", "Check disk, memory, running builds and replays", "Messaged", "Messaged"]);
+  assert.deepEqual(out[0].bits, [{ kind: "child", id: A.id, key: "", name: "Validator" }, { kind: "child", id: B.id, key: "", name: "Replayer" }]);
+  assert.deepEqual(out[0].ats, [tool.at, list.at, ta.at, tb.at]);
+  assert.deepEqual(out[2].bits, [{ kind: "child", id: A.id, key: "", name: "Validator" }]);
+  assert.deepEqual(out[3].bits, [{ kind: "child", id: B.id, key: "", name: "Replayer" }]);
+});
+
+test("plumbing at the end of a turn folds into the line before it; other Beep tools read as verbs", () => {
+  const work = step({ target: "ls", description: "List it" });
+  const img = step({ kind: "mcp", beep: { tool: "generate_image", agent: null, machine: "" } });
+  const sync = step({ kind: "mcp", beep: { tool: "sync_project", agent: null, machine: "build-box" } });
+  const task = step({ kind: "other", beep: { tool: "TaskUpdate", agent: null, machine: "" } });
+  const out = lines([work, img, sync, task]);
+  assert.deepEqual(out.map(l => l.text), ["List it", "Generated image", "Synced to build-box"]);
+  assert.deepEqual(out[2].ats, [sync.at, task.at]);
 });
