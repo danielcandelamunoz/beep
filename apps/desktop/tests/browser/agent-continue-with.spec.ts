@@ -121,3 +121,31 @@ test("the picker offers only the harnesses the chat's project allows", async ({ 
   const asked = await page.evaluate(() => window.__navigation.calls().filter(c => c.command === "project_harnesses").map(c => c.args));
   expect(asked).toContainEqual({ project: "example/app" });
 });
+
+test("a long model list stays inside its menu and can be searched", async ({ page }) => {
+  const idle = { ...earlier, status: "idle" };
+  const started = { ...base, id: "new", agent: "codex", title: "Plan the work", status: "starting", continues: "early" };
+  const home = { machines: [], projects: [], running: [{ ...idle, kind: "agent" as const }], needs_you: [] };
+  const many = { ...models, models: Array.from({ length: 40 }, (_, i) => ({ id: `model-${i}`, name: `A rather long model name number ${i}`, description: null })).concat({ id: "needle", name: "Needle", description: null }) };
+  await page.setViewportSize({ width: 900, height: 600 });
+  await openDesktop(page, false, { agent_sessions: [idle], center_home: home, agent_view: view(idle), agent_hosts: [host], agent_models: many, agent_begin: { session: started, why: "" } });
+  await page.locator(".cwin").getByText("Plan the work").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Continue with" }).click();
+  await page.getByRole("menuitem", { name: "Codex" }).click();
+
+  const menu = page.locator(".cc-menu");
+  await expect(menu.getByRole("menuitem", { name: /number 39/ })).toBeAttached();
+  const box = await menu.boundingBox();
+  expect(box && box.y + box.height).toBeLessThanOrEqual(600);
+  const overflow = await menu.evaluate(el => [...el.querySelectorAll('[role="menuitem"]')].some(item => item.getBoundingClientRect().right > el.getBoundingClientRect().right));
+  expect(overflow).toBe(false);
+
+  await expect(menu.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("needle");
+  await expect(menu.getByRole("menuitem")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "High", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__navigation.calls().filter(c => c.command === "agent_begin").map(c => c.args))).toMatchObject([
+    { agent: "codex", model: "needle", effort: "high" },
+  ]);
+});

@@ -1,12 +1,22 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Autocomplete, useFilter } from "react-aria-components/Autocomplete";
 import { Header } from "react-aria-components/Header";
+import { Input } from "react-aria-components/Input";
+import { SearchField } from "react-aria-components/SearchField";
+import { NO_AUTO } from "./kit.tsx";
 import { Menu, MenuItem, MenuSection } from "react-aria-components/Menu";
 import { Separator } from "react-aria-components/Separator";
 import { Icon } from "./icons.tsx";
 import type { MenuItem as Item, MenuLine } from "./menu.tsx";
 
+/// Lines past which the menu offers a search field.
+const SEARCH_FROM = 12;
+
 /// The menu of `items`; lines are numbered in order, as `menuLines` counts them.
 export function ContextMenu({ title, subtitle, items, choose }: { title: string; subtitle?: string; items: readonly Item[]; choose(index: number): void }) {
+  const [query, setQuery] = useState("");
+  const { contains } = useFilter({ sensitivity: "base" });
+  const searchable = items.reduce((count, item) => count + (item.kind === "section" ? item.items.length : item.kind === "separator" ? 0 : 1), 0) > SEARCH_FROM;
   const hasIcons = items.some(item => item.kind === "section" ? item.items.some(line => !!line.icon) : item.kind !== "separator" && !!item.icon);
   let next = 0;
   const line = (item: MenuLine) => {
@@ -52,13 +62,21 @@ export function ContextMenu({ title, subtitle, items, choose }: { title: string;
   };
   items.forEach((item, at) => {
     if (item.kind === "section" || item.kind === "separator") flush();
-    if (item.kind === "separator") body.push(<Separator key={`rule:${at}`} />);
+    // Rules split groups that a search no longer shows whole.
+    if (item.kind === "separator") { if (!query) body.push(<Separator key={`rule:${at}`} />); }
     else if (item.kind === "section") { if (item.items.length) body.push(...runs(item.items, item.label, `section:${at}`)); }
     else loose.push(item);
   });
   flush();
 
-  return <><div className="cc-menu-head"><span className="lbl">{title}</span>{subtitle && <small>{subtitle}</small>}</div><Menu aria-label={title} autoFocus="first" onAction={key => choose(Number(key))}>{body}</Menu></>;
+  const head = <div className="cc-menu-head"><span className="lbl">{title}</span>{subtitle && <small>{subtitle}</small>}</div>;
+  const menu = (focus: boolean) => <Menu aria-label={title} autoFocus={focus ? "first" : undefined} onAction={key => choose(Number(key))} renderEmptyState={() => <span className="cc-menu-none">No matches</span>}>{body}</Menu>;
+  if (!searchable) return <>{head}{menu(true)}</>;
+
+  return <>{head}<Autocomplete inputValue={query} onInputChange={setQuery} filter={contains}>
+    <SearchField className="cc-menu-find" aria-label={`Search ${title}`} autoFocus><Input placeholder="Search" {...NO_AUTO} /></SearchField>
+    {menu(false)}
+  </Autocomplete></>;
 }
 
 /// `lines` split where they turn from actions to toggles or back.

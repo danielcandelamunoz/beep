@@ -169,8 +169,8 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .dhead .aguse:empty { display: none }
 .dhead .agedit { flex: none; display: flex; gap: 2px }
 .dhead .agedit:empty { display: none }
-.cc-menu { position: fixed; z-index: 40; min-width: 180px; width: max-content; max-width: min(360px, calc(100vw - 8px)); padding: 4px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--elev); box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 50%, transparent); display: grid; transform-origin: top left }
-.cc-menu-head { display: grid; gap: 1px; padding: 5px 10px 6px; margin-bottom: 3px; border-bottom: 1px solid var(--border) }
+.cc-menu { position: fixed; z-index: 40; min-width: 180px; width: max-content; max-width: min(360px, calc(100vw - 8px)); max-height: calc(100vh - 8px); padding: 4px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--elev); box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 50%, transparent); display: flex; flex-direction: column; transform-origin: top left }
+.cc-menu-head { flex: none; display: grid; gap: 1px; padding: 5px 10px 6px; margin-bottom: 3px; border-bottom: 1px solid var(--border) }
 .cc-menu-head > .lbl { padding: 0; font-size: 12px; font-weight: 500; color: var(--fg); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu-head > small { font-family: var(--mono); font-size: 10.5px; color: var(--dim); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu :is(button, [role="menuitem"], [role="menuitemcheckbox"]) { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 5.5px 10px; border-radius: var(--radius-sm); font-size: 12.5px; color: var(--fg); cursor: default }
@@ -178,7 +178,13 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .cc-menu :is(button, [role="menuitem"]).warn { color: var(--err) }
 .cc-menu :is(button, [role="menuitem"]).sub { padding-left: 26px; font-size: 12px; color: var(--muted) }
 .cc-menu :is(button, [role="menuitem"]).sub:focus-visible { color: var(--fg) }
-.cc-menu [role="menu"] { display: grid; outline: none }
+.cc-menu [role="menu"] { display: grid; align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none }
+.cc-menu-find { flex: none; margin: 0 2px 4px }
+.cc-menu-find input { all: unset; box-sizing: border-box; width: 100%; height: var(--ctl-h); padding: 0 8px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--ctl-fill); font-size: 12.5px; color: var(--fg) }
+.cc-menu-find input::placeholder { color: var(--dim) }
+.cc-menu-find input:focus-visible { border-color: var(--accent) }
+.cc-menu-find input::-webkit-search-cancel-button { display: none }
+.cc-menu-none { padding: 6px 10px; font-size: 12px; color: var(--dim) }
 .cc-menu [role="menu"] section { display: grid }
 .cc-menu [aria-disabled="true"], .dropdown-trigger[data-disabled], .dchip:disabled { opacity: .5 }
 .cc-menu [role="separator"] { height: 1px; margin: 4px 4px; border: 0; background: var(--border) }
@@ -189,7 +195,7 @@ body:not(.mobile) .aglocation #agbranch:not(:empty)::before { content: " · " }
 .cc-menu .warn .cc-menu-ic { color: var(--err) }
 .cc-menu-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cc-menu-end { margin-left: auto; padding-left: 10px; display: inline-flex; align-items: center; gap: 6px; flex: none }
-.cc-menu-detail { font-family: var(--mono); font-size: 11px; color: var(--dim) }
+.cc-menu-detail { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--dim) }
 .cc-menu-tag { padding: 1px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--fg) 7%, transparent); font-family: var(--mono); font-size: 10.5px; line-height: 15px; color: var(--muted) }
 .cc-menu [role="menuitem"]:focus-visible .cc-menu-tag { color: var(--fg) }
 @media (hover: hover) and (pointer: fine) {
