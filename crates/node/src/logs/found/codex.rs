@@ -2,7 +2,7 @@
 //! `<CODEX_HOME>/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl`, with the titles
 //! the user gave in `<CODEX_HOME>/session_index.jsonl`.
 
-use super::common::{Agent, Memos, Seen, header_sessions, prompt_title, unix_seconds, unix_secs};
+use super::common::{Agent, Latest, Memos, Seen, header_sessions, prompt_title, unix_seconds, unix_secs};
 use super::folder_place::call_folder;
 use crate::logs::subagent::Conversation;
 use crate::logs::window::{MAX_HEAD, content_text, head_lines, tail_lines};
@@ -158,16 +158,6 @@ pub(crate) fn title(path: &Path) -> Option<String> {
     head_lines(path, MAX_HEAD)
         .ok()?
         .find_map(|line| prompt(&line))
-}
-
-/// Where a rollout works now, as `latest_folder` reads it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Latest {
-    /// The `cwd` of its last `turn_context`: Codex's own folder, which a
-    /// resume elsewhere changes.
-    pub(crate) turn: Option<PathBuf>,
-    /// The folder it last worked in.
-    pub(crate) folder: PathBuf,
 }
 
 /// The folder the rollout at `path` last worked in: the `cwd` of its last

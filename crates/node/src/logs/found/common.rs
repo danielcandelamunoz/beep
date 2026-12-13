@@ -88,6 +88,16 @@ pub(crate) struct Seen {
     pub(crate) file: Option<PathBuf>,
 }
 
+/// Where a Codex rollout works now, as `codex::latest_folder` reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Latest {
+    /// The `cwd` of its last `turn_context`: Codex's own folder, which a
+    /// resume elsewhere changes.
+    pub(crate) turn: Option<PathBuf>,
+    /// The folder it last worked in.
+    pub(crate) folder: PathBuf,
+}
+
 /// What the stores' files said, kept while they are unchanged.
 #[derive(Debug)]
 pub(crate) struct Memos {
@@ -98,7 +108,7 @@ pub(crate) struct Memos {
     /// Each Codex or pi session file's name or first prompt.
     pub(super) titles: Memo<Option<String>>,
     /// Each Codex session file's latest working folder.
-    pub(super) folders: Memo<Option<super::codex::Latest>>,
+    pub(super) folders: Memo<Option<Latest>>,
     /// Codex's index of the names the user gave.
     pub(super) names: Memo<Arc<HashMap<SessionId, String>>>,
     /// Each flsh or OpenCode database's sessions.
