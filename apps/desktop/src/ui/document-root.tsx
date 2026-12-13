@@ -2,6 +2,7 @@ import { Fragment, memo, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { ErrorBoundary } from "react-error-boundary";
+import { Button } from "./kit.tsx";
 
 interface Entry<Slot extends string> { slot: Slot; host: HTMLElement | null; content: ReactNode; identity?: string }
 interface Scope { id: number; render(): ReactNode; subscribe(listener: () => void): () => void; snapshot(): number }
@@ -9,7 +10,7 @@ interface Scope { id: number; render(): ReactNode; subscribe(listener: () => voi
 /// offers another try. React reports the error to the root's `onCaughtError`. Plain markup
 /// (the kit's `EmptyPanel` and `Button` classes), since the kit sits above this file.
 export function Guarded({ children }: { children: ReactNode }) {
-  return <ErrorBoundary fallbackRender={({ resetErrorBoundary }) => <><div className="cc-panel cc-empty"><b>This part failed to draw</b></div><button type="button" className="dbtn small" onClick={resetErrorBoundary}>Try again</button></>}>{children}</ErrorBoundary>;
+  return <ErrorBoundary fallbackRender={({ resetErrorBoundary }) => <><div className="cc-panel cc-empty"><b>This part failed to draw</b></div><Button small onClick={resetErrorBoundary}>Try again</Button></>}>{children}</ErrorBoundary>;
 }
 
 const scopes = new Map<number, Scope>();

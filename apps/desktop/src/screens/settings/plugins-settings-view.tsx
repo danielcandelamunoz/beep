@@ -3,7 +3,7 @@ import { confirmSheet } from "../../ui/menu.tsx";
 import { openSheet } from "../../ui/parts.tsx";
 import { useStore } from "zustand";
 import { Icon } from "../../ui/icons.tsx";
-import { GitChip, NO_AUTO, Spinner, Switch } from "../../ui/kit.tsx";
+import { Button, GitChip, NO_AUTO, Spinner, Switch } from "../../ui/kit.tsx";
 import type { PluginsSettings, PluginsState } from "./plugins-settings.ts";
 import {
   consentAction, consentTitle, consentVersions, isNewNetHost, isNewPermission, permissionLabel, permissionMeaning, rowOffers, runLine,
@@ -39,9 +39,9 @@ export function PluginsView({ store }: { store: PluginsSettings }) {
 
 function Actions({ store, working }: { store: PluginsSettings; working: boolean }) {
   return <div className="dline tight wrap plg-top">
-    <button type="button" className="dbtn small" disabled={working} onClick={store.installFromGit}>Install from Git…</button>
-    <button type="button" className="dbtn small" disabled={working} onClick={() => { void store.installFromFolder(); }}>Install from folder…</button>
-    <span className="dpush"><button type="button" className="dbtn quiet small" onClick={() => { void store.openFolder(); }}>Open plugins folder</button></span>
+    <Button small disabled={working} onClick={store.installFromGit}>Install from Git…</Button>
+    <Button small disabled={working} onClick={() => { void store.installFromFolder(); }}>Install from folder…</Button>
+    <span className="dpush"><Button look="quiet" small onClick={() => { void store.openFolder(); }}>Open plugins folder</Button></span>
   </div>;
 }
 
@@ -49,9 +49,9 @@ function Empty({ store, working }: { store: PluginsSettings; working: boolean })
   return <div className="plg-empty"><b>No plugins yet</b>
     <p>Plugins are small scripts that add to Beep's interface, such as a cat on the message box. Install one from a Git repository or from a folder on this computer.</p>
     <div className="dline tight wrap">
-      <button type="button" className="dbtn pri small" disabled={working} onClick={store.installFromGit}>Install from Git…</button>
-      <button type="button" className="dbtn small" disabled={working} onClick={() => { void store.installFromFolder(); }}>Install from folder…</button>
-      <button type="button" className="dbtn quiet small" onClick={() => { void store.openFolder(); }}>Open plugins folder</button>
+      <Button look="primary" small disabled={working} onClick={store.installFromGit}>Install from Git…</Button>
+      <Button small disabled={working} onClick={() => { void store.installFromFolder(); }}>Install from folder…</Button>
+      <Button look="quiet" small onClick={() => { void store.openFolder(); }}>Open plugins folder</Button>
     </div>
   </div>;
 }
@@ -77,8 +77,8 @@ function GitForm({ store, flow }: { store: PluginsSettings; flow: Extract<Flow, 
     {failure && <Failure failure={failure} />}
     {fetching && <div className="dmuted" role="status"><Spinner />Fetching the repository. Nothing is installed yet.</div>}
     <div className="dline tight">
-      <button type="submit" className="dbtn pri small" disabled={fetching}>{fetching ? "Fetching…" : "Review plugin"}</button>
-      <button type="button" className="dbtn quiet small" disabled={fetching} onClick={store.close}>Cancel</button>
+      <Button type="submit" look="primary" small disabled={fetching}>{fetching ? "Fetching…" : "Review plugin"}</Button>
+      <Button look="quiet" small disabled={fetching} onClick={store.close}>Cancel</Button>
     </div>
   </form>;
 }
@@ -86,7 +86,7 @@ function GitForm({ store, flow }: { store: PluginsSettings; flow: Extract<Flow, 
 function Rows({ store, state, working }: { store: PluginsSettings; state: PluginsState; working: boolean }) {
   const { list } = state;
   if (list.kind === "loading") return <div className="dskel-rows" aria-busy="true"><div className="dskel" style={{ width: "78%" }} /><div className="dskel" style={{ width: "56%" }} /><div className="dskel" style={{ width: "68%" }} /></div>;
-  if (list.kind === "failed") return <div className="plg-failed"><Failure failure={list.failure} /><div className="dline"><button type="button" className="dbtn small" onClick={() => { void store.load(); }}>Try again</button></div></div>;
+  if (list.kind === "failed") return <div className="plg-failed"><Failure failure={list.failure} /><div className="dline"><Button small onClick={() => { void store.load(); }}>Try again</Button></div></div>;
   return <div className="plg-list" role="list" aria-label="Plugins">{list.rows.map(row => <Row key={row.id} row={row} store={store} state={state} working={working} />)}</div>;
 }
 
@@ -107,9 +107,9 @@ function Row({ row, store, state, working }: { row: PluginRow; store: PluginsSet
     <div className="dline plg-foot">
       <span className={`plg-state ${line.tone}`}>{line.text}</span><span className="dsub plg-src">{sourceLabel(row.source)}</span>
       <span className="acts">
-        {offers.allow && <button type="button" className="dbtn pri small" aria-label={`Allow ${row.name}`} disabled={working || busy} onClick={() => { void store.allow(row.id); }}>Allow…</button>}
-        {offers.update && <button type="button" className="dbtn small" aria-label={`Update ${row.name}`} disabled={working || busy || check?.kind === "checking"} onClick={() => { void store.update(row.id); }}>Update</button>}
-        {offers.remove && <button type="button" className="dbtn quiet small" aria-label={`Remove ${row.name}`} disabled={busy} onClick={() => askRemove(store, row)}>Remove…</button>}
+        {offers.allow && <Button look="primary" small aria-label={`Allow ${row.name}`} disabled={working || busy} onClick={() => { void store.allow(row.id); }}>Allow…</Button>}
+        {offers.update && <Button small aria-label={`Update ${row.name}`} disabled={working || busy || check?.kind === "checking"} onClick={() => { void store.update(row.id); }}>Update</Button>}
+        {offers.remove && <Button look="quiet" small aria-label={`Remove ${row.name}`} disabled={busy} onClick={() => askRemove(store, row)}>Remove…</Button>}
       </span>
     </div>
     {check !== null && <span className={`dsub plg-note${check.kind === "failed" ? " bad" : ""}`} role={check.kind === "failed" ? "alert" : "status"}>{updateLine(check)}</span>}
@@ -143,8 +143,8 @@ function ConsentView({ flow, confirm, cancel }: { flow: Consenting; confirm(): v
     <div className="am-sub">A plugin is a script that runs on this computer in a sandbox. It can only do what is listed here.</div>
     {flow.failure !== null && <div className="am-msg bad" role="alert">{flow.failure.message}</div>}
     <div className="gp-foot">
-      <button type="button" className="dbtn quiet" disabled={flow.busy} onClick={cancel}>Cancel</button>
-      <button ref={action} type="button" className="dbtn pri" disabled={flow.busy} onClick={confirm}>{flow.busy ? "Working…" : consentAction(preview)}</button>
+      <Button look="quiet" disabled={flow.busy} onClick={cancel}>Cancel</Button>
+      <Button ref={action} look="primary" disabled={flow.busy} onClick={confirm}>{flow.busy ? "Working…" : consentAction(preview)}</Button>
     </div>
   </div>;
 }

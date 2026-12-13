@@ -11,6 +11,7 @@ import { type CenterView, type ViewHead } from "../../stores/center/state.ts";
 import { currentLocation, drawTop, go } from "../../parts/center/nav.ts";
 import { shell } from "../../parts/center/window-shell.tsx";
 import { drawSide, paneOn } from "./sidebar.tsx";
+import { Button } from "../../ui/kit.tsx";
 import { ensureHome } from "../../parts/center/refresh.ts";
 import { showNotices } from "../../screens/center/notices.tsx";
 import { openSettings } from "../settings/sheet.ts";
@@ -36,8 +37,8 @@ function paneTitle(): ViewHead {
   // The Assistant page keeps its header with a chat open too.
   const [title, sub] = shell.getState().assistant ? ASSISTANT_TITLE : on.view ? PANE_TITLES[on.view] : ["Beep", ""];
   // The phone hides the list's own header, so New sits in the page header there.
-  if (on.view === "agents") return { title, sub, reactTools: <button type="button" className="dbtn small ag-new-top" onClick={() => go("projects", { project: null })}>New</button> };
-  if (on.view === "agentnew" || shell.getState().assistant) return { title, sub, reactTools: <button type="button" className="dbtn small" onClick={() => go("pane", "agents")}>All sessions</button> };
+  if (on.view === "agents") return { title, sub, reactTools: <Button small className="ag-new-top" onClick={() => go("projects", { project: null })}>New</Button> };
+  if (on.view === "agentnew" || shell.getState().assistant) return { title, sub, reactTools: <Button small onClick={() => go("pane", "agents")}>All sessions</Button> };
   return { title, sub };
 }
 

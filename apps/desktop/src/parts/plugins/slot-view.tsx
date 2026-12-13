@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { EmptyPanel, NO_AUTO, Switch } from "../../ui/kit.tsx";
+import { Button, EmptyPanel, NO_AUTO, Switch } from "../../ui/kit.tsx";
 import { OpenUiActionsProvider, OpenUiBlock } from "../../ui/openui.tsx";
 import { useStore } from "zustand";
 import { onShownChange, pageShown } from "../../ui/active.ts";
@@ -67,7 +67,7 @@ function NodeView({ node, plugin }: { node: PluginNode; plugin: string }) {
     case "row":
       return <div className="pluginrow" style={{ gap: node.gap }}>{children(node.children, plugin)}</div>;
     case "button":
-      return <button type="button" className="dbtn small pluginctl" aria-label={node.label} onClick={() => send(plugin, node.onPress, { kind: "press" })}>{node.children.length > 0 ? children(node.children, plugin) : node.label}</button>;
+      return <Button small className="pluginctl" aria-label={node.label} onClick={() => send(plugin, node.onPress, { kind: "press" })}>{node.children.length > 0 ? children(node.children, plugin) : node.label}</Button>;
     case "toggle":
       return <Switch className="pluginctl" on={node.value} label={node.label} flip={() => send(plugin, node.onChange, { kind: "toggle", value: !node.value })} />;
     case "input":

@@ -29,7 +29,7 @@ import {
   type TimelineSessionRow,
   type TimelineZoom,
 } from "../../stores/timeline/timeline-state.ts";
-import { EmptyPanel, SkeletonRows, Spinner } from "../../ui/kit.tsx";
+import { Button, EmptyPanel, SkeletonRows, Spinner } from "../../ui/kit.tsx";
 
 const LOAD_OLDER_MARGIN = 120;
 
@@ -246,7 +246,7 @@ export function HorizontalTimeline() {
           </button>
         </div>
 
-        <button type="button" className="dbtn small" onClick={scrollToNow}>Now</button>
+        <Button small onClick={scrollToNow}>Now</Button>
       </div>
 
       {needsUpdate.length > 0 && (
