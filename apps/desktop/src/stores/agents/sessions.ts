@@ -1,7 +1,7 @@
 import { invoke, listen } from "../../ui/tauri.ts";
 import { subscribeEach, topic } from "../../ui/mesh-events.ts";
 import { pushedList } from "../../ui/snapshot-state.ts";
-import { nextChange } from "../../ui/active.ts";
+import { AMBIENT_MS, ambient, nextChange } from "../../ui/active.ts";
 import type { AgentRow, AgentSession } from "./agents-state.ts";
 import { replaceStartedSession, type AgentStarted } from "./starting-state.ts";
 import type { MoveRecord } from "./move-state.ts";
@@ -79,6 +79,9 @@ subscribeEach(topic("home"), event => {
 let moves = moveStore.getState().records;
 moveStore.subscribe(state => { if (state.records !== moves) { moves = state.records; show(); } });
 
+// A reconnect says a push may have been missed: the sessions are read again, once a second at most.
+const reread = ambient(() => loadSessions().catch(e => console.warn("sessions:", e)), AMBIENT_MS);
+listen("reconnected", () => reread());
 listen<AgentStarted>("agent-started", ({ payload: { start, session } }) => {
   if (!listed) return;
   take(replaceStartedSession(listed, start, session));
