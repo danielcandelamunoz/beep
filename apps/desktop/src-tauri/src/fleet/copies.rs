@@ -1,9 +1,10 @@
 //! What is known about the folders asked about so far, kept by `Fleet` for `work_copy`.
 
+use crate::store::lock;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Mutex, PoisonError},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -39,7 +40,7 @@ pub(super) struct LocalCopy {
 
 impl Copies {
     pub(super) fn kept(&self, asked: &Asked) -> Option<Option<LocalCopy>> {
-        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = lock(&self.known);
         let found = known.get(asked)?;
         (found.at.elapsed() < FRESH).then(|| found.copy.clone())
     }
@@ -47,7 +48,7 @@ impl Copies {
     /// Whether no answer about the folder was standing: reads running at
     /// once all look, and their miss is logged once.
     pub(super) fn keep(&self, asked: Asked, copy: Option<LocalCopy>) -> bool {
-        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = lock(&self.known);
 
         if known.len() >= MAX_KEPT {
             known.clear();

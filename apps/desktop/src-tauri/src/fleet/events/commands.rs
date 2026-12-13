@@ -1,5 +1,6 @@
 //! One action worker per machine, independent of topic subscriptions.
 
+use crate::store::lock;
 use crate::{
     error::{DesktopError, Result},
     fleet::Fleet,
@@ -14,7 +15,7 @@ use std::{
     collections::HashMap,
     future::Future,
     pin::Pin,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -99,10 +100,7 @@ async fn connect(fleet: &Fleet, machine: EndpointId, commands: &Commands) -> Res
         commands,
         generation,
     };
-    commands
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(machine, (generation, orders));
+    lock(&commands).insert(machine, (generation, orders));
     let mut pending = HashMap::new();
     let mut next = 1_u64;
     let mut idle = Idle::new();
@@ -153,7 +151,7 @@ pub(super) struct Registered<'a> {
 
 impl Drop for Registered<'_> {
     fn drop(&mut self) {
-        let mut commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut commands = lock(&self.commands);
 
         if commands
             .get(&self.machine)

@@ -1,6 +1,7 @@
 //! This Mac's side of the mesh: opening or making it, and serving the
 //! endpoint's protocols for it.
 
+use crate::store::lock;
 use beep_mesh::{Mesh, MeshError};
 use beep_node::{
     files::{
@@ -16,7 +17,7 @@ use std::path::Path;
 use std::{env, path::PathBuf};
 use std::{
     mem,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 /// The mesh in `dir`, or a new one with this Mac, a desktop, as its first
@@ -151,7 +152,7 @@ impl Serving {
     }
 
     fn services(&self) -> MutexGuard<'_, Services> {
-        self.services.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.services)
     }
 
     /// Stops the router and the services, which save their state, at once:

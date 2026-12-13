@@ -31,6 +31,7 @@ pub(crate) mod view_signal;
 pub(crate) mod work_copy;
 
 use crate::error::{DesktopError, Result};
+use crate::store::lock;
 use beep_fleet::MeshState;
 use beep_mesh::{
     DEFAULT_TICKET_TTL, DeviceKind, DeviceStatus, InUse, Invitation, JoinTicket, Mesh, PeerClient,
@@ -54,7 +55,7 @@ pub use status::{ClockOff, Status};
 use std::time::SystemTime;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tauri::State;
@@ -296,7 +297,7 @@ impl Fleet {
             self.accepting_uploads(beep_mesh::router(&self.endpoint)),
             &self.peers,
         ));
-        *self.serving.lock().unwrap_or_else(PoisonError::into_inner) = Some(serving);
+        *lock(&self.serving) = Some(serving);
         self.open().await;
     }
 
@@ -304,11 +305,7 @@ impl Fleet {
     /// are up, sessions that open their protocols wait.
     #[cfg(desktop)]
     async fn start_services(&self) {
-        let serving = self
-            .serving
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let serving = lock(&self.serving).clone();
         match serving {
             Some(serving) => {
                 serving
@@ -421,11 +418,7 @@ impl Fleet {
     /// save their state.
     pub async fn stop(&self) {
         #[cfg(desktop)]
-        let serving = self
-            .serving
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let serving = lock(&self.serving).take();
         #[cfg(desktop)]
         let serving = async {
             if let Some(serving) = serving {
@@ -438,11 +431,7 @@ impl Fleet {
     }
 
     async fn stop_observing(&self) {
-        let router = self
-            .observing
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let router = lock(&self.observing).take();
         if let Some(router) = router
             && let Err(e) = router.shutdown().await
         {
@@ -596,10 +585,7 @@ impl Fleet {
 
         match beep_fleet::observe(&mesh, router).await {
             Ok(router) => {
-                *self
-                    .observing
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(router);
+                *lock(&self.observing) = Some(router);
                 self.status.watch(mesh.clone()).await;
                 self.reach.set_opened(MeshState::Open(mesh));
             }
@@ -670,10 +656,7 @@ impl Fleet {
     /// Notes the phone app going to the background.
     #[cfg(mobile)]
     pub(crate) fn went_away(&self) {
-        self.away
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert_with(SystemTime::now);
+        lock(&self.away).get_or_insert_with(SystemTime::now);
     }
 
     /// The phone app is back. iroh binds and probes its paths again: iOS may
@@ -682,10 +665,7 @@ impl Fleet {
     /// links may be dead while they look open, so each is dialed again.
     #[cfg(mobile)]
     pub(crate) async fn came_back(&self) {
-        let away = self
-            .away
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        let away = lock(&self.away)
             .take()
             .map(|since| since.elapsed().unwrap_or_default());
 

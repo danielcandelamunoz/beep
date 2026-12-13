@@ -3,6 +3,7 @@
 //! per online member, started and stopped as the mesh changes, so a read
 //! never waits on the network.
 
+use crate::store::lock;
 use beep_fleet::Machines;
 use beep_mesh::{Device, Mesh, PeerClient, RETRY, SessionFn, machine::machine_capability};
 use beep_proto::watched;
@@ -24,7 +25,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -120,7 +121,7 @@ struct Shared {
 
 impl Shared {
     fn peers(&self) -> MutexGuard<'_, BTreeMap<EndpointId, Peer>> {
-        self.peers.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.peers)
     }
 
     /// Takes the members and who is on from `mesh`, and drops those that
@@ -336,18 +337,13 @@ impl Status {
             mesh,
             stopped,
         ));
-        *self.watching.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(Watching { stop, task });
+        *lock(&self.watching) = Some(Watching { stop, task });
     }
 
     /// Stops every follow and waits until they let go of the mesh, so it
     /// can be closed.
     pub(super) async fn stop(&self) {
-        let watching = self
-            .watching
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let watching = lock(&self.watching).take();
         if let Some(Watching { stop, task }) = watching {
             // A task that is gone already has nothing to stop.
             stop.send(()).ok();

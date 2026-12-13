@@ -10,13 +10,14 @@ use super::{
     view_signal::{Change, Interest, Update, ring},
 };
 use crate::error::{DesktopError, Result};
+use crate::store::lock;
 use beep_mesh::{Key, Snapshots};
 use beep_proto::node::events::{CallReply, Operation, Topic};
 use beep_proto::watched;
 use iroh::EndpointId;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tauri::{AppHandle, Manager, State, WebviewWindow, ipc::Channel};
@@ -44,7 +45,7 @@ pub(crate) struct Events {
 impl Events {
     pub(crate) fn start(&self, app: AppHandle, fleet: Arc<Fleet>) {
         let outbox = app.state::<WindowOutbox>();
-        let mut manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut manager = lock(&self.manager);
 
         if manager.as_ref().is_none_or(|job| job.is_finished()) {
             *manager = Some(AbortOnDropHandle::new(tokio::spawn(run(
@@ -80,10 +81,7 @@ impl Events {
         operation: Operation,
         limit: Duration,
     ) -> Result<Option<CallReply>> {
-        let sender = self
-            .commands
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        let sender = lock(&self.commands)
             .get(&machine)
             .map(|(_, sender)| sender.clone());
         let Some(sender) = sender else {

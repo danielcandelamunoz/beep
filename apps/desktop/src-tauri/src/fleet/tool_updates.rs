@@ -2,6 +2,7 @@
 //! agents behind their newest npm release.
 
 use super::Fleet;
+use crate::store::lock;
 use beep_proto::{
     Machine, ToolUpdate,
     node::harness::{harness, is_newer, parse_version},
@@ -9,7 +10,7 @@ use beep_proto::{
 use futures::{StreamExt, stream};
 use std::{
     collections::{BTreeSet, HashMap},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -120,9 +121,7 @@ async fn agent_updates(machines: &[Machine]) -> Vec<ToolUpdate> {
 /// package the look missed stays missed until then.
 async fn agent_releases(packages: &BTreeSet<&'static str>) -> Releases {
     {
-        let found = AGENT_RELEASES
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let found = lock(&AGENT_RELEASES);
 
         if let Some((at, releases)) = found.as_ref()
             && at.elapsed() < RELEASES_FOR
@@ -155,9 +154,7 @@ async fn agent_releases(packages: &BTreeSet<&'static str>) -> Releases {
     }))
     .await;
 
-    let mut found = AGENT_RELEASES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let mut found = lock(&AGENT_RELEASES);
     let (at, releases) = found.get_or_insert_with(|| (Instant::now(), HashMap::new()));
     *at = Instant::now();
 
