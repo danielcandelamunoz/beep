@@ -7,6 +7,7 @@ import { HarnessIcon } from "../../ui/icons.tsx";
 import { Button, CopyButton } from "../../ui/kit.tsx";
 import { needsRichHtml, useRichHtml } from "../../ui/openui.tsx";
 import { sessionMessageTitle, type PromptPart } from "../../stores/agents/promptparts-state.ts";
+import { baseName } from "../../stores/agentpane/media-state.ts";
 import { EntryTime } from "./turn-heading-view.tsx";
 import { SubIcon } from "./activity-view.tsx";
 
@@ -54,7 +55,7 @@ export const AgentPrompt = memo(function AgentPrompt({ prompt }: { prompt: Promp
 /// The files a prompt named, by file name. More than five fold under a
 /// count. A click opens the file (`session-click.ts`).
 function AttachedFiles({ paths }: { paths: string[] }) {
-  const items = <div className="attachment-items">{paths.map((path, i) => <button type="button" key={i} className="attachment-file" data-attachment-path={path} title={path}>{path.split(/[\\/]/).filter(Boolean).pop() ?? path}</button>)}</div>;
+  const items = <div className="attachment-items">{paths.map((path, i) => <button type="button" key={i} className="attachment-file" data-attachment-path={path} title={path}>{baseName(path)}</button>)}</div>;
 
   return paths.length > 5 ? <details className="attachment-batch"><summary>{paths.length} attachments</summary>{items}</details> : items;
 }

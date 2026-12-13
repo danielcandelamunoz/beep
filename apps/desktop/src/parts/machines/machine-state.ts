@@ -2,6 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { onPhone } from "../../ui/platform.ts";
 // What a machine's card says: its abilities, disk, memory and synced
 // projects, apart from the DOM so it can be tested.
+import { baseName } from "../../stores/agentpane/media-state.ts";
 import { bytes, cap, formatAgo, plural } from "../../ui/format.ts";
 import { conflictCount, machineMeta, rowDetail, stateChip, syncPct, type SyncDetail, type SyncRow } from "../project/filesync.ts";
 
@@ -224,12 +225,6 @@ function gb(mb: number) {
   return n >= 10 ? String(Math.round(n)) : n.toFixed(1);
 }
 
-/// A volume's short name: its drive on Windows, otherwise its folder.
-function volumeName(path: string) {
-  if (/^[a-z]:\\?$/i.test(path)) return path.slice(0, 2);
-  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
-}
-
 /// The Disk stat: free space where the machine keeps the user's files, the
 /// fraction used (null without a reading), low under a tenth free, and the
 /// other volume with the most free. The title lists each volume measured.
@@ -242,7 +237,7 @@ export function machineDisk(m: { online: boolean; stats?: { disks?: readonly Mac
     text: `${bytes(d.free_bytes)} free`,
     used: 1 - d.free_bytes / d.total_bytes,
     low: d.free_bytes / d.total_bytes < 0.1,
-    other: roomiest ? `${volumeName(roomiest.path)} ${bytes(roomiest.free_bytes)} free` : "",
+    other: roomiest ? `${baseName(roomiest.path)} ${bytes(roomiest.free_bytes)} free` : "",
     title: disks.map(d => `${d.path}: ${bytes(d.free_bytes)} free of ${bytes(d.total_bytes)}`).join("\n"),
   };
 }
