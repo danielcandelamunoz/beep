@@ -292,10 +292,9 @@ function readDevice(value: unknown): Device[] {
 }
 
 /// What a node's `devices` topic pushed: its devices as one machine's list, or null for an update
-/// that holds none. A node that predates the topic answers an error instead, which is `"refused"`.
-export function readAnnounced(data: unknown): Device[] | "refused" | null {
-  if (!isRecord(data)) return null;
-  if (typeof data.error === "string") return "refused";
+/// that holds none.
+export function readAnnounced(data: unknown): Device[] | null {
+  if (!isRecord(data) || typeof data.error === "string") return null;
   return Array.isArray(data.Devices) ? data.Devices.flatMap(readDevice) : null;
 }
 

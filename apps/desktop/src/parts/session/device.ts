@@ -5,7 +5,7 @@ import type JMuxer from "jmuxer";
 // to the painter device-view.tsx registers; the rest is `deviceModel`.
 import { createStore } from "zustand";
 import { indexedChannel, invoke, listen } from "../../ui/tauri.ts";
-import { subscribeChanges, subscribeEach, topic } from "../../ui/mesh-events.ts";
+import { subscribeEach, topic } from "../../ui/mesh-events.ts";
 import { pushedList } from "../../ui/snapshot-state.ts";
 import { ambient, latest, onShownChange, paneShown, STALE } from "../../ui/active.ts";
 import { paneSession, redraw } from "../../stores/agentpane/pane-state.ts";
@@ -20,13 +20,8 @@ import {
   nextPick, deviceError, readAnnounced, followedDevice, keptPick, pickedDevice, queueInput, readHosts, readKeptDevice, readMachines, readPlatforms, readScreenMessage, showsDeviceTab, targetPick,
 } from "../../stores/agentpane/device-state.ts";
 
-/// How often the list is read again while the tab shows, for the machines whose node does not
-/// push its devices: a booting device soon, otherwise now and then. A node that pushes them is not
-/// read: it follows adb, booting devices and iOS simulators itself and pushes each change.
 /// How long a change waits for others before the list is read.
 const DEVICES_WAIT_MS = 300;
-const BOOTING_POLL_MS = 2000;
-const IDLE_POLL_MS = 60_000;
 /// How long a platform check that could not reach its machine waits to go again.
 const PLATFORMS_RETRY_MS = 60_000;
 
@@ -159,7 +154,7 @@ export function setDeviceShown(shown: boolean) {
 
 onShownChange(() => shownChanged(), true);
 /// The devices each machine's node pushed on its `device-list` topic, by machine id. A machine not
-/// here is read: its node has not answered yet, or predates the topic.
+/// here is read: its node has not answered yet.
 const announced = new Map<string, Device[]>();
 // The desktop's `devices-changed` says a read of a machine that does not push changed.
 const devicesChanged = ambient(readDevices, DEVICES_WAIT_MS, visible);
@@ -167,17 +162,13 @@ subscribeEach(topic("device-list"), event => {
   const heard = readAnnounced(event.data);
   if (heard === null) return;
 
-  if (heard === "refused") announced.delete(event.machine_id);
-  else announced.set(event.machine_id, heard);
+  announced.set(event.machine_id, heard);
   devicesChanged();
 }, { when: visible });
-// A node that predates `device-list` pings its older `devices` topic, and the machine is read.
-subscribeChanges(topic("devices"), { deliver: "latest", receive: () => devicesChanged() }, { when: visible });
 listen("devices-changed", () => devicesChanged());
 
 function shownChanged() {
   if (!visible()) {
-    clearTimeout(poll);
     detach();
     return;
   }
@@ -253,10 +244,8 @@ export function showAgain() {
 // ----- The list -----
 
 const reads = latest();
-let poll: ReturnType<typeof setTimeout> | undefined;
 
 async function readDevices() {
-  clearTimeout(poll);
   if (!visible()) return;
 
   try {
@@ -282,12 +271,6 @@ async function readDevices() {
   }
 
   follow();
-  if (!visible()) return;
-  const state = pickedDevice(deviceModel.getState().machines, deviceModel.getState().pick)?.state;
-  if (state === "On" && live) return;
-  // Machines whose nodes push their devices need no timer.
-  if (hosts.every(host => announced.has(host.machine_id))) return;
-  poll = setTimeout(() => void readDevices(), state === "Booting" ? BOOTING_POLL_MS : IDLE_POLL_MS);
 }
 
 /// Every host's devices: a machine that pushes its list gives it, the others are read.
