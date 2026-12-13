@@ -35,7 +35,7 @@ export function MenuBox({ at, close, escape, children }: { at: { x: number; y: n
   useEffect(() => {
     const away = (event: Event) => { if (!(event.target instanceof Node) || !menuBox.current?.contains(event.target)) close(); };
     const keys = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing) return;
       escape();
       event.preventDefault();
       event.stopImmediatePropagation();

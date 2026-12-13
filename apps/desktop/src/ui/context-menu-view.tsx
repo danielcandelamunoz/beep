@@ -63,7 +63,7 @@ export function ContextMenu({ title, subtitle, items, choose }: { title: string;
   items.forEach((item, at) => {
     if (item.kind === "section" || item.kind === "separator") flush();
     // Rules split groups that a search no longer shows whole.
-    if (item.kind === "separator") { if (!query) body.push(<Separator key={`rule:${at}`} />); }
+    if (item.kind === "separator") { if (!searchable || !query) body.push(<Separator key={`rule:${at}`} />); }
     else if (item.kind === "section") { if (item.items.length) body.push(...runs(item.items, item.label, `section:${at}`)); }
     else loose.push(item);
   });
