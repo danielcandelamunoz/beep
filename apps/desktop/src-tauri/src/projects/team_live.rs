@@ -3,8 +3,9 @@
 //! (`team_record`, `team_cards`, `team_invites`). A window follows a project's team while its page
 //! shows the project (`follow_project` and `unfollow_project`) and the project has a team: the
 //! nodes push the cards under `team-cards` for the project, only the machine that acts for the
-//! team answers with them. A phone follows no topic: it asks for them. The invites come from this desktop's node. The record and the contacts
-//! are the mesh's, so a change to the mesh sends them again.
+//! team answers with them. A phone follows no topic: it asks for them. The invites come from
+//! this desktop's node. The record and the contacts are the mesh's, so a change to the mesh
+//! sends them again.
 
 use super::team::{InviteView, TeamCardsView, TeamView, invite_views, team_view};
 use crate::store::lock;

@@ -438,20 +438,19 @@ pub(crate) struct ToolPushes {
 }
 
 impl ToolPushes {
-    /// Takes a node's answer on its `tool-updates` topic: its snapshot, or `None` for an error,
-    /// which leaves the machine without a list. True when the machine's state changed.
-    pub(crate) fn heard(&self, machine: EndpointId, answer: Option<&Value>) -> bool {
+    /// Takes a node's snapshot on its `tool-updates` topic. True when the machine's list changed.
+    pub(crate) fn heard(&self, machine: EndpointId, answer: &Value) -> bool {
         let mut held = lock(&self.held);
 
         match answer {
             // The node has not finished its first check, or runs none.
-            Some(Value::Missing) => held
+            Value::Missing => held
                 .insert(machine, Vec::new())
                 .is_none_or(|b| !b.is_empty()),
-            Some(Value::ToolUpdates(found)) => held
+            Value::ToolUpdates(found) => held
                 .insert(machine, found.clone())
                 .is_none_or(|before| before != *found),
-            _ => held.remove(&machine).is_some(),
+            _ => false,
         }
     }
 

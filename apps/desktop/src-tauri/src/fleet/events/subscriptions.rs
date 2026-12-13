@@ -172,7 +172,7 @@ async fn connect(app: &AppHandle, fleet: &Fleet, machine: EndpointId, topic: &To
                         let Some(initial) = fleet.reach.snapshots().install(machine, generation, &snapshot) else { continue; };
 
                         if snapshot.topic.name() == TOOL_UPDATES {
-                            tool_updates_heard(app, fleet, machine, Some(&snapshot.value));
+                            tool_updates_heard(app, fleet, machine, &snapshot.value);
                         }
 
                         fleet.reach.snapshots().tell(Heard::said(machine, &snapshot));
@@ -227,9 +227,6 @@ async fn connect(app: &AppHandle, fleet: &Fleet, machine: EndpointId, topic: &To
                         log::warn!("node snapshot failed machine={machine} generation={generation} query={query:?} topic={}: {reason}", topic.name());
                         if let Some(query) = query && !fleet.reach.snapshots().failed(machine, generation, query, reason.clone()) { continue; }
 
-                        if topic.name() == TOOL_UPDATES {
-                            tool_updates_heard(app, fleet, machine, None);
-                        }
                         invalidate(app, machine, &topic, None);
                         fleet.reach.snapshots().tell(Heard::refused(machine, topic.clone()));
 
@@ -255,14 +252,8 @@ async fn connect(app: &AppHandle, fleet: &Fleet, machine: EndpointId, topic: &To
     }
 }
 
-/// A node answered on its `tool-updates` topic, with its list or with an error as one that
-/// predates the topic does: the tools view is drawn again when that changes who is asked.
-fn tool_updates_heard(
-    app: &AppHandle,
-    fleet: &Fleet,
-    machine: EndpointId,
-    answer: Option<&events::Value>,
-) {
+/// A node pushed its `tool-updates` list: the tools view is drawn again when it changed.
+fn tool_updates_heard(app: &AppHandle, fleet: &Fleet, machine: EndpointId, answer: &events::Value) {
     if fleet.projections().tool_pushes.heard(machine, answer) {
         ring(app, Change::Topic(Topic::new("tools")));
     }
