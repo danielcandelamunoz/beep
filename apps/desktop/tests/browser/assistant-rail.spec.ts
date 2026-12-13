@@ -415,8 +415,6 @@ test("a restored chat loads its transcript and HTML preview after reconnecting",
   const reconnect = () => page.evaluate(row => {
     window.__navigation.respond("agent_sessions", [row]);
     window.__navigation.emit("reconnected", null);
-    // Native code draws Home again on a reconnect.
-    window.__navigation.notify("home", [{ command: "agent_sessions", value: [row] }]);
   }, chat);
   await page.evaluate(() => window.__navigation.rejectOnce("agent_tree_text", "Connection interrupted"));
   await reconnect();
