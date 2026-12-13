@@ -180,3 +180,35 @@ test("the queue's buttons share one width", async ({ page }) => {
   expect(widths.length).toBeGreaterThan(1);
   expect(new Set(widths).size).toBe(1);
 });
+
+test("Review folds Last week and Older, and a step into a folded stretch opens it", async ({ page }) => {
+  const now = Date.now(), day = 86_400_000;
+  const idle = (id: string, title: string, at: number) => ({ ...row(id, title, "idle"), started_at: at, last_activity: at });
+  const running = [idle("fresh", "Lazy-load charts", now - 60_000), idle("week", "Trim the logs", now - 3 * day), idle("old", "Pin the toolchain", 1)];
+  await openDesktop(page, false, { center_home: { ...home, running, needs_you: [] }, projects_sessions: [] });
+  await page.getByRole("radio", { name: "Review" }).click();
+
+  const log = page.locator(".bd-review .bd-log");
+  await expect(log.locator("h5")).toHaveText(["Last hour1", "Last week1", "Older1"]);
+  await expect(log.locator(".cc-line")).toHaveText([/Lazy-load charts/]);
+
+  await log.getByRole("button", { name: /Last week/ }).click();
+  await expect(log.locator(".cc-line")).toHaveCount(2);
+  await log.getByRole("button", { name: /Last week/ }).click();
+  await expect(log.locator(".cc-line")).toHaveCount(1);
+
+  await page.getByRole("button", { name: /^Next/ }).click();
+  await expect(log.getByRole("button", { name: /Last week/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".cc-line[aria-current]")).toContainText("Trim the logs");
+});
+
+test("Review keeps the folded stretch of the session in hand open", async ({ page }) => {
+  const running = [{ ...row("fresh", "Lazy-load charts", "idle"), last_activity: Date.now() - 60_000 }, row("old", "Pin the toolchain", "idle")];
+  await openDesktop(page, false, { center_home: { ...home, running, needs_you: [] }, projects_sessions: [] });
+  await page.getByRole("radio", { name: "Review" }).click();
+  await page.getByRole("radio", { name: "Oldest" }).click();
+
+  const log = page.locator(".bd-review .bd-log");
+  await expect(log.getByRole("button", { name: /Older/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".cc-line[aria-current]")).toContainText("Pin the toolchain");
+});

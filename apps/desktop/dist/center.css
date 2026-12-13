@@ -130,7 +130,7 @@ html:where(:has(> body.cbody)), body.cbody, .cwin .dlive { background: var(--ink
   .cc-si.none:hover { background: transparent }
 }
 .cc-org .twist { flex: none; width: 10px; display: grid; place-items: center; color: var(--dim) }
-.cc-org .twist.open svg, .mfold[aria-expanded="true"] svg, .pl [aria-expanded="true"] > .twist svg, .pl [aria-expanded="true"] .twist svg, .pj-fold .twist.open svg, .gh-node[open] > summary > svg { transform: rotate(90deg) }
+.cc-org .twist.open svg, .mfold[aria-expanded="true"] svg, .bd-fold[aria-expanded="true"] svg, .pl [aria-expanded="true"] > .twist svg, .pl [aria-expanded="true"] .twist svg, .pj-fold .twist.open svg, .gh-node[open] > summary > svg { transform: rotate(90deg) }
 .cc-si.pj-repo { padding-left: 18px }
 .cc-si.cc-chat.pj-repo { padding-left: 10px }
 
@@ -324,7 +324,7 @@ html:where(:has(> body.cbody)), body.cbody, .cwin .dlive { background: var(--ink
 .mcard .mfold { grid-template-columns: 12px minmax(0, 1fr); color: var(--muted) }
 .mcard .mfold .t b { font: 400 11.5px var(--mono) }
 .mcard .mfold .t span, .cc-org.gp svg { color: var(--dim) }
-.mfold svg, .pl .twist svg { transition: transform var(--dur-press) var(--ease-out) }
+.mfold svg, .pl .twist svg, .bd-fold svg { transition: transform var(--dur-press) var(--ease-out) }
 .mgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; padding: 2px 0 6px }
 .mcard .mgrid .cc-row.tl-row { grid-template-columns: 10px minmax(0, 1fr) }
 .mgrid .t { font: 11.5px var(--mono); color: var(--muted) }
@@ -1098,7 +1098,7 @@ html[data-material="vibrant"] .side-collapsed .cc-top { padding-left: 32px }
 @starting-style { .cwin.rail-on > .cc-rail { opacity: 0; translate: 12px 0 } }
 @media (prefers-reduced-motion: reduce) {
   .cwin > .cc-side, .cwin > .cc-rail { translate: none !important }
-  :is(.mfold svg, .pl .twist svg, .rr-chev, .tlg-grp-chev) { transition: none }
+  :is(.mfold svg, .pl .twist svg, .bd-fold svg, .rr-chev, .tlg-grp-chev) { transition: none }
 }
 /* ⌘E lays the sidebar over the rail, in its column, until a page opens or a click lands beside it. */
 .cwin.rail-on.side-over > .cc-side { z-index: 3; opacity: 1; visibility: visible; translate: none; transition-delay: 0s; background: color-mix(in srgb, var(--ink) max(92%, var(--glass-solid)), transparent); box-shadow: 0 24px 70px -12px color-mix(in srgb, var(--shade) 60%, transparent) }
@@ -1201,6 +1201,9 @@ html[data-phone] .side-collapsed .cc-side { padding-inline: 0 }
 .bd-log > h5 { margin: 0; padding: 10px 8px 3px }
 .bd-log > h5:first-child { padding-top: 5px }
 .bd-log > h5 .n { margin-left: 6px; color: var(--muted); letter-spacing: 0 }
+.bd-fold { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: default }
+.bd-fold svg { width: 9px; height: 9px }
+@media (hover: hover) and (pointer: fine) { .bd-fold:hover { color: var(--fg) } }
 .bd-log .cc-row[aria-current] { background: color-mix(in srgb, var(--fg) 7%, transparent); box-shadow: inset 2px 0 0 var(--accent) }
 .bd-tag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 11em; white-space: nowrap; overflow: hidden }
 .bd-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis }

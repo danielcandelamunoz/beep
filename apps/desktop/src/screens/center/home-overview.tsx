@@ -7,7 +7,7 @@ import { runningLineAt } from "../../stores/agents/place.ts";
 import { agentName, byRecent, projectOf, runningActiveSince, runningKey, runningLine, type RunningAgent } from "../../stores/agents/running-state.ts";
 import { transcriptKey, transcripts } from "../../stores/agents/transcript-cache-state.ts";
 import { Board, Card, CardRow, type BoardCard } from "./lanes-view.tsx";
-import { LANES, STRETCHES, byLane, endedToday, laneOf, stretchOf } from "../../stores/center/lanes-state.ts";
+import { LANES, STRETCHES, byLane, endedToday, laneOf, stretchOf, type Stretch } from "../../stores/center/lanes-state.ts";
 import { closeAsking, sessionMenu } from "../../parts/session/sessionmenu.ts";
 import { conflictList, conflictSub } from "../../parts/project/filesync.ts";
 import { fsync } from "../../parts/project/sections.ts";
@@ -175,12 +175,15 @@ export function HomeOverview({ home, review }: { home: HomeView; review: boolean
 
 /// The open sessions for review: the idle one in hand over those that run, beside every idle
 /// session, a line each, by when its turn finished. Next and Back, or the arrow keys, walk
-/// the list, and a click picks a row; a second click opens it.
+/// the list, and a click picks a row; a second click opens it. A stretch's heading folds
+/// it; Last week and Older start folded, and stepping into a folded stretch opens it.
 function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMap<string, RunningAgent> }) {
   const [order, setOrder] = useState(readOrder);
   const [project, setProject] = useState(ALL_PROJECTS);
   const [picked, setPicked] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  // The user's own fold choices, true for open; a stretch without one follows its default.
+  const [folds, setFolds] = useState<ReadonlyMap<Stretch, boolean>>(new Map());
   const changeOrder = (next: Order) => { setOrder(next); try { localStorage.setItem(ORDER_KEY, next); } catch { /* kept for this launch only */ } };
 
   const lanes = byLane(cards), now = Date.now();
@@ -189,7 +192,13 @@ function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMa
   const filter = projects.some(option => option.id === project) ? project : ALL_PROJECTS;
   const idle = (order === "oldest" ? [...lanes.review].reverse() : lanes.review).filter(card => filter === ALL_PROJECTS || card.project === filter);
   const at = Math.max(0, idle.findIndex(card => card.key === picked)), inHand = idle.at(at) ?? null;
-  const step = (by: number) => setPicked(idle.at((at + by) % idle.length)?.key ?? null);
+  const stretchOfCard = (card: BoardCard) => { const row = rows.get(card.key); return stretchOf(row ? row.last_activity || row.started_at : now, now); };
+  const setFold = (stretch: Stretch, open: boolean) => setFolds(choices => new Map(choices).set(stretch, open));
+  const step = (by: number) => {
+    const next = idle.at((at + by) % idle.length) ?? null;
+    if (next) setFold(stretchOfCard(next), true);
+    setPicked(next?.key ?? null);
+  };
   const open = (card: BoardCard) => { setHeroCard(null); withMove("open", card.open); };
   const toggleExpand = () => setExpanded(on => !on);
   const collapse = () => setExpanded(false);
@@ -198,7 +207,8 @@ function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMa
   const running = !!lanes.working.length && <div><SectionHead title="Running" count={lanes.working.length}/><div className="bd-runs">{lanes.working.map(card => <Card key={card.key} card={card} open={() => open(card)}/>)}</div></div>;
   if (!inHand) return running;
   const stretches = order === "oldest" ? [...STRETCHES].reverse() : STRETCHES;
-  const stretchOfCard = (card: BoardCard) => { const row = rows.get(card.key); return stretchOf(row ? row.last_activity || row.started_at : now, now); };
+  // The stretch of the session in hand stays open until the user folds it.
+  const handStretch = stretchOfCard(inHand);
 
   return <div className={`bd-review${expanded ? " expanded" : ""}`}>
     <div className="bd-side">
@@ -207,11 +217,12 @@ function Review({ cards, rows }: { cards: readonly BoardCard[]; rows: ReadonlyMa
     </div>
     <div>
       <SectionHead title="Idle" count={idle.length}><span className="bd-tools"><Dropdown label="Project" options={projects} value={filter} onChange={setProject}/><Segmented label="Order" options={ORDERS} value={order} onChange={changeOrder}/></span></SectionHead>
-      <div className="cc-panel"><div className="bd-log">{stretches.map(({ stretch, title }) => {
+      <div className="cc-panel"><div className="bd-log">{stretches.map(({ stretch, title, folded }) => {
         const part = idle.filter(card => stretchOfCard(card) === stretch);
         if (!part.length) return null;
+        const shown = folds.get(stretch) ?? (!folded || stretch === handStretch);
 
-        return <Fragment key={stretch}><h5>{title}<span className="n">{part.length}</span></h5>{part.map(card =>
+        return <Fragment key={stretch}><h5><button type="button" className="bd-fold" aria-expanded={shown} onClick={() => setFold(stretch, !shown)}><Icon name="chev"/>{title}<span className="n">{part.length}</span></button></h5>{shown && part.map(card =>
           <LineRow key={card.key} lead={card.lead} title={card.title} sub="" dim={card.dim} otherWindow={card.otherWindow} current={card.key === inHand.key} rowTitle={card.hint ?? undefined} onContext={card.menu ?? undefined}
             onOpen={() => card.key === inHand.key ? open(card) : setPicked(card.key)} right={<><ProjectTag card={card}/>{card.foot}</>}/>)}</Fragment>;
       })}</div></div>

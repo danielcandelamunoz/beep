@@ -163,7 +163,7 @@ body.cbody
                     h4 "Running"
                       span.n "2"
                   div.bd-runs
-                    div.bd-card [data-card="agent:build-box:notice-one" role="button" tabindex="0"]
+                    div.bd-card [data-card="agent:build-box:notice-one" draggable="true" role="button" tabindex="0"]
                       b "Fix the login redirect"
                       span.sub
                         span.cc-ag.codex.mark
@@ -172,11 +172,11 @@ body.cbody
                         span "example/widget · build-box"
                       span.ft
                         span.cc-running
-                          span.drun [aria-label="Working" role="img"] style(--mx-t)
+                          span.drun [aria-label="Working" role="img"]
                             svg.dmx.sm [aria-hidden="true" viewBox="0 0 15 15"]
                           span.doing "cargo test -p beep-node --workspace --all-features -- --nocapture --test-threads 8 2>&1 | tail -40"
                         span.sp
-                    div.bd-card [data-card="agent:build-box:notice-four" role="button" tabindex="0"]
+                    div.bd-card [data-card="agent:build-box:notice-four" draggable="true" role="button" tabindex="0"]
                       b "Bump the parser"
                       span.sub
                         span.cc-ag.codex.mark
@@ -185,7 +185,7 @@ body.cbody
                         span "example/widget · build-box"
                       span.ft
                         span.cc-running
-                          span.drun [aria-label="Working" role="img"] style(--mx-t)
+                          span.drun [aria-label="Working" role="img"]
                             svg.dmx.sm [aria-hidden="true" viewBox="0 0 15 15"]
                           span.doing "cargo test -p beep-node --workspace --all-features -- --nocapture --test-threads 8 2>&1 | tail -40"
                         span.sp
@@ -202,8 +202,10 @@ body.cbody
                       button.react-aria-ToggleButton [aria-checked="false" data-rac data-react-aria-pressable="true" role="radio" tabindex="0" type="button"] "Oldest"
                 div.cc-panel
                   div.bd-log
-                    h5 "Last hour"
-                      span.n "2"
+                    h5
+                      button.bd-fold [aria-expanded="true" type="button"] "Last hour"
+                        svg [fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" stroke="currentColor" viewBox="0 0 24 24" width="12"]
+                        span.n "2"
                     div.cc-line.cc-row [aria-current="true"]
                       span.cc-ag.codex.mark
                         svg [aria-hidden="true" viewBox="0 0 24 24"]

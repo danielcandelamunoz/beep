@@ -23,13 +23,27 @@ export function laneOf(status: string): Lane {
 }
 
 /// How long ago an idle session's turn finished, as Home's review groups its list.
-export const STRETCHES = [{ stretch: "hour", title: "Last hour" }, { stretch: "today", title: "Today" }, { stretch: "older", title: "Older" }] as const;
+/// `folded` stretches start collapsed.
+export const STRETCHES = [
+  { stretch: "hour", title: "Last hour", folded: false },
+  { stretch: "today", title: "Today", folded: false },
+  { stretch: "yesterday", title: "Yesterday", folded: false },
+  { stretch: "week", title: "Last week", folded: true },
+  { stretch: "older", title: "Older", folded: true },
+] as const;
 export type Stretch = typeof STRETCHES[number]["stretch"];
 
-/// The stretch of a turn that finished at `at`: within the hour, since local midnight, or before.
+/// The stretch of a turn that finished at `at`: within the hour, since local midnight,
+/// the day before, the six days before that, or earlier.
 export function stretchOf(at: number, now: number): Stretch {
   if (now - at < 3_600_000) return "hour";
-  return at >= new Date(now).setHours(0, 0, 0, 0) ? "today" : "older";
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (at >= midnight.getTime()) return "today";
+  midnight.setDate(midnight.getDate() - 1);
+  if (at >= midnight.getTime()) return "yesterday";
+  midnight.setDate(midnight.getDate() - 6);
+  return at >= midnight.getTime() ? "week" : "older";
 }
 
 /// `cards` by lane, in the order given, every lane present.
