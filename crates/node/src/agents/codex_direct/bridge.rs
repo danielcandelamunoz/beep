@@ -13,6 +13,7 @@ use crate::agents::{
     },
     launch::Cli,
 };
+use crate::known::CODEX_CONFIG;
 use crate::machine::wsl::DistroName;
 use agent_client_protocol::{
     Client, ConnectionTo, JsonRpcMessage, Responder, UntypedMessage,
@@ -35,8 +36,6 @@ use tokio::{
 
 /// The command that compacts the thread.
 const COMPACT: &str = "/compact";
-/// Codex settings the node gives, as a JSON object, for every thread.
-const CONFIG: &str = "CODEX_CONFIG";
 /// The most pages of a thread's turns a loaded session replays.
 const MAX_PAGES: usize = 250;
 /// How many turns a page of history asks for; fewer when a page is too
@@ -344,7 +343,7 @@ impl Bridge {
         let mut server = AppServer::start(&mut self.cli, cwd, self.wsl.as_ref()).await?;
         let mode = Mode::initial(self.cli.var(INITIAL_MODE).as_deref());
         let mut params = mode.thread();
-        let config = config(self.cli.var(CONFIG), mcp, self.wsl.is_some())?;
+        let config = config(self.cli.var(CODEX_CONFIG), mcp, self.wsl.is_some())?;
         params.insert("cwd".to_owned(), json!(cwd));
         params.insert("config".to_owned(), Value::Object(config));
 
@@ -690,7 +689,7 @@ fn ended(session: &mut Session, turn: &Value) -> Result<()> {
 fn config(base: Option<String>, servers: &[McpServer], in_wsl: bool) -> Result<Map<String, Value>> {
     let mut config = match base.filter(|config| !config.trim().is_empty()) {
         Some(config) => serde_json::from_str(&config)
-            .with_context(|| format!("{CONFIG} must be a JSON object"))?,
+            .with_context(|| format!("{CODEX_CONFIG} must be a JSON object"))?,
         None => Map::new(),
     };
     let mut servers_config = Map::new();

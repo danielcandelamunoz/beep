@@ -18,6 +18,14 @@ pub(crate) fn ok(text: impl Into<String>) -> Reply {
     done(text, false)
 }
 
+/// The reply for a result: its text, failed when it is an `Err`.
+pub(crate) fn from_result(outcome: Result<String, String>) -> Reply {
+    match outcome {
+        Ok(text) => ok(text),
+        Err(text) => fail(text),
+    }
+}
+
 /// `value` as the JSON text of a reply, marked failed when `failed` is set.
 pub(crate) fn json_done<T: Serialize>(value: &T, failed: bool) -> Reply {
     match serde_json::to_string(value) {

@@ -8,6 +8,7 @@
 use super::{
     home::{Checkout, FORGE_LIMIT, Home},
     link::{TeamError, TeamLink, finish},
+    membership::ids,
     proof::{Nonce, ProofError, drop_proof, proof_context, proof_seen, push_proof},
     roster::vet_roster,
 };
@@ -23,7 +24,6 @@ use beep_proto::{
 use futures::future::join_all;
 use iroh::{EndpointAddr, EndpointId};
 use std::{
-    collections::BTreeSet,
     future::Future,
     path::Path,
     time::{Duration, SystemTime},
@@ -188,9 +188,6 @@ impl TeamLink {
             .iter()
             .any(|member| member.devices.iter().any(|device| device.id == inviter));
         let mut own = members.iter().filter(|member| member.mesh == sent.mesh);
-        let ids = |devices: &[EndpointAddr]| -> BTreeSet<EndpointId> {
-            devices.iter().map(|device| device.id).collect()
-        };
         let own_as_sent = own.next().is_some_and(|entry| {
             entry.login == sent.login && ids(&entry.devices) == ids(&sent.devices)
         }) && own.next().is_none();

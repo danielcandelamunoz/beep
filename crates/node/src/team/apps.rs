@@ -9,6 +9,7 @@ use super::{
     cards::Teammates,
     link::{TeamError, TeamLink},
 };
+use crate::agents::reply::{from_result, parse};
 use crate::peer_stream::over_the_mesh;
 use beep_mesh::{Mesh, TeamWrites, take_roster};
 use beep_proto::{
@@ -20,7 +21,7 @@ use beep_proto::{
     team::{Card, Lane, TeamMsg, TeamRepo},
 };
 use iroh::{EndpointAddr, EndpointId};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
 use std::time::{Duration, SystemTime};
 use tokio::time::timeout;
 
@@ -44,15 +45,15 @@ pub(crate) async fn answer(
     request: &Request,
 ) -> Reply {
     let Some(link) = link else {
-        return reply(Err("This machine does not act for a team.".to_owned()));
+        return from_result(Err("This machine does not act for a team.".to_owned()));
     };
 
     match request.tool {
         Tool::TeamRoster | Tool::TeamInvite if !desktop_here => {
-            reply(Err("Only a desktop records teams.".to_owned()))
+            from_result(Err("Only a desktop records teams.".to_owned()))
         }
-        Tool::TeamRoster => reply(roster(mesh, request).await),
-        Tool::TeamInvite => reply(keep_invite(link, request)),
+        Tool::TeamRoster => from_result(roster(mesh, request).await),
+        Tool::TeamInvite => from_result(keep_invite(link, request)),
         _ => app(link, mesh, request).await,
     }
 }
@@ -84,7 +85,7 @@ fn keep_invite(link: &TeamLink, request: &Request) -> Outcome {
 async fn app(link: &TeamLink, mesh: Option<&Mesh>, request: &Request) -> Reply {
     let TeamAppCall { args, forwarded } = match parse(&request.args) {
         Ok(call) => call,
-        Err(e) => return reply(Err(e)),
+        Err(e) => return from_result(Err(e)),
     };
     let repo = match &args {
         TeamAppArgs::Cards { repo }
@@ -93,20 +94,20 @@ async fn app(link: &TeamLink, mesh: Option<&Mesh>, request: &Request) -> Reply {
         | TeamAppArgs::Leave { repo }
         | TeamAppArgs::Invite { via: repo, .. } => repo,
         TeamAppArgs::Invites | TeamAppArgs::DropInvite { .. } | TeamAppArgs::Queued { .. } => {
-            return reply(here(link, args).await);
+            return from_result(here(link, args).await);
         }
     };
 
     let gateway = link.served(|served| served.gateways.get(repo).copied());
 
     match gateway {
-        Some(gateway) if gateway == link.me() => reply(here(link, args).await),
-        _ if forwarded => reply(Err(MOVED.to_owned())),
+        Some(gateway) if gateway == link.me() => from_result(here(link, args).await),
+        _ if forwarded => from_result(Err(MOVED.to_owned())),
         Some(gateway) => match mesh {
             Some(mesh) => forward(mesh, gateway, args).await,
-            None => reply(Err("This machine is in no mesh.".to_owned())),
+            None => from_result(Err("This machine is in no mesh.".to_owned())),
         },
-        None => reply(Err(
+        None => from_result(Err(
             "No machine of this mesh acts for the team yet; try again in a minute.".to_owned(),
         )),
     }
@@ -130,15 +131,15 @@ async fn forward(mesh: &Mesh, gateway: EndpointId, args: TeamAppArgs) -> Reply {
             args,
             approved: Approved::No,
         },
-        Err(e) => return reply(Err(e.to_string())),
+        Err(e) => return from_result(Err(e.to_string())),
     };
 
     match timeout(limit, over_the_mesh(mesh, gateway, &request)).await {
         Ok(Ok(answer)) => answer,
-        Ok(Err(e)) => reply(Err(format!(
+        Ok(Err(e)) => from_result(Err(format!(
             "The machine that acts for the team did not answer: {e:#}"
         ))),
-        Err(_) => reply(Err(
+        Err(_) => from_result(Err(
             "The machine that acts for the team did not answer in time".to_owned(),
         )),
     }
@@ -283,19 +284,8 @@ fn not_on(repo: &TeamRepo) -> String {
     format!("This mesh is not on the team of {repo}")
 }
 
-fn parse<T: DeserializeOwned>(args: &str) -> Result<T, String> {
-    serde_json::from_str(args).map_err(|e| format!("The arguments do not fit: {e}"))
-}
-
 fn json(value: &impl Serialize) -> Outcome {
     serde_json::to_string(value).map_err(|e| e.to_string())
-}
-
-fn reply(outcome: Outcome) -> Reply {
-    match outcome {
-        Ok(text) => crate::agents::reply::ok(text),
-        Err(text) => crate::agents::reply::fail(text),
-    }
 }
 
 #[cfg(test)]

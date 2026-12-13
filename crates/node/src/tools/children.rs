@@ -37,7 +37,7 @@ use tokio::{sync::watch, time::sleep};
 
 use crate::agents::family::peer::{
     Answer, Call, CountCall, GONE, KEPT, PeerAdopt, PeerCall, REMOTE_LIMIT, UNKNOWN_TOOL,
-    fetch_view, in_the_mesh, listed, parse_view, stop_remote,
+    fetch_view, in_the_mesh, parse_view, stop_remote,
 };
 
 /// What `start_agent` sends the machine that starts the child.
@@ -685,6 +685,19 @@ async fn find_persona(at: String, name: String, harness: String) -> Result<Custo
     .map_err(|e| format!("The custom agents were not read: {e}"))?
 }
 
+/// Whether `parent`, as another node's call names it, is the caller `who`.
+fn same_link(parent: &ParentLink, who: &Who) -> Result<(), String> {
+    if parent.machine != who.machine {
+        return Err("The link names another machine than the one calling.".to_owned());
+    }
+
+    if parent.session != who.session {
+        return Err("The link names another session than the one calling.".to_owned());
+    }
+
+    Ok(())
+}
+
 async fn serve_peer(agents: &Agents, peer: EndpointId, request: &Request) -> Result<Reply, String> {
     let who = Who {
         machine: Some(peer),
@@ -695,14 +708,7 @@ async fn serve_peer(agents: &Agents, peer: EndpointId, request: &Request) -> Res
     match request.tool {
         Tool::StartAgent | Tool::StartAgentWorktree => {
             let order: PeerStart = parse(&request.args)?;
-
-            if order.parent.machine != Some(peer) {
-                return Err("The link names another machine than the one calling.".to_owned());
-            }
-
-            if order.parent.session != who.session {
-                return Err("The link names another session than the one calling.".to_owned());
-            }
+            same_link(&order.parent, &who)?;
 
             let start = ChildStart {
                 harness: order.harness,
@@ -723,14 +729,7 @@ async fn serve_peer(agents: &Agents, peer: EndpointId, request: &Request) -> Res
         // is the manager there, and `peer` its machine.
         Tool::AgentAdopt => {
             let order: PeerAdopt = parse(&request.args)?;
-
-            if order.parent.machine != Some(peer) {
-                return Err("The link names another machine than the one calling.".to_owned());
-            }
-
-            if order.parent.session != who.session {
-                return Err("The link names another session than the one calling.".to_owned());
-            }
+            same_link(&order.parent, &who)?;
 
             let child = agents
                 .sessions
@@ -776,8 +775,6 @@ async fn serve_peer(agents: &Agents, peer: EndpointId, request: &Request) -> Res
                 .live_descendants(call.root_machine, &call.root)
                 .to_string()))
         }
-        // Another machine's agent lists the agents here.
-        Tool::ListAgents => Ok(listed(&agents.sessions, &agents.links, &request.args)),
         // To its own child, or to any agent here as a message from another.
         Tool::SendToAgent => {
             let call: PeerCall = parse(&request.args)?;

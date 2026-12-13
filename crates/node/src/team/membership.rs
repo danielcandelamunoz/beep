@@ -236,7 +236,7 @@ impl Membership {
     }
 }
 
-fn ids(devices: &[EndpointAddr]) -> BTreeSet<EndpointId> {
+pub(super) fn ids(devices: &[EndpointAddr]) -> BTreeSet<EndpointId> {
     devices.iter().map(|device| device.id).collect()
 }
 

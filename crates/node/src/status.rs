@@ -26,7 +26,7 @@ pub(crate) const MESH_SOCKET: &str = "mesh.sock";
 pub(crate) const STATUS_LINE: &str = "status";
 
 /// This build's version.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The running node as it sees itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]

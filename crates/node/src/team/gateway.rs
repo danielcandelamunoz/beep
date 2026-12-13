@@ -97,42 +97,29 @@ pub(crate) fn elected(
 
 /// Acts for the team projects this node is elected for, until the mesh is gone.
 /// Pickup keeps what it remembers in `dir`, the node's folder.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one owner per lower owner it reads"
-)]
-pub(crate) async fn run(
-    mesh: Mesh,
-    me: EndpointId,
-    link: TeamLink,
-    ci: Arc<Ci>,
-    events: Hub,
-    catalog: Arc<Catalog>,
-    starter: Arc<Starter>,
-    sessions: Arc<Sessions>,
-    links: Arc<Links>,
-    dir: PathBuf,
-    reaches: Reaches,
-) {
+pub(crate) async fn run(env: Env, events: Hub, dir: PathBuf, reaches: Reaches) {
     let (heard, hearing) = mpsc::channel(CHANGES);
+    let (gateway, sighting) = Gateway::new(env, events, heard, dir, reaches);
 
-    Gateway::new(
-        mesh, me, link, ci, events, catalog, starter, sessions, links, heard, dir, reaches,
-    )
-    .drive(hearing)
-    .await;
+    gateway.drive(hearing, sighting).await;
+}
+
+/// The owners a gateway and each round of its cards read.
+#[derive(Clone)]
+pub(crate) struct Env {
+    pub(crate) mesh: Mesh,
+    pub(crate) me: EndpointId,
+    pub(crate) link: TeamLink,
+    pub(crate) ci: Arc<Ci>,
+    pub(crate) catalog: Arc<Catalog>,
+    pub(crate) starter: Arc<Starter>,
+    pub(crate) sessions: Arc<Sessions>,
+    pub(crate) links: Arc<Links>,
 }
 
 struct Gateway {
-    mesh: Mesh,
-    me: EndpointId,
-    link: TeamLink,
-    ci: Arc<Ci>,
+    env: Env,
     events: Hub,
-    catalog: Arc<Catalog>,
-    starter: Arc<Starter>,
-    sessions: Arc<Sessions>,
-    links: Arc<Links>,
     heard: mpsc::Sender<Followed>,
     dir: PathBuf,
     held: BTreeSet<TeamRepo>,
@@ -141,7 +128,6 @@ struct Gateway {
     rows: BTreeMap<EndpointId, Vec<SessionInfo>>,
     sightings: BTreeMap<EndpointId, AbortOnDropHandle<()>>,
     sighted: mpsc::Sender<Sighted>,
-    sighting: Option<mpsc::Receiver<Sighted>>,
     reaches: Reaches,
     /// Whether the machines have said something once: the first election
     /// waits for that, later ones go on with what is known.
@@ -178,14 +164,7 @@ struct Cards {
 
 /// What a round of cards works from, as the gateway saw it when it began.
 struct Job {
-    mesh: Mesh,
-    me: EndpointId,
-    link: TeamLink,
-    ci: Arc<Ci>,
-    catalog: Arc<Catalog>,
-    starter: Arc<Starter>,
-    sessions: Arc<Sessions>,
-    links: Arc<Links>,
+    env: Env,
     teams: Vec<Team>,
     projects: BTreeMap<TeamRepo, Project>,
     peers: BTreeMap<EndpointId, ForgeReach>,
@@ -201,38 +180,18 @@ struct Made {
 }
 
 impl Gateway {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one owner per lower owner it reads"
-    )]
     fn new(
-        mesh: Mesh,
-        me: EndpointId,
-        link: TeamLink,
-        ci: Arc<Ci>,
+        env: Env,
         events: Hub,
-        catalog: Arc<Catalog>,
-        starter: Arc<Starter>,
-        sessions: Arc<Sessions>,
-        links: Arc<Links>,
         heard: mpsc::Sender<Followed>,
         dir: PathBuf,
         reaches: Reaches,
-    ) -> Self {
+    ) -> (Self, mpsc::Receiver<Sighted>) {
         let (sighted, sighting) = mpsc::channel(CHANGES);
-
-        Self {
-            mesh,
-            me,
-            link,
-            ci,
+        let gateway = Self {
+            env,
             events,
-            catalog,
-            starter,
-            sessions,
-            links,
             heard,
-            sighting: Some(sighting),
             held: BTreeSet::new(),
             rows: BTreeMap::new(),
             sightings: BTreeMap::new(),
@@ -249,7 +208,9 @@ impl Gateway {
             checking: JoinSet::new(),
             follows: BTreeMap::new(),
             dir,
-        }
+        };
+
+        (gateway, sighting)
     }
 
     /// Serves until the mesh is gone. Nothing slow runs in this loop: the
@@ -257,12 +218,15 @@ impl Gateway {
     /// tasks beside it, and teammates' updates are taken meanwhile. It
     /// elects when the mesh, a roster, the home or a host's reach changes;
     /// a machine that acts for no team has no timer.
-    async fn drive(mut self, mut hearing: mpsc::Receiver<Followed>) {
-        let mut sighting = self.sighting.take().expect("a gateway is driven once");
-        let mut updates = self.mesh.updates();
-        let mut home = self.link.home_changes();
-        let mut edits = self.link.roster_edits();
-        let mut reaches = self.ci.reaches();
+    async fn drive(
+        mut self,
+        mut hearing: mpsc::Receiver<Followed>,
+        mut sighting: mpsc::Receiver<Sighted>,
+    ) {
+        let mut updates = self.env.mesh.updates();
+        let mut home = self.env.link.home_changes();
+        let mut edits = self.env.link.roster_edits();
+        let mut reaches = self.env.ci.reaches();
         let mut sessions = self.events.subscribe();
         let mut pushed = self.reaches.changes();
 
@@ -326,8 +290,11 @@ impl Gateway {
 
     /// The teams of the mesh's projects and the home they are in.
     fn snapshot(&self) -> (Vec<Team>, Home) {
-        let home = self.link.home(Home::clone);
-        let teams = self.link.with(|rosters| membership::teams(&home, rosters));
+        let home = self.env.link.home(Home::clone);
+        let teams = self
+            .env
+            .link
+            .with(|rosters| membership::teams(&home, rosters));
 
         (teams, home)
     }
@@ -360,7 +327,7 @@ impl Gateway {
         teams: &[Team],
         projects: &BTreeMap<TeamRepo, Project>,
     ) -> BTreeSet<EndpointId> {
-        let online = online(&self.mesh);
+        let online = online(&self.env.mesh);
 
         teams
             .iter()
@@ -374,11 +341,11 @@ impl Gateway {
     /// for and starts what they need: their announcements, the follow of
     /// their teammates, their cards and the check of their members.
     fn elect(&mut self, teams: Vec<Team>, home: Home) {
-        let online = online(&self.mesh);
+        let online = online(&self.env.mesh);
         let mut peers = self.reaches.view();
         peers.retain(|peer, _| online.contains(peer));
-        let ci = &self.ci;
-        let me = self.me;
+        let ci = &self.env.ci;
+        let me = self.env.me;
         let gateways: BTreeMap<TeamRepo, EndpointId> = teams
             .iter()
             .filter_map(|team| {
@@ -393,10 +360,10 @@ impl Gateway {
             .collect();
         self.held = teams.iter().map(|team| team.repo.clone()).collect();
         self.membership.keep(&self.held);
-        self.handed.extend(self.link.take_queues());
+        self.handed.extend(self.env.link.take_queues());
         self.keep_cards();
         let held = &self.held;
-        self.link.publish(|served| {
+        self.env.link.publish(|served| {
             served.gateways = gateways;
             served.boards.keep(held);
             served.teammates.retain(|repo, _| held.contains(repo));
@@ -408,12 +375,12 @@ impl Gateway {
             }
         });
 
-        let mesh = &self.mesh;
+        let mesh = &self.env.mesh;
         let mut machines = online;
         machines.insert(me);
         let member = |id| mesh.is_member(id);
         self.membership
-            .announce(&self.link, &machines, member, &teams, &home.projects);
+            .announce(&self.env.link, &machines, member, &teams, &home.projects);
         self.follow_teammates(&teams);
         self.follow_machines(&teams, &home.projects);
         self.check_members(&teams);
@@ -441,14 +408,7 @@ impl Gateway {
         };
         self.round_due = None;
         let job = Job {
-            mesh: self.mesh.clone(),
-            me: self.me,
-            link: self.link.clone(),
-            ci: self.ci.clone(),
-            catalog: self.catalog.clone(),
-            starter: self.starter.clone(),
-            sessions: self.sessions.clone(),
-            links: self.links.clone(),
+            env: self.env.clone(),
             teams,
             projects,
             peers: self.reaches.view(),
@@ -493,7 +453,7 @@ impl Gateway {
         self.round_due = Some(Instant::now() + wait);
         let held = &self.held;
 
-        self.link.publish(|served| {
+        self.env.link.publish(|served| {
             for Made { repo, cards, now } in
                 made.into_iter().filter(|made| held.contains(&made.repo))
             {
@@ -512,7 +472,7 @@ impl Gateway {
             return;
         }
 
-        let link = self.link.clone();
+        let link = self.env.link.clone();
         self.checking.spawn(async move {
             join_all(
                 due.iter()
@@ -541,7 +501,8 @@ impl Gateway {
 
         for (repo, mesh) in stopped {
             self.follows.remove(&(repo.clone(), mesh));
-            self.link
+            self.env
+                .link
                 .publish(|served| served.teammates.entry(repo.clone()).or_default().gone(mesh));
         }
 
@@ -551,7 +512,7 @@ impl Gateway {
             }
 
             let task = follow(
-                self.link.clone(),
+                self.env.link.clone(),
                 key.0.clone(),
                 member.clone(),
                 self.heard.clone(),
@@ -601,12 +562,12 @@ impl Gateway {
     /// Follows the sessions of the other online machines of the held teams,
     /// and stops following those that went offline or left them.
     fn follow_machines(&mut self, teams: &[Team], projects: &BTreeMap<TeamRepo, Project>) {
-        let online = online(&self.mesh);
+        let online = online(&self.env.mesh);
         let wanted: BTreeSet<EndpointId> = teams
             .iter()
             .flat_map(|team| &projects[&team.repo].devices)
             .map(|device| device.id)
-            .filter(|machine| *machine != self.me && online.contains(machine))
+            .filter(|machine| *machine != self.env.me && online.contains(machine))
             .collect();
 
         self.sightings.retain(|peer, _| wanted.contains(peer));
@@ -615,7 +576,7 @@ impl Gateway {
 
         for peer in wanted {
             self.sightings.entry(peer).or_insert_with(|| {
-                let task = sightings::follow(self.mesh.clone(), peer, self.sighted.clone());
+                let task = sightings::follow(self.env.mesh.clone(), peer, self.sighted.clone());
 
                 AbortOnDropHandle::new(tokio::spawn(task))
             });
@@ -628,7 +589,7 @@ impl Gateway {
         let Some((member, _)) = self.follows.get(&(repo.clone(), mesh)) else {
             return;
         };
-        self.link.publish(|served| {
+        self.env.link.publish(|served| {
             let teammates = served.teammates.entry(repo.clone()).or_default();
 
             match heard {
@@ -661,12 +622,16 @@ impl Cards {
     /// read together.
     async fn make(&mut self, job: &Job) -> Vec<Made> {
         let Job {
-            mesh,
-            link,
-            catalog,
-            starter,
-            sessions: kept,
-            links,
+            env:
+                Env {
+                    mesh,
+                    link,
+                    catalog,
+                    starter,
+                    sessions: kept,
+                    links,
+                    ..
+                },
             teams,
             projects,
             rows,
@@ -860,10 +825,10 @@ async fn read_titles(link: &TeamLink, repo: &TeamRepo) -> Result<IssueTitles, St
 /// one runs no agent or refuses: the other online ones with its
 /// checkout, desktops and nodes, ranked as the gateway is elected.
 fn elsewhere(job: &Job, project: &Project, repo: &TeamRepo) -> Vec<EndpointId> {
-    let reach = job.ci.reach_of(&repo.host);
-    let machines = starters(project, &online(&job.mesh));
+    let reach = job.env.ci.reach_of(&repo.host);
+    let machines = starters(project, &online(&job.env.mesh));
 
-    ranked(&machines, job.me, reach, &job.peers, &repo.host)
+    ranked(&machines, job.env.me, reach, &job.peers, &repo.host)
 }
 
 /// `rows`, the sessions `peer` pushed, as the agents list names them: those

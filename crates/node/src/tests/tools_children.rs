@@ -729,7 +729,7 @@ async fn another_machine_lists_the_sessions_ended_since_only_when_asked() {
     ended.close().await;
     let ended_at = ended.info().last_activity;
     let names = |args: &str| {
-        let Reply::Done { text, .. } = listed(&agents.sessions, &agents.links, args) else {
+        let Reply::Done { text, .. } = peer::listed(&agents.sessions, &agents.links, args) else {
             panic!("not done");
         };
         let views: Vec<ChildView> = serde_json::from_str(&text).expect("a list");

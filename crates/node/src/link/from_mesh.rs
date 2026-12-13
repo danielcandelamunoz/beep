@@ -109,15 +109,17 @@ async fn set(own: Own, link: TeamLink, active: Mesh, offers: Offers) {
         crate::upkeep::pi_settings::follow(active.clone(), offers.project_tools.clone());
     let team = crate::team::link::home_io::follow(active.clone(), link.clone());
     let gateway = crate::team::gateway::run(
-        active.clone(),
-        me,
-        link,
-        offers.agents.ci.clone(),
+        crate::team::gateway::Env {
+            mesh: active.clone(),
+            me,
+            link,
+            ci: offers.agents.ci.clone(),
+            catalog: offers.agents.catalog.clone(),
+            starter: offers.agents.starter.clone(),
+            sessions: offers.agents.sessions.clone(),
+            links: offers.agents.links.clone(),
+        },
         offers.agents.events.clone(),
-        offers.agents.catalog.clone(),
-        offers.agents.starter.clone(),
-        offers.agents.sessions.clone(),
-        offers.agents.links.clone(),
         dir.clone(),
         reaches,
     );

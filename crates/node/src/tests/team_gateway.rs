@@ -23,19 +23,21 @@ fn gateway_of(
     link: TeamLink,
     heard: mpsc::Sender<Followed>,
     dir: &std::path::Path,
-) -> Gateway {
+) -> (Gateway, mpsc::Receiver<Sighted>) {
     let agents = crate::agents::Agents::default();
 
     Gateway::new(
-        mesh.clone(),
-        me,
-        link,
-        agents.ci.clone(),
+        Env {
+            mesh: mesh.clone(),
+            me,
+            link,
+            ci: agents.ci.clone(),
+            catalog: agents.catalog.clone(),
+            starter: agents.starter.clone(),
+            sessions: agents.sessions.clone(),
+            links: agents.links.clone(),
+        },
         agents.events.clone(),
-        agents.catalog.clone(),
-        agents.starter.clone(),
-        agents.sessions.clone(),
-        agents.links.clone(),
         heard,
         dir.join("node"),
         Reaches::new(mesh.clone()),
@@ -437,7 +439,7 @@ async fn teammates_are_heard_while_the_machines_are_followed() {
     let me = mesh.me();
     let (link, _router) = device().await;
     let (heard, hearing) = mpsc::channel(8);
-    let mut gateway = gateway_of(&mesh, me, link.clone(), heard.clone(), dir.path());
+    let (mut gateway, sighting) = gateway_of(&mesh, me, link.clone(), heard.clone(), dir.path());
     let alice = member("alice", me);
     let bob = member("bob", SecretKey::generate().public());
     let team = TeamRecord::new(repo(), vec![alice.clone(), bob.clone()]);
@@ -467,7 +469,7 @@ async fn teammates_are_heard_while_the_machines_are_followed() {
     };
     // The first tick is due at once, once the timer has run.
     tokio::time::pause();
-    let mut running = Box::pin(gateway.drive(hearing));
+    let mut running = Box::pin(gateway.drive(hearing, sighting));
     assert!(futures::poll!(&mut running).is_pending());
     tokio::time::advance(Duration::from_millis(1)).await;
     assert!(futures::poll!(&mut running).is_pending());
@@ -495,12 +497,12 @@ async fn the_gateway_elects_when_the_home_changes() {
     let me = mesh.me();
     let (link, _router) = crate::team::board::tests::device().await;
     let (heard, hearing) = mpsc::channel(8);
-    let gateway = gateway_of(&mesh, me, link.clone(), heard, dir.path());
+    let (gateway, sighting) = gateway_of(&mesh, me, link.clone(), heard, dir.path());
     let alice = member("alice", me);
     let team = TeamRecord::new(repo(), vec![alice.clone()]);
     link.with(|rosters| rosters.refresh([(repo(), team)].into()));
     tokio::time::pause();
-    let mut running = Box::pin(gateway.drive(hearing));
+    let mut running = Box::pin(gateway.drive(hearing, sighting));
     assert!(futures::poll!(&mut running).is_pending());
     assert!(link.served(|served| served.gateways.is_empty()));
 
@@ -533,7 +535,7 @@ async fn the_gateway_elects_when_a_roster_is_edited() {
     let me = mesh.me();
     let (link, _router) = crate::team::board::tests::device().await;
     let (heard, hearing) = mpsc::channel(8);
-    let gateway = gateway_of(&mesh, me, link.clone(), heard, dir.path());
+    let (gateway, sighting) = gateway_of(&mesh, me, link.clone(), heard, dir.path());
     let alice = member("alice", me);
     link.edit_home(|home| {
         home.mesh = Some(alice.mesh);
@@ -545,7 +547,7 @@ async fn the_gateway_elects_when_a_roster_is_edited() {
         home.projects.insert(repo(), project);
     });
     tokio::time::pause();
-    let mut running = Box::pin(gateway.drive(hearing));
+    let mut running = Box::pin(gateway.drive(hearing, sighting));
     assert!(futures::poll!(&mut running).is_pending());
     assert!(
         link.served(|served| served.gateways.is_empty()),
@@ -640,7 +642,7 @@ async fn a_pushed_session_change_makes_the_cards_again_without_a_round() {
     let me = mesh.me();
     let (link, _router) = crate::team::board::tests::device().await;
     let (heard, _hearing) = mpsc::channel(8);
-    let mut gateway = gateway_of(&mesh, me, link, heard, dir.path());
+    let (mut gateway, _) = gateway_of(&mesh, me, link, heard, dir.path());
     let peer = SecretKey::generate().public();
     gateway.held.insert(repo());
     gateway.sightings.insert(
@@ -687,7 +689,7 @@ async fn only_the_first_election_waits_for_the_machines() {
     let me = mesh.me();
     let (link, _router) = crate::team::board::tests::device().await;
     let (heard, _hearing) = mpsc::channel(8);
-    let mut gateway = gateway_of(&mesh, me, link, heard, dir.path());
+    let (mut gateway, _) = gateway_of(&mesh, me, link, heard, dir.path());
     let peer = SecretKey::generate().public();
     let wanted: BTreeSet<EndpointId> = [peer].into();
 

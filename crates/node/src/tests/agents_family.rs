@@ -1860,7 +1860,7 @@ async fn another_machine_s_agent_lists_and_messages_any_agent_until_the_user_spe
     let Reply::Done {
         text,
         failed: false,
-    } = call(Tool::ListAgents, serde_json::json!({})).await
+    } = crate::agents::family::peer::listed(&rig.agents.sessions, &rig.agents.links, "{}")
     else {
         panic!("the list is served");
     };

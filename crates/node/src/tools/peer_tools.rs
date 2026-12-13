@@ -12,7 +12,7 @@ use super::{
     team::answer as answer_team,
 };
 use crate::{
-    agents::reply::{done, fail, parse},
+    agents::reply::{fail, from_result, parse},
     files::transfer::Incoming,
     run::tasks::{self, Table},
 };
@@ -174,19 +174,10 @@ pub(crate) async fn answer(request: Request, caller: Caller) -> Reply {
     })
 }
 
-/// The reply for a result: its text, failed when it is an `Err`.
-fn from_result(outcome: Outcome) -> Reply {
-    match outcome {
-        Ok(text) => done(text, false),
-        Err(text) => done(text, true),
-    }
-}
-
 /// An agent tool another device's agent calls on this machine.
 async fn agent_call(request: Request, caller: &Caller) -> Reply {
-    let failed = |text: &str| fail(text);
     let Some(agents) = &caller.agents else {
-        return failed("Agents are started through the node's own Beep MCP server.");
+        return fail("Agents are started through the node's own Beep MCP server.");
     };
 
     if request.tool == Tool::ListAgents {
@@ -194,13 +185,13 @@ async fn agent_call(request: Request, caller: &Caller) -> Reply {
     }
 
     let Some(peer) = caller.from else {
-        return failed("Agents are started through the node's own Beep MCP server.");
+        return fail("Agents are started through the node's own Beep MCP server.");
     };
 
     if matches!(request.tool, Tool::StartAgent | Tool::StartAgentWorktree)
         && let Some(reason) = &caller.commands_off
     {
-        return failed(reason);
+        return fail(reason);
     }
 
     super::children::answer_peer(agents, peer, request).await

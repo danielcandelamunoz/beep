@@ -1,9 +1,6 @@
 //! `beep-node status`: the running node, its mesh and each project's sync.
 
-pub(crate) use beep_node::status::render;
-
-/// This build's version.
-pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) use beep_node::status::{VERSION, render};
 
 /// What to print when no node runs from the folder.
 pub(crate) fn not_running() -> String {
